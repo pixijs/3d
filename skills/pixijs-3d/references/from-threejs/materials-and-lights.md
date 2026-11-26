@@ -136,6 +136,7 @@ Pass a group at construction for it to exist; give it `factor: 0` if it turns on
 - `transparent` and alphaTest together: pick `'blend'` or `'mask'`, or add a discard bit.
 - MeshNormalMaterial, MeshDepthMaterial, MeshMatcapMaterial, LineDashedMaterial, ShadowMaterial: a custom bit.
 - PointsMaterial.size, sizeAttenuation: `ParticleContainer3D` ([objects-and-animation](objects-and-animation.md#points-and-lines)). `linewidth`: ribbon geometry.
-- Per-texture `repeat`/`offset`/`rotation`/`center`, a second UV set: one `material.uvTransform`, one UV set.
+- Per-texture `repeat`/`offset`/`rotation`/`center`: one `material.uvTransform` for every texture.
+- A texture on the second UV set (`channel: 1`, `uv1`): materials sample only `uvs`. `uvs1` (glTF `TEXCOORD_1`) reaches a custom bit as `aUV1`.
 - `defines`: one bit per variant, each on its own material.
 - `dispersion`, diffuseRoughness: none.
