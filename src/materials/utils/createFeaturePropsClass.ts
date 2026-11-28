@@ -146,5 +146,9 @@ export function readFeatureProps<T extends object>(props: T): FeatureOptions<T> 
 
 /** A feature-props type as its options, where a texture may come paired with its UV set */
 type FeatureOptions<T> = {
-  [K in keyof T]: T[K] extends Texture | undefined ? TextureInput | undefined : T[K];
+  [K in keyof T]: T[K] extends Texture
+    ? TextureInput
+    : T[K] extends Texture | undefined
+      ? TextureInput | undefined
+      : T[K];
 };

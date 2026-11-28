@@ -68,6 +68,19 @@ const crate = new Material3D({
 
 A roughness map that comes as its own grey image works too. Pass it as `metallicRoughnessTexture` and leave `metallic` at 0, so its blue channel has no effect. A separate metalness map has no slot of its own. Copy it into the roughness image's blue channel and set `metallic` to 1.
 
+## Baked lighting
+
+A light map is light baked into a texture by a baker such as Blender's, usually on the geometry's second UV set, `uvs1`, so a scene looks lit without lights. Pass it as the {@link Material3DOptions#lightMap | lightMap} group, paired with that UV set:
+
+```ts
+const floor = new Material3D({
+  baseColorTexture: planks,
+  lightMap: { texture: { texture: bakedLight, uvSet: 1 }, intensity: Math.PI },
+});
+```
+
+The baked light adds to the light from the surroundings, so the occlusion map darkens it, and it doesn't light metal. Each texel is linear light, the way Three.js reads a light map, so a white texel at intensity 1 lights the surface to about a third of its base colour, and intensity `Math.PI` to all of it. `material.lightMap.intensity` changes it later. A Blender bake fits this as is: Cycles' Diffuse pass with Direct and Indirect on and Color off, saved as Non-Color, shows at intensity `Math.PI` as Cycles renders it. Blender's glTF exporter writes the bake's UV map as `TEXCOORD_1` but not the light map, so give it to the loaded materials with `material.clone({ lightMap })`. [Light map](/3d/examples?example=materials_lightmap) lights a room baked in Blender, with no lights.
+
 ## Emissive glow
 
 The {@link EmissiveOptions | emissive} group makes a surface glow with its own colour, for screens, lamps, lava and neon. Its `color` multiplies an optional `texture`, and `strength` multiplies both. The glow shows in the dark, but it lights nothing around it. For a lamp that lights the room, add the glowing mesh as a child of a {@link PointLight}, as [Scene objects](../../scene/__docs__/scene.md#putting-a-scene-together) does.

@@ -124,6 +124,7 @@ Each line is the fix; its link owns the rule. These run without errors and draw 
 - Porting from Three.js: a HemisphereLight(sky, ground, i) becomes `environment: { skyColor, groundColor, intensity: i / Math.PI }`; directional, point, spot and ambient intensities port 1:1. [from-threejs](references/from-threejs.md)
 - Direct lights and `AmbientLight` are divided by π and the hemisphere is not: a sun near 3 and a hemisphere near 0.7 light `baseColor` fully, and an `AmbientLight` of 0.2 is barely visible. [scene-and-lighting](references/scene-and-lighting.md)
 - Vertex colours are linear light: convert sRGB picks with `srgbToLinear`, or mid tones come out pale. [geometry](references/geometry.md)
+- A `lightMap` texel is linear light divided by π, as in Three.js: white at intensity 1 shows about a third of the base colour, so use `intensity: Math.PI` for a bake meant to show as painted. Pair it with `uvSet: 1`; on a geometry without `uvs1` it reads `uvs` with no warning. [from-threejs](references/from-threejs/materials-and-lights.md)
 - A view shades 32 lights and 16 shadow maps; past 256 casters the sun's shadow box is measured once, so call `sun.fitShadowBounds()` after the scene changes. [scene-and-lighting](references/scene-and-lighting.md)
 
 **Surfaces**

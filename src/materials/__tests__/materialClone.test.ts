@@ -111,6 +111,7 @@ function everyOptionInColoursBetween8BitSteps(): Required<Material3DOptions> {
     },
     sheen: { color: [0.91, 0.41, 0.61], roughness: 0.3, texture: makeTexture(), roughnessTexture: makeTexture() },
     anisotropy: { strength: 0.6, rotation: 0.4, texture: makeTexture() },
+    lightMap: { texture: { texture: makeTexture(), uvSet: 1 }, intensity: 2.5 },
   };
 }
 
@@ -379,7 +380,7 @@ describe('BaseMaterial3D.clone', () => {
   it('keeps each texture on the UV set it was paired with, in a base slot, a PBR slot and a feature group', () => {
     const source = new Material3D(everyOptionInColoursBetween8BitSteps());
 
-    expect(uvSetsBySlot(source.clone())).toEqual({ cloneMask: 1, emissive: 1, occlusion: 1 });
+    expect(uvSetsBySlot(source.clone())).toEqual({ cloneMask: 1, emissive: 1, lightMap: 1, occlusion: 1 });
   });
 
   it('puts a texture passed to clone on the UV set it is passed with, plain meaning set 0', () => {
@@ -390,7 +391,11 @@ describe('BaseMaterial3D.clone', () => {
       baseColorTexture: { texture: makeTexture(), uvSet: 1 },
     });
 
-    expect(uvSetsBySlot(copy), 'emissive was not passed, so it keeps set 1').toEqual({ baseColor: 1, emissive: 1 });
+    expect(uvSetsBySlot(copy), 'emissive and lightMap were not passed, so they keep set 1').toEqual({
+      baseColor: 1,
+      emissive: 1,
+      lightMap: 1,
+    });
   });
 
   describe('of a material whose class keeps the base _toOptions', () => {

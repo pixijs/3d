@@ -39,15 +39,16 @@ Three.js materials, textures, lights and shadows mapped to `@pixi/3d`. Defaults 
 
 ## MeshStandardMaterial → `Material3D`
 
-| Three.js                                           | @pixi/3d                                          | note                                                                                                                                   |
-| -------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `roughness` (1)                                    | `roughness` (1)                                   |                                                                                                                                        |
-| `metalness` (0)                                    | `metallic` (0)                                    |                                                                                                                                        |
-| roughnessMap (G) + metalnessMap (B)                | `metallicRoughnessTexture` (G roughness, B metal) | One packed texture.                                                                                                                    |
-| `normalMap`, `normalScale` (Vector2)               | `normalTexture`, `normalScale` (number)           |                                                                                                                                        |
-| aoMap, aoMapIntensity                              | `occlusionTexture`, `occlusionStrength`           |                                                                                                                                        |
-| `emissive` (black), emissiveIntensity, emissiveMap | `emissive: { color, strength, texture }`          | Opt-in group whose `color` defaults to **white**; without it `material.emissive` is `undefined`. Later: `material.emissive!.strength`. |
-| envMap, envMapIntensity                            | none                                              | Only the view-wide `view.environment`.                                                                                                 |
+| Three.js                                           | @pixi/3d                                                  | note                                                                                                                                                  |
+| -------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `roughness` (1)                                    | `roughness` (1)                                           |                                                                                                                                                       |
+| `metalness` (0)                                    | `metallic` (0)                                            |                                                                                                                                                       |
+| roughnessMap (G) + metalnessMap (B)                | `metallicRoughnessTexture` (G roughness, B metal)         | One packed texture.                                                                                                                                   |
+| `normalMap`, `normalScale` (Vector2)               | `normalTexture`, `normalScale` (number)                   |                                                                                                                                                       |
+| aoMap, aoMapIntensity                              | `occlusionTexture`, `occlusionStrength`                   |                                                                                                                                                       |
+| `emissive` (black), emissiveIntensity, emissiveMap | `emissive: { color, strength, texture }`                  | Opt-in group whose `color` defaults to **white**; without it `material.emissive` is `undefined`. Later: `material.emissive!.strength`.                |
+| lightMap, lightMapIntensity                        | `lightMap: { texture: { texture, uvSet: 1 }, intensity }` | Same intensity as Three.js (linear texel, divided by π). Pair it with `uvSet: 1`; a plain texture reads `uvs`. Later: `material.lightMap!.intensity`. |
+| envMap, envMapIntensity                            | none                                                      | Only the view-wide `view.environment`.                                                                                                                |
 
 ## MeshPhysicalMaterial → `Material3D` groups
 
@@ -129,7 +130,7 @@ Pass a group at construction for it to exist; give it `factor: 0` if it turns on
 - RectAreaLight: a wide `SpotLight` with `penumbra: 1`.
 - Point light shadows: use spot lights.
 - `decay` other than 2, `shadow.intensity`, VSMShadowMap: none.
-- LightProbe, `lightMap`: bake into `baseColorTexture` or an emissive map.
+- LightProbe: bake into `baseColorTexture` or an emissive map.
 - Per-material envMap, envMapIntensity, scene.environmentIntensity for cube maps: only `view.environment`, and `intensity` for a hemisphere.
 - EXRLoader, UltraHDRLoader, HDRCubeTextureLoader, an equirect background: `.hdr` and `.cubemap` only, both as cubes.
 - bumpMap: convert to a normal map. displacementMap: a vertex shader bit (give it `level: 'shape'` so shadows and outlines follow it). alphaMap: bake into base colour alpha.
