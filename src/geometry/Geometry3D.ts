@@ -63,7 +63,7 @@ export interface Geometry3DOptions {
   /**
    * A second set of texture coordinates, read as `aUV1`, with the same rules as `uvs`
    *
-   * Materials never sample with it; only a custom shader bit that declares `aUV1` reads it. The glTF
+   * A material samples it for the textures paired with set 1 (see {@link TextureWithUvSet}). The glTF
    * loader fills it from `TEXCOORD_1`, where exporters put lightmap and baked occlusion UVs.
    * @example
    * ```ts

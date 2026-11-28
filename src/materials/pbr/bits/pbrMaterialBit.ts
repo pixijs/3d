@@ -47,11 +47,11 @@ export const pbrMaterialBit: ShaderBit = {
   let baseTexLinear = baseTex.rgb / max(baseTex.a, 0.001);
   baseColor *= vec4<f32>(pow(baseTexLinear, vec3<f32>(2.2)), baseTex.a);
 
-  let mrTex = sampleMetallicRoughness(input.vUV);
+  let mrTex = sampleMetallicRoughness(metallicRoughnessUV);
   metallic *= mrTex.b;
   roughness *= mrTex.g;
 
-  occlusion *= sampleOcclusion(input.vUV).r;
+  occlusion *= sampleOcclusion(occlusionUV).r;
 
   let dNdx = abs(dpdx(normal));
   let dNdy = abs(dpdy(normal));
@@ -94,11 +94,11 @@ export const pbrMaterialBit: ShaderBit = {
   vec3 baseTexLinear = baseTex.rgb / max(baseTex.a, 0.001);
   baseColor *= vec4(pow(baseTexLinear, vec3(2.2)), baseTex.a);
 
-  vec4 mrTex = sampleMetallicRoughness(vUV);
+  vec4 mrTex = sampleMetallicRoughness(metallicRoughnessUV);
   metallic *= mrTex.b;
   roughness *= mrTex.g;
 
-  occlusion *= sampleOcclusion(vUV).r;
+  occlusion *= sampleOcclusion(occlusionUV).r;
 
   vec3 dNdx = abs(dFdx(normal));
   vec3 dNdy = abs(dFdy(normal));

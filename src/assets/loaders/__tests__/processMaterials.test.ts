@@ -4,8 +4,18 @@ import { describe, expect, it, vi } from 'vitest';
 import type { GltfFormat } from '~/assets/loaders/gltf/GltfFormat';
 import { processMaterial, processMaterials } from '~/assets/loaders/gltf/process/processMaterials';
 import { Scene3DSource } from '~/assets/Scene3DSource';
+import type { BaseMaterial3D } from '~/materials/BaseMaterial3D';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import type { Material3D } from '~/materials/pbr/Material3D';
+
+function uvSetsBySlot(material: BaseMaterial3D): Record<string, number> {
+  const sets: Record<string, number> = {};
+  for (const [name, slot] of Object.entries(material._slotByName)) {
+    if (material._textureUvSets[slot]) sets[name] = material._textureUvSets[slot];
+  }
+
+  return sets;
+}
 
 function makeSource(textures: Texture[] = [Texture.WHITE]): Scene3DSource {
   const source = new Scene3DSource({});
@@ -375,5 +385,55 @@ describe('processMaterials', () => {
     processMaterials(gltf, source);
 
     expect(source.materials.map((material) => material.label)).toEqual(['Paint', undefined]);
+  });
+});
+
+describe('processMaterial — texCoord', () => {
+  it('puts each texture on the UV set its binding names, taking a packed slot from the binding that fills it', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const raw: GltfFormat.Material = {
+      name: 'SplitSheen',
+      occlusionTexture: { index: 0, texCoord: 1 },
+      emissiveTexture: { index: 0, texCoord: 1 },
+      pbrMetallicRoughness: { baseColorTexture: { index: 0 } },
+      extensions: {
+        KHR_materials_sheen: { sheenColorTexture: { index: 0 }, sheenRoughnessTexture: { index: 0, texCoord: 1 } },
+      },
+    };
+
+    expect(uvSetsBySlot(processMaterial(raw, makeSource()))).toEqual({ emissive: 1, occlusion: 1 });
+    expect(warn.mock.calls.flat().join(' ')).toMatch(/two sheen textures on material "SplitSheen" sample different/);
+
+    warn.mockRestore();
+  });
+
+  it('samples a texture on texCoord 2 or more from UV0, with a warning naming the slot', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const raw: GltfFormat.Material = { name: 'ThirdSet', normalTexture: { index: 0, texCoord: 2 } };
+
+    expect(uvSetsBySlot(processMaterial(raw, makeSource()))).toEqual({});
+    expect(warn.mock.calls.flat().join(' ')).toMatch(/normal texture on material "ThirdSet" uses texCoord=2/);
+
+    warn.mockRestore();
+  });
+});
+
+describe('processMaterial — KHR_texture_transform on UV1', () => {
+  it('takes uvTransform from a UV0 texture, leaving a UV1 texture untransformed, with a warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const raw: GltfFormat.Material = {
+      name: 'BakedOnUV1',
+      pbrMetallicRoughness: {
+        baseColorTexture: { index: 0, texCoord: 1, extensions: { KHR_texture_transform: { scale: [2, 2] } } },
+      },
+      normalTexture: { index: 0, extensions: { KHR_texture_transform: { scale: [4, 4] } } },
+    };
+
+    const material = processMaterial(raw, makeSource());
+
+    expect(material.uvTransform?.a).toBe(4);
+    expect(warn.mock.calls.flat().join(' ')).toMatch(/baseColor texture .*"BakedOnUV1"\) is ignored/);
+
+    warn.mockRestore();
   });
 });

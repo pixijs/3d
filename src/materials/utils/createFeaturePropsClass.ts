@@ -1,7 +1,7 @@
 import { Color } from 'pixi.js';
 import type { Texture } from 'pixi.js';
 
-import type { BaseMaterial3D } from '../BaseMaterial3D';
+import type { BaseMaterial3D, TextureInput } from '../BaseMaterial3D';
 import { linearToSrgb, writeLinearRgb } from '../BaseMaterial3D';
 import type { MaterialData } from './createMaterialDataClass';
 
@@ -45,6 +45,9 @@ export function createFeaturePropsClass<T>(
       }
     }
   }
+
+  const textureSlots: Record<string, string> = Object.create(null);
+  Object.defineProperty(FeatureProps.prototype, '_textureSlots', { value: textureSlots });
 
   for (const [name, binding] of bindings) {
     let descriptor: PropertyDescriptor;
@@ -91,6 +94,7 @@ export function createFeaturePropsClass<T>(
         break;
       case 'texture': {
         const { slot } = binding;
+        textureSlots[name] = slot;
         descriptor = {
           get(this: FeatureProps): Texture | undefined {
             return this._material.textures[slot];
@@ -119,14 +123,26 @@ export function createFeaturePropsClass<T>(
  * The names come from the prototype, where {@link createFeaturePropsClass} defines every prop of the
  * schema as enumerable, so they can't drift from the getters. The instance's own fields
  * (`_material`, `_data`, the colour views) aren't on the prototype, so they stay out. A `readonly`
- * texture prop the group was built without reads `undefined`.
+ * texture prop the group was built without reads `undefined`. A texture on UV set 1 reads back paired,
+ * so the copy keeps its UV set.
  * @param props - An instance of a class {@link createFeaturePropsClass} built
  * @returns Each prop's current value, by name
  * @internal
  */
-export function readFeatureProps<T extends object>(props: T): T {
-  const values: Partial<T> = {};
-  for (const name of Object.keys(Object.getPrototypeOf(props)) as (keyof T)[]) values[name] = props[name];
+export function readFeatureProps<T extends object>(props: T): FeatureOptions<T> {
+  const prototype = Object.getPrototypeOf(props) as { _textureSlots: Record<string, string> };
+  const material = (props as unknown as { _material: BaseMaterial3D })._material;
+  const values: Record<string, unknown> = {};
 
-  return values as T;
+  for (const name of Object.keys(prototype)) {
+    const slot = prototype._textureSlots[name];
+    values[name] = slot === undefined ? props[name as keyof T] : material._textureInput(slot);
+  }
+
+  return values as FeatureOptions<T>;
 }
+
+/** A feature-props type as its options, where a texture may come paired with its UV set */
+type FeatureOptions<T> = {
+  -readonly [K in keyof T]: T[K] extends Texture | undefined ? TextureInput | undefined : T[K];
+};

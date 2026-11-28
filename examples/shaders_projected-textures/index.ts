@@ -3,7 +3,7 @@
  *
  * An `extraBits` shader reads `vPosition.xz`, so one cloud crosses the board, the sphere, the cube and the torus
  * without restarting at any edge, and a mesh moved through it picks up whatever part of the cloud sits there. Space
- * switches it to `vUV`, where each mesh carries its own copy of the pattern wherever it goes. This changes surface
+ * switches it to the mesh UVs (`cloudUV`), where each mesh carries its own copy of the pattern wherever it goes. This changes surface
  * colour, not illumination: it doesn't test occlusion and isn't a shadow map.
  *
  * Controls: drag to orbit; Space switches world xz and mesh UV, Sphere x slides the sphere through the cloud, and

@@ -32,7 +32,7 @@ import { noShadowBit } from '../../shader/bits/noShadowBit';
 import { getPositionBit } from '../../shader/bits/positionBit';
 import { tangentNormalMappingBit } from '../../shader/bits/tangentNormalMappingBit';
 import { srgbEncodeBit } from '../../shader/bits/tonemapping/srgbEncodeBit';
-import { getUvsBit } from '../../shader/bits/uvsBit';
+import { getUvs1Bit, getUvsBit } from '../../shader/bits/uvsBit';
 import { vertexColorBit } from '../../shader/bits/vertexColorBit';
 import { readsInstanceData } from '../../shader/codegen/instanceAccess';
 import { materialStructPackPlugin } from '../../shader/codegen/materialStructPackPlugin';
@@ -470,14 +470,18 @@ export class MaterialSystemGpu {
     const templateBitCount = bitsGpu.length;
 
     if (geometry.attributes.aNormal) bitsGpu.push(normalBit);
-    if (geometry.attributes.aUV) bitsGpu.push(getUvsBit(geometry.attributes.aUV.format!));
+    const { aUV, aUV1 } = geometry.attributes;
+    const uvSets = material._textureUvSets;
+    if (aUV) bitsGpu.push(getUvsBit(aUV.format!));
+    if (aUV1 && uvSets.includes(1)) bitsGpu.push(getUvs1Bit(aUV1.format!, uvSets));
     if (material.doubleSided) bitsGpu.push(doubleSidedNormalBit);
 
     if (material.flatShading) bitsGpu.push(flatShadingBit);
 
     const normalTexture = material.textures.normal;
 
-    if (normalTexture && normalTexture !== NORMAL_MAP && geometry.attributes.aUV) {
+    const normalHasUvs = !!aUV || (!!aUV1 && uvSets[material._slotByName.normal] === 1);
+    if (normalTexture && normalTexture !== NORMAL_MAP && normalHasUvs) {
       bitsGpu.push(geometry.attributes.aTangent ? tangentNormalMappingBit : normalMappingBit);
     }
 

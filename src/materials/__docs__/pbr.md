@@ -53,7 +53,7 @@ const bricks = new Material3D({
 
 ## Ambient occlusion
 
-An ambient occlusion map darkens creases and cavities that light from the surroundings can't reach. Pass it as {@link Material3DOptions#occlusionTexture | occlusionTexture}. The shader reads its red channel. It darkens light from the view's environment and from an {@link AmbientLight}, never from direct lights such as the sun.
+An ambient occlusion map darkens creases and cavities that light from the surroundings can't reach. Pass it as {@link Material3DOptions#occlusionTexture | occlusionTexture}. The shader reads its red channel. It darkens light from the view's environment and from an {@link AmbientLight}, never from direct lights such as the sun. For occlusion baked on a second unwrap, the geometry's `uvs1`, pair it with that UV set: `occlusionTexture: { texture, uvSet: 1 }`. The glTF loader pairs it from the file.
 
 Some texture sets pack occlusion, roughness and metalness into the red, green and blue channels of one image. Pass that image as both maps:
 

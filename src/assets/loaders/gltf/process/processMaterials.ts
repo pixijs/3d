@@ -1,7 +1,7 @@
 import { Matrix, warn } from 'pixi.js';
 
 import { linearToSrgb } from '../../../../materials/BaseMaterial3D';
-import type { BaseMaterial3D, BaseMaterial3DOptions } from '../../../../materials/BaseMaterial3D';
+import type { BaseMaterial3D, BaseMaterial3DOptions, TextureInput } from '../../../../materials/BaseMaterial3D';
 import { FlatMaterial } from '../../../../materials/flat/FlatMaterial';
 import { Material3D } from '../../../../materials/pbr/Material3D';
 import type {
@@ -14,11 +14,12 @@ import type {
   TransmissionOptions,
 } from '../../../../materials/pbr/Material3D';
 import type { EmissiveOptions } from '../../../../materials/utils/emissiveProps';
+import { warnOnce } from '../../../../utils/warnOnce';
 import type { Scene3DSource } from '../../../Scene3DSource';
 import type { GltfFormat } from '../GltfFormat';
 
 /**
- * A material has one UV transform for all its textures, so this takes the first on any texture
+ * A material has one UV transform, for the textures on UV0, so this takes the first on a UV0 texture
  * `processPbrMaterial` sets; keep this list in step with it
  */
 function extractUvTransform(rawMaterial: GltfFormat.Material): GltfFormat.KHRTextureTransform | undefined {
@@ -45,99 +46,70 @@ function extractUvTransform(rawMaterial: GltfFormat.Material): GltfFormat.KHRTex
   ];
   for (const info of candidates) {
     const ktt = info?.extensions?.KHR_texture_transform;
-    if (ktt) return ktt;
+    if (ktt && (info.texCoord ?? 0) === 0) return ktt;
   }
   return undefined;
 }
 
-const warnedTexCoords = new Set<string>();
+function warnUnsupportedTexCoord(slot: string, info: GltfFormat.TextureInfo, materialName: string): void {
+  const bindingTexCoord = info.texCoord ?? 0;
+  if (bindingTexCoord > 1) {
+    warnOnce(
+      `pixijs-3d-texcoord:${slot}:${bindingTexCoord}`,
+      `[@pixi/3d] The ${slot} texture on material "${materialName}" uses texCoord=${bindingTexCoord}; ` +
+        `materials sample UV sets 0 and 1 only, so it samples UV0 (may apply to other materials in this asset).`,
+    );
+  }
 
-interface TextureBindingLike {
-  texCoord?: number;
-  extensions?: { KHR_texture_transform?: { texCoord?: number } };
+  const ktt = info.extensions?.KHR_texture_transform;
+  if (bindingTexCoord === 1 && (ktt?.offset || ktt?.rotation || ktt?.scale)) {
+    warnOnce(
+      `pixijs-3d-uv1-transform:${slot}`,
+      `[@pixi/3d] KHR_texture_transform on the ${slot} texture (material "${materialName}") is ignored, as ` +
+        `that texture samples UV1 and a material's uvTransform moves UV0 only.`,
+    );
+  }
+
+  const transformTexCoord = ktt?.texCoord;
+  if (transformTexCoord !== undefined && transformTexCoord !== bindingTexCoord) {
+    warnOnce(
+      `pixijs-3d-transform-texcoord:${slot}:${transformTexCoord}`,
+      `[@pixi/3d] KHR_texture_transform on the ${slot} texture (material "${materialName}") overrides ` +
+        `texCoord (binding=${bindingTexCoord}, transform=${transformTexCoord}); per-binding ` +
+        `texCoord overrides are not supported and the binding's texCoord will be used instead.`,
+    );
+  }
 }
 
-function warnUnsupportedTexCoord(
-  bindingName: string,
-  info: TextureBindingLike | undefined,
+/** `Material3D` fills a packed slot from `used` when the group has both, so `ignored`'s UV set is lost */
+function warnPackedUvSets(
+  slot: string,
+  used: GltfFormat.TextureInfo | undefined,
+  ignored: GltfFormat.TextureInfo | undefined,
   materialName: string,
 ): void {
-  if (!info) return;
+  const usedSet = used?.texCoord ?? 0;
+  const ignoredSet = ignored?.texCoord ?? 0;
+  if (!used || !ignored || usedSet === ignoredSet) return;
 
-  const bindingTexCoord = info.texCoord ?? 0;
-  if (bindingTexCoord !== 0) {
-    const key = `binding:${bindingName}:${bindingTexCoord}`;
-    if (!warnedTexCoords.has(key)) {
-      warnedTexCoords.add(key);
-      warn(
-        `[@pixi/3d] ${bindingName} on material "${materialName}" uses texCoord=${bindingTexCoord}; ` +
-          `multi-UV-set support is not yet implemented and the texture will sample from UV0 ` +
-          `(may apply to other materials in this asset).`,
-      );
-    }
-  }
-
-  const transformTexCoord = info.extensions?.KHR_texture_transform?.texCoord;
-  if (transformTexCoord !== undefined && transformTexCoord !== bindingTexCoord) {
-    const key = `transform:${bindingName}:${transformTexCoord}`;
-    if (!warnedTexCoords.has(key)) {
-      warnedTexCoords.add(key);
-      warn(
-        `[@pixi/3d] KHR_texture_transform on ${bindingName} (material "${materialName}") overrides ` +
-          `texCoord (binding=${bindingTexCoord}, transform=${transformTexCoord}); per-binding ` +
-          `texCoord overrides are not supported and the binding's texCoord will be used instead.`,
-      );
-    }
-  }
-}
-
-function warnUnsupportedPbrTexCoords(rawMaterial: GltfFormat.Material): void {
-  const name = rawMaterial.name ?? '<unnamed>';
-  const pbr = rawMaterial.pbrMetallicRoughness;
-  warnUnsupportedTexCoord('baseColorTexture', pbr?.baseColorTexture, name);
-  warnUnsupportedTexCoord('metallicRoughnessTexture', pbr?.metallicRoughnessTexture, name);
-  warnUnsupportedTexCoord('normalTexture', rawMaterial.normalTexture, name);
-  warnUnsupportedTexCoord('occlusionTexture', rawMaterial.occlusionTexture, name);
-  warnUnsupportedTexCoord('emissiveTexture', rawMaterial.emissiveTexture, name);
-  warnUnsupportedTexCoord(
-    'transmissionTexture',
-    rawMaterial.extensions?.KHR_materials_transmission?.transmissionTexture,
-    name,
-  );
-  warnUnsupportedTexCoord('thicknessTexture', rawMaterial.extensions?.KHR_materials_volume?.thicknessTexture, name);
-  warnUnsupportedTexCoord('clearcoatTexture', rawMaterial.extensions?.KHR_materials_clearcoat?.clearcoatTexture, name);
-  warnUnsupportedTexCoord(
-    'clearcoatRoughnessTexture',
-    rawMaterial.extensions?.KHR_materials_clearcoat?.clearcoatRoughnessTexture,
-    name,
-  );
-  warnUnsupportedTexCoord(
-    'clearcoatNormalTexture',
-    rawMaterial.extensions?.KHR_materials_clearcoat?.clearcoatNormalTexture,
-    name,
-  );
-  warnUnsupportedTexCoord('sheenColorTexture', rawMaterial.extensions?.KHR_materials_sheen?.sheenColorTexture, name);
-  warnUnsupportedTexCoord(
-    'sheenRoughnessTexture',
-    rawMaterial.extensions?.KHR_materials_sheen?.sheenRoughnessTexture,
-    name,
-  );
-  warnUnsupportedTexCoord('specularTexture', rawMaterial.extensions?.KHR_materials_specular?.specularTexture, name);
-  warnUnsupportedTexCoord(
-    'specularColorTexture',
-    rawMaterial.extensions?.KHR_materials_specular?.specularColorTexture,
-    name,
-  );
-  warnUnsupportedTexCoord(
-    'anisotropyTexture',
-    rawMaterial.extensions?.KHR_materials_anisotropy?.anisotropyTexture,
-    name,
+  warnOnce(
+    `pixijs-3d-packed-uv-set:${slot}`,
+    `[@pixi/3d] The two ${slot} textures on material "${materialName}" sample different UV sets ` +
+      `(texCoord ${usedSet} and ${ignoredSet}); they share one slot, so both sample texCoord ${usedSet} ` +
+      `(may apply to other materials in this asset).`,
   );
 }
 
-function warnUnsupportedUnlitTexCoords(rawMaterial: GltfFormat.Material): void {
-  const name = rawMaterial.name ?? '<unnamed>';
-  warnUnsupportedTexCoord('baseColorTexture', rawMaterial.pbrMetallicRoughness?.baseColorTexture, name);
+function textureInput(
+  source: Scene3DSource,
+  info: GltfFormat.TextureInfo,
+  slot: string,
+  materialName: string,
+): TextureInput {
+  warnUnsupportedTexCoord(slot, info, materialName);
+
+  const texture = source.textures[info.index];
+  return info.texCoord === 1 ? { texture, uvSet: 1 } : texture;
 }
 
 /**
@@ -167,8 +139,6 @@ export function linearRgbToSrgb(rgb: number[]): [number, number, number] {
 }
 
 function processUnlitMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSource): FlatMaterial {
-  warnUnsupportedUnlitTexCoords(rawMaterial);
-
   const options: BaseMaterial3DOptions = {
     alphaMode: gltfAlphaMode(rawMaterial),
     alphaCutoff: rawMaterial.alphaCutoff,
@@ -182,11 +152,11 @@ function processUnlitMaterial(rawMaterial: GltfFormat.Material, source: Scene3DS
     options.alpha = pbr.baseColorFactor[3];
   }
   if (pbr?.baseColorTexture !== undefined) {
-    options.baseColorTexture = source.textures[pbr.baseColorTexture.index];
+    options.baseColorTexture = textureInput(source, pbr.baseColorTexture, 'baseColor', rawMaterial.name ?? '<unnamed>');
   }
 
   const ktt = pbr?.baseColorTexture?.extensions?.KHR_texture_transform;
-  if (ktt) options.uvTransform = buildUvTransformMatrix(ktt);
+  if (ktt && (pbr?.baseColorTexture?.texCoord ?? 0) === 0) options.uvTransform = buildUvTransformMatrix(ktt);
 
   return new FlatMaterial(options);
 }
@@ -196,8 +166,7 @@ function processUnlitMaterial(rawMaterial: GltfFormat.Material, source: Scene3DS
  * switching on at factor 1
  */
 function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSource): Material3D {
-  warnUnsupportedPbrTexCoords(rawMaterial);
-
+  const name = rawMaterial.name ?? '<unnamed>';
   const options: Partial<Material3DOptions> = {
     alphaMode: gltfAlphaMode(rawMaterial),
     alphaCutoff: rawMaterial.alphaCutoff,
@@ -208,7 +177,7 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
   };
 
   if (rawMaterial.normalTexture !== undefined) {
-    options.normalTexture = source.textures[rawMaterial.normalTexture.index];
+    options.normalTexture = textureInput(source, rawMaterial.normalTexture, 'normal', name);
     if (rawMaterial.normalTexture.scale !== undefined) {
       options.normalScale = rawMaterial.normalTexture.scale;
     }
@@ -220,13 +189,13 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
       strength: rawMaterial.extensions?.KHR_materials_emissive_strength?.emissiveStrength ?? 1,
     };
     if (rawMaterial.emissiveTexture) {
-      emissive.texture = source.textures[rawMaterial.emissiveTexture.index];
+      emissive.texture = textureInput(source, rawMaterial.emissiveTexture, 'emissive', name);
     }
     options.emissive = emissive;
   }
 
   if (rawMaterial.occlusionTexture) {
-    options.occlusionTexture = source.textures[rawMaterial.occlusionTexture.index];
+    options.occlusionTexture = textureInput(source, rawMaterial.occlusionTexture, 'occlusion', name);
     if (rawMaterial.occlusionTexture.strength !== undefined) {
       options.occlusionStrength = rawMaterial.occlusionTexture.strength;
     }
@@ -243,11 +212,11 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
     if (pbr.roughnessFactor !== undefined) options.roughness = pbr.roughnessFactor;
 
     if (pbr.baseColorTexture !== undefined) {
-      options.baseColorTexture = source.textures[pbr.baseColorTexture.index];
+      options.baseColorTexture = textureInput(source, pbr.baseColorTexture, 'baseColor', name);
     }
 
     if (pbr.metallicRoughnessTexture !== undefined)
-      options.metallicRoughnessTexture = source.textures[pbr.metallicRoughnessTexture.index];
+      options.metallicRoughnessTexture = textureInput(source, pbr.metallicRoughnessTexture, 'metallicRoughness', name);
   }
 
   const ktt = extractUvTransform(rawMaterial);
@@ -257,7 +226,7 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
   if (transmissionExt) {
     const transmission: TransmissionOptions = { factor: transmissionExt.transmissionFactor ?? 0 };
     if (transmissionExt.transmissionTexture) {
-      transmission.texture = source.textures[transmissionExt.transmissionTexture.index];
+      transmission.texture = textureInput(source, transmissionExt.transmissionTexture, 'transmission', name);
     }
 
     const volume = rawMaterial.extensions?.KHR_materials_volume;
@@ -266,7 +235,7 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
       transmission.attenuationDistance = volume.attenuationDistance ?? Infinity;
       transmission.attenuationColor = linearRgbToSrgb(volume.attenuationColor ?? [1, 1, 1]);
       if (volume.thicknessTexture) {
-        transmission.thicknessTexture = source.textures[volume.thicknessTexture.index];
+        transmission.thicknessTexture = textureInput(source, volume.thicknessTexture, 'thickness', name);
       }
     }
 
@@ -298,8 +267,13 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
     };
     const factorIdx = iridescence.iridescenceTexture?.index;
     const thickIdx = iridescence.iridescenceThicknessTexture?.index;
-    if (factorIdx !== undefined) irid.texture = source.textures[factorIdx];
-    if (thickIdx !== undefined) irid.thicknessTexture = source.textures[thickIdx];
+    warnPackedUvSets('iridescence', iridescence.iridescenceTexture, iridescence.iridescenceThicknessTexture, name);
+    if (iridescence.iridescenceTexture) {
+      irid.texture = textureInput(source, iridescence.iridescenceTexture, 'iridescence', name);
+    }
+    if (iridescence.iridescenceThicknessTexture) {
+      irid.thicknessTexture = textureInput(source, iridescence.iridescenceThicknessTexture, 'iridescence', name);
+    }
     options.iridescence = irid;
     if (factorIdx !== undefined && thickIdx !== undefined && factorIdx !== thickIdx) {
       warn(
@@ -319,13 +293,13 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
       roughness: clearcoat.clearcoatRoughnessFactor ?? 0,
     };
     if (clearcoat.clearcoatTexture) {
-      cc.texture = source.textures[clearcoat.clearcoatTexture.index];
+      cc.texture = textureInput(source, clearcoat.clearcoatTexture, 'clearcoat', name);
     }
     if (clearcoat.clearcoatRoughnessTexture) {
-      cc.roughnessTexture = source.textures[clearcoat.clearcoatRoughnessTexture.index];
+      cc.roughnessTexture = textureInput(source, clearcoat.clearcoatRoughnessTexture, 'clearcoatRoughness', name);
     }
     if (clearcoat.clearcoatNormalTexture) {
-      cc.normalTexture = source.textures[clearcoat.clearcoatNormalTexture.index];
+      cc.normalTexture = textureInput(source, clearcoat.clearcoatNormalTexture, 'clearcoatNormal', name);
       if (clearcoat.clearcoatNormalTexture.scale !== undefined) {
         cc.normalScale = clearcoat.clearcoatNormalTexture.scale;
       }
@@ -341,8 +315,11 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
     };
     const colorIdx = sheen.sheenColorTexture?.index;
     const roughIdx = sheen.sheenRoughnessTexture?.index;
-    if (colorIdx !== undefined) sh.texture = source.textures[colorIdx];
-    if (roughIdx !== undefined) sh.roughnessTexture = source.textures[roughIdx];
+    warnPackedUvSets('sheen', sheen.sheenColorTexture, sheen.sheenRoughnessTexture, name);
+    if (sheen.sheenColorTexture) sh.texture = textureInput(source, sheen.sheenColorTexture, 'sheen', name);
+    if (sheen.sheenRoughnessTexture) {
+      sh.roughnessTexture = textureInput(source, sheen.sheenRoughnessTexture, 'sheen', name);
+    }
     options.sheen = sh;
     if (colorIdx !== undefined && roughIdx !== undefined && colorIdx !== roughIdx) {
       warn(
@@ -363,8 +340,11 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
     };
     const colorIdx = specular.specularColorTexture?.index;
     const factorIdx = specular.specularTexture?.index;
-    if (colorIdx !== undefined) spec.colorTexture = source.textures[colorIdx];
-    if (factorIdx !== undefined) spec.texture = source.textures[factorIdx];
+    warnPackedUvSets('specular', specular.specularColorTexture, specular.specularTexture, name);
+    if (specular.specularColorTexture) {
+      spec.colorTexture = textureInput(source, specular.specularColorTexture, 'specular', name);
+    }
+    if (specular.specularTexture) spec.texture = textureInput(source, specular.specularTexture, 'specular', name);
     options.specular = spec;
     if (colorIdx !== undefined && factorIdx !== undefined && colorIdx !== factorIdx) {
       warn(
@@ -383,8 +363,9 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
       strength: anisotropy.anisotropyStrength ?? 0,
       rotation: anisotropy.anisotropyRotation ?? 0,
     };
-    const texIdx = anisotropy.anisotropyTexture?.index;
-    if (texIdx !== undefined) aniso.texture = source.textures[texIdx];
+    if (anisotropy.anisotropyTexture) {
+      aniso.texture = textureInput(source, anisotropy.anisotropyTexture, 'anisotropy', name);
+    }
     options.anisotropy = aniso;
   }
 

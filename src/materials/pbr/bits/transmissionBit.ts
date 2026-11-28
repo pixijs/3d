@@ -40,8 +40,8 @@ export const transmissionBit: ShaderBit = {
     let thicknessFactor = material.transmissionVolume.y;
     let ior = material.pbrParams.w;
 
-    let txFactor = transmissionFactor * sampleTransmission(input.vUV).r;
-    let thickness = thicknessFactor * sampleThickness(input.vUV).g;
+    let txFactor = transmissionFactor * sampleTransmission(transmissionUV).r;
+    let thickness = thicknessFactor * sampleThickness(thicknessUV).g;
 
     let colorTexDims = vec2<f32>(textureDimensions(uOpaqueColorTexture));
 
@@ -94,8 +94,8 @@ export const transmissionBit: ShaderBit = {
     float thicknessFactor = material.transmissionVolume.y;
     float ior = material.pbrParams.w;
 
-    float txFactor = transmissionFactor * sampleTransmission(vUV).r;
-    float thickness = thicknessFactor * sampleThickness(vUV).g;
+    float txFactor = transmissionFactor * sampleTransmission(transmissionUV).r;
+    float thickness = thicknessFactor * sampleThickness(thicknessUV).g;
 
     vec2 colorTexDims = vec2(textureSize(uOpaqueColorTexture, 0));
 

@@ -29,6 +29,7 @@ Three.js materials, textures, lights and shadows mapped to `@pixi/3d`. Defaults 
 | blending: AdditiveBlending | `alphaMode: 'blend'` + `state.blendMode = 'add'`        |                                                                                                             |
 | blending: MultiplyBlending | `state.blendMode = 'multiply'`                          |                                                                                                             |
 | `vertexColors`             | `vertexColors`                                          | Geometry colours are RGBA in linear light.                                                                  |
+| `texture.channel = 1`      | `occlusionTexture: { texture, uvSet: 1 }`               | Any texture option takes the pair. Constructor only. Without `uvs1` on the geometry, it samples `uvs`.      |
 | `flatShading`              | `flatShading`                                           | Constructor only.                                                                                           |
 | `fog`                      | `fog`                                                   | Constructor only.                                                                                           |
 | `wireframe`                | `WireframePass` (extras) or a `'line-list'` geometry    | Approximate.                                                                                                |
@@ -136,7 +137,6 @@ Pass a group at construction for it to exist; give it `factor: 0` if it turns on
 - `transparent` and alphaTest together: pick `'blend'` or `'mask'`, or add a discard bit.
 - MeshNormalMaterial, MeshDepthMaterial, MeshMatcapMaterial, LineDashedMaterial, ShadowMaterial: a custom bit.
 - PointsMaterial.size, sizeAttenuation: `ParticleContainer3D` ([objects-and-animation](objects-and-animation.md#points-and-lines)). `linewidth`: ribbon geometry.
-- Per-texture `repeat`/`offset`/`rotation`/`center`: one `material.uvTransform` for every texture.
-- A texture on the second UV set (`channel: 1`, `uv1`): materials sample only `uvs`. `uvs1` (glTF `TEXCOORD_1`) reaches a custom bit as `aUV1`.
+- Per-texture `repeat`/`offset`/`rotation`/`center`: one `material.uvTransform` for every texture on `uvs`; textures on `uvs1` take none.
 - `defines`: one bit per variant, each on its own material.
 - `dispersion`, diffuseRoughness: none.

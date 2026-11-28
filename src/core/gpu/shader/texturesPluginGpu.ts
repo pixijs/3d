@@ -23,7 +23,9 @@ function textureGetters(funcName: string, index: number): string[] {
 
 /**
  * Puts the form's `materialBindingsBit` at the front of `context.bits`, a list `compileWgslSource`
- * builds per compile, so the caller's array is untouched
+ * builds per compile, so the caller's array is untouched. The `<name>UV` lines open the material slot,
+ * ahead of the bits' code, as material plugins run before `wgslStageSlotsPlugin`. They index `getUvs1Bit`'s
+ * per-slot sets by texture position, which `validateMaterialTextureSlots` holds to the material's slot order
  * @internal
  */
 export function createTexturesPluginGpu(form: MaterialShaderForm): ShaderCompilerPlugin {
@@ -36,13 +38,16 @@ export function createTexturesPluginGpu(form: MaterialShaderForm): ShaderCompile
 
     injectCode(context) {
       const names = collectTextureNames(context.bits);
+      const uvSets = context.bits.find((bit) => bit._textureUvSets)?._textureUvSets;
       const lines: string[] = [];
+      const uvLines: string[] = [];
 
       for (let i = 0; i < names.length; i++) {
         lines.push(...textureGetters(`sample${capitalize(names[i])}`, i));
+        uvLines.push(`let ${names[i]}UV = input.vUV${uvSets?.[i] || ''};`);
       }
 
-      return { textureGetters: lines.join('\n') };
+      return { textureGetters: lines.join('\n'), fragmentMaterial: uvLines.join('\n  ') };
     },
   };
 }
