@@ -26,9 +26,12 @@ export function createFeaturePropsClass<T>(
     string,
     { kind: 'colour'; field: string },
   ][];
+  const textureSlots: Record<string, string> = Object.create(null);
 
   class FeatureProps {
     public readonly _material: BaseMaterial3D;
+    /** Each texture prop's slot, for `readFeatureProps` */
+    public readonly _textureSlots = textureSlots;
     public readonly _data: MaterialData;
     public readonly _colours: Record<string, Float32Array> = Object.create(null);
     public readonly _tints: Record<string, number> = Object.create(null);
@@ -45,9 +48,6 @@ export function createFeaturePropsClass<T>(
       }
     }
   }
-
-  const textureSlots: Record<string, string> = Object.create(null);
-  Object.defineProperty(FeatureProps.prototype, '_textureSlots', { value: textureSlots });
 
   for (const [name, binding] of bindings) {
     let descriptor: PropertyDescriptor;
@@ -130,12 +130,14 @@ export function createFeaturePropsClass<T>(
  * @internal
  */
 export function readFeatureProps<T extends object>(props: T): FeatureOptions<T> {
-  const prototype = Object.getPrototypeOf(props) as { _textureSlots: Record<string, string> };
-  const material = (props as unknown as { _material: BaseMaterial3D })._material;
+  const { _material: material, _textureSlots: textureSlots } = props as unknown as {
+    _material: BaseMaterial3D;
+    _textureSlots: Record<string, string>;
+  };
   const values: Record<string, unknown> = {};
 
-  for (const name of Object.keys(prototype)) {
-    const slot = prototype._textureSlots[name];
+  for (const name of Object.keys(Object.getPrototypeOf(props))) {
+    const slot = textureSlots[name];
     values[name] = slot === undefined ? props[name as keyof T] : material._textureInput(slot);
   }
 
