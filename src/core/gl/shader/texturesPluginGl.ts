@@ -12,7 +12,7 @@ function textureGetters(funcName: string, index: number, isFragment: boolean): s
 
 /**
  * Adds the same `materialBindingsBit` as `createTexturesPluginGpu`, sampler entries included, so both backends give
- * texture `t` the same binding index. The `<name>UV` lines index `getUvs1Bit`'s per-slot sets by texture position,
+ * texture `t` the same binding index. The `<name>UV` lines index `context.inputs.textureUvSets` by texture position,
  * which `validateMaterialTextureSlots` holds to the material's slot order
  * @internal
  */
@@ -26,7 +26,7 @@ export function createTexturesPluginGl(): ShaderCompilerPlugin {
 
     injectCode(context): Record<string, string> {
       const names = collectTextureNames(context.bits);
-      const uvSets = context.bits.find((bit) => bit._textureUvSets)?._textureUvSets;
+      const uvSets = context.inputs.textureUvSets;
       const lines: string[] = [];
       const uvLines: string[] = [];
       const isFragment = context.stage === 'fragment';

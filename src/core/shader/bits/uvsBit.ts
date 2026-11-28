@@ -23,15 +23,13 @@ export function getUvsBit(format: VertexFormat): ShaderBit {
 }
 
 /**
- * Brings the second UV set to the fragment stage as `vUV1`, untransformed, and carries the material's per-slot UV
- * sets for the textures plugins, which index them by texture position. The name holds the same sets, as it keys the
- * shader cache
+ * Brings the second UV set to the fragment stage as `vUV1`, untransformed; the material systems add it only for a
+ * material that pairs a texture with it, and pass that material's sets to the textures plugins as `textureUvSets`
  * @param format - The geometry's `aUV1` format
- * @param uvSets - The material's `_textureUvSets`, copied
  * @internal
  */
-export function getUvs1Bit(format: VertexFormat, uvSets: readonly number[]): ShaderBit {
-  const name = `uvs1:${format}:${uvSets.join('')}`;
+export function getUvs1Bit(format: VertexFormat): ShaderBit {
+  const name = `uvs1:${format}`;
 
   return (cache[name] ??= {
     name,
@@ -40,6 +38,5 @@ export function getUvs1Bit(format: VertexFormat, uvSets: readonly number[]): Sha
     interStage: { vUV1: 'vec2<f32>' },
     gpu: { vertex: { end: 'output.vUV1 = vec2<f32>(input.aUV1);' } },
     gl: { vertex: { end: 'vUV1 = vec2(aUV1);' } },
-    _textureUvSets: [...uvSets],
   });
 }

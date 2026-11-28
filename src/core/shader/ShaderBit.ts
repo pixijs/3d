@@ -425,8 +425,6 @@ export type ShaderBit<
     fragment?: Partial<Record<FRAGMENT_TAGS[number], string>>;
   };
 
-  /** Set by `getUvs1Bit`: the material's UV set per texture slot, for the textures plugins @internal */
-  _textureUvSets?: readonly number[];
   /** @internal */
   _identityChecked?: boolean;
   /** @internal */
