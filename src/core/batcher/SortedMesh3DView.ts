@@ -213,7 +213,7 @@ export class SortedMesh3DView<T extends Mesh3DData> {
     this._insertionBackoff = 0;
   }
 
-  /** The comparator returns -1, 0 or 1, since a fractional key difference is boxed on every call */
+  /** The comparators here and in `_patchOrder` return -1, 0 or 1, because V8 boxes each key difference that isn't a small integer */
   private _sortFull(): void {
     const count = this.count;
     const keys = this._sortKeys;
@@ -303,7 +303,8 @@ export class SortedMesh3DView<T extends Mesh3DData> {
       changes[renderableIndex] &= ~PENDING;
       arriving[arrivingCount++] = local;
     }
-    if (arrivingCount > 1) arriving.subarray(0, arrivingCount).sort((a, b) => keys[a] - keys[b]);
+    if (arrivingCount > 1)
+      arriving.subarray(0, arrivingCount).sort((a, b) => (keys[a] < keys[b] ? -1 : keys[a] > keys[b] ? 1 : 0));
 
     const previous = this.indices;
     const previousKeys = this._sortedKeys;
