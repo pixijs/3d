@@ -1,32 +1,35 @@
 import { UniformGroup } from 'pixi.js';
-import type { BindGroup, Geometry, Shader, Topology, WebGLRenderer } from 'pixi.js';
+import type { BindGroup, WebGLRenderer } from 'pixi.js';
 
 import { Matrix4 } from '../../math/matrix/Matrix4';
 import type { Frustum } from '../../math/misc/Frustum';
-import type { DrawCommandList } from '../batcher/DrawCommandList';
+import type { View3D } from '../../scene/View3D';
+import { MERGE_THRESHOLD } from '../batcher/batchConstants';
 import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
 import type { Mesh3DData } from '../batcher/Mesh3DData';
 import type { SortedMesh3DView } from '../batcher/SortedMesh3DView';
 import { pipelineState } from '../batcher/updateMesh3DKeys';
-import type { DrawArgs } from '../buffers/DrawArgs';
 import { MESH3D_SPHERE_STRIDE } from '../buffers/Mesh3DDataStoreBuffer';
 import { RenderInstanceTexture } from '../buffers/RenderInstanceTexture';
 import type { CameraData } from '../CameraData';
 import { transformFrustumToBatch } from '../cull';
 import type { DrawList } from '../render-passes/DrawList';
+import type { MaterialSystemGl } from './shader/MaterialSystemGl';
 
 interface GlBatcherBuildOptions {
   renderables: SortedMesh3DView<Mesh3DData>;
   list: DrawList;
   globalBindGroup: BindGroup;
   passBit: number;
+  batch: Mesh3DBatch;
+  view3d: View3D;
 }
 
-const noAlloc: {
-  atlas: null;
-  indexCount: undefined;
-  firstIndex: undefined;
-} = {
+/**
+ * Stands in for an unatlased geometry's allocation, so the walk reads one shape without a branch; a
+ * real allocation's index count of 0 is kept, so an empty atlased geometry draws nothing
+ */
+const noAlloc = {
   atlas: null,
   indexCount: undefined,
   firstIndex: undefined,
@@ -35,8 +38,9 @@ const noAlloc: {
 const _noPlanes = new Float32Array(24);
 
 /**
- * Every run that binds a material draws merged, the form `MaterialSystemGl.ensurePassShader` compiles. Commands draw
- * with a base vertex of 0, since the WebGL atlas bakes it into the indices (`GeometryAtlas.rebaseIndices`).
+ * Walks runs as `Mesh3DBatcher` does, a direct command per material until `MERGE_THRESHOLD`, then one merged
+ * command. Commands draw with a base vertex of 0, since the WebGL atlas bakes it into the indices
+ * (`GeometryAtlas.rebaseIndices`).
  * @internal
  */
 export class Mesh3DBatcherGl {
@@ -49,15 +53,20 @@ export class Mesh3DBatcherGl {
     { isStatic: true, ubo: false },
   );
 
+  private readonly _materialSystem: MaterialSystemGl;
+
+  constructor(materialSystem: MaterialSystemGl) {
+    this._materialSystem = materialSystem;
+  }
+
   /**
    * Parks `lastVisibilityDirtyId` at -1, which no dirty id matches, so the next draw compacts the new index
    * @returns The number of instances written
    */
   public build(options: GlBatcherBuildOptions): number {
-    const { renderables, list, globalBindGroup, passBit } = options;
+    const { renderables, list, globalBindGroup, passBit, batch, view3d } = options;
+    const { commandList, drawData } = list;
     const len = renderables.count;
-    const commandList = list.commandList;
-
     if (len === 0) return 0;
 
     commandList.clear();
@@ -65,26 +74,25 @@ export class Mesh3DBatcherGl {
 
     const indices = renderables.indices;
     const items = renderables.items;
-    const glData = list.glData;
-    const index = glData.indexStaging!;
+    const materialSystem = this._materialSystem;
+    const index = list.glData.indexStaging!;
 
     let r = items[indices[0]];
     let cache = r._passCache[passBit];
-    let currentShader = cache.shader;
+    let currentAlloc = r.geometry._geometryAtlasAllocation || noAlloc;
     let currentBatchKey = cache.batchKey;
-    let currentGeometry = r.geometry;
+    let currentGeometry = currentAlloc.atlas ? currentAlloc.atlas.geometry : r.geometry;
+    let currentShader = cache.shader;
     let currentState = pipelineState(currentBatchKey, cache.state);
     let currentTopology = cache.topology;
     let currentMaterial = r.material;
     let bindsMaterial = cache.bindsMaterial;
 
-    let currentAlloc = currentGeometry._geometryAtlasAllocation || noAlloc;
-    let geometry: Geometry = currentAlloc.atlas ? currentAlloc.atlas.geometry : currentGeometry;
-    let drawStart = currentAlloc.firstIndex;
-    let drawSize = currentAlloc.indexCount;
-
     let batchStart = 0;
+    let runStart = 0;
+    let runCommandStart = 0;
     let runFirstMaterial = currentMaterial;
+    let merged = false;
 
     if (bindsMaterial) commandList.captureMaterialTextures(currentMaterial);
     index[0] = r._storeIndex;
@@ -94,78 +102,113 @@ export class Mesh3DBatcherGl {
       cache = r._passCache[passBit];
       index[i] = r._storeIndex;
 
+      const rBatchKey = cache.batchKey;
       const m = r.material;
-      const keyChanged = cache.batchKey !== currentBatchKey;
+      const keyChanged = rBatchKey !== currentBatchKey;
 
       if (!keyChanged && (!bindsMaterial || m === currentMaterial)) continue;
 
       const sameRun = !keyChanged && currentMaterial._textureSetId === m._textureSetId;
       if (sameRun) {
-        currentMaterial = m;
-        continue;
+        if (merged) {
+          currentMaterial = m;
+          continue;
+        }
+        const commandsWithNewMaterial = commandList.count - runCommandStart + 2;
+        if (commandsWithNewMaterial > MERGE_THRESHOLD) {
+          commandList.count = runCommandStart;
+          batchStart = runStart;
+          merged = true;
+          currentShader = materialSystem.ensureMergedShader(
+            items[indices[runStart]],
+            batch,
+            view3d.passByBit[passBit],
+            view3d,
+          );
+          currentMaterial = m;
+          continue;
+        }
       }
 
-      this._recordCommand(
-        commandList,
-        list.drawData,
-        globalBindGroup,
-        bindsMaterial ? runFirstMaterial._getMergedBindGroup() : undefined,
-        currentShader,
-        currentState,
-        geometry,
-        drawStart,
-        drawSize,
-        batchStart,
-        i - batchStart,
-        currentTopology,
-        currentBatchKey,
-        bindsMaterial ? runFirstMaterial._textureSetId : 0,
-        bindsMaterial,
-      );
+      const cmd = commandList.next();
+      cmd.geometry = currentGeometry;
+      cmd.shader = currentShader;
+      cmd.globalBindGroup = globalBindGroup;
+      cmd.batchBindGroup = bindsMaterial
+        ? merged
+          ? runFirstMaterial._getMergedBindGroup()
+          : currentMaterial._getBindGroup()
+        : undefined;
+      cmd.state = currentState;
+      cmd.topology = currentTopology;
+      cmd.batchKey = currentBatchKey;
+      cmd.textureSetId = bindsMaterial ? runFirstMaterial._textureSetId : 0;
+      cmd.merged = bindsMaterial && merged;
+      commandList.captureGeometry(currentGeometry);
+      const offset = (commandList.count - 1) * 5;
+      const drawCalls = drawData.ensureCapacity(commandList.count);
+      drawCalls[offset] =
+        currentAlloc.indexCount ?? (currentGeometry.indexCount || currentGeometry.indexBuffer.data.length);
+      drawCalls[offset + 1] = i - batchStart;
+      drawCalls[offset + 2] = currentAlloc.firstIndex || 0;
+      drawCalls[offset + 3] = 0;
+      drawCalls[offset + 4] = batchStart;
 
       batchStart = i;
       const materialChanged = m !== currentMaterial;
       currentMaterial = m;
 
-      if (keyChanged) {
-        currentBatchKey = cache.batchKey;
-        currentGeometry = r.geometry;
+      if (!sameRun) {
+        if (keyChanged) {
+          currentAlloc = r.geometry._geometryAtlasAllocation || noAlloc;
+          currentBatchKey = rBatchKey;
+          currentGeometry = currentAlloc.atlas ? currentAlloc.atlas.geometry : r.geometry;
+          currentState = pipelineState(rBatchKey, cache.state);
+          currentTopology = cache.topology;
+          bindsMaterial = cache.bindsMaterial;
+        }
         currentShader = cache.shader;
-        bindsMaterial = cache.bindsMaterial;
-        currentState = pipelineState(currentBatchKey, cache.state);
-        currentTopology = cache.topology;
-
-        currentAlloc = currentGeometry._geometryAtlasAllocation || noAlloc;
-        geometry = currentAlloc.atlas ? currentAlloc.atlas.geometry : currentGeometry;
-        drawStart = currentAlloc.firstIndex;
-        drawSize = currentAlloc.indexCount;
+        runStart = i;
+        runCommandStart = commandList.count;
+        runFirstMaterial = m;
+        merged = false;
       }
-      runFirstMaterial = m;
 
-      if (bindsMaterial && (materialChanged || keyChanged)) commandList.captureMaterialTextures(m);
+      if (bindsMaterial && (materialChanged || keyChanged)) {
+        if (sameRun) commandList.refreshMaterialBindings(m);
+        else commandList.captureMaterialTextures(m);
+      }
     }
 
-    this._recordCommand(
-      commandList,
-      list.drawData,
-      globalBindGroup,
-      bindsMaterial ? runFirstMaterial._getMergedBindGroup() : undefined,
-      currentShader,
-      currentState,
-      geometry,
-      drawStart,
-      drawSize,
-      batchStart,
-      len - batchStart,
-      currentTopology,
-      currentBatchKey,
-      bindsMaterial ? runFirstMaterial._textureSetId : 0,
-      bindsMaterial,
-    );
+    {
+      const cmd = commandList.next();
+      cmd.geometry = currentGeometry;
+      cmd.shader = currentShader;
+      cmd.globalBindGroup = globalBindGroup;
+      cmd.batchBindGroup = bindsMaterial
+        ? merged
+          ? runFirstMaterial._getMergedBindGroup()
+          : currentMaterial._getBindGroup()
+        : undefined;
+      cmd.state = currentState;
+      cmd.topology = currentTopology;
+      cmd.batchKey = currentBatchKey;
+      cmd.textureSetId = bindsMaterial ? runFirstMaterial._textureSetId : 0;
+      cmd.merged = bindsMaterial && merged;
+      commandList.captureGeometry(currentGeometry);
+      const offset = (commandList.count - 1) * 5;
+      const drawCalls = drawData.ensureCapacity(commandList.count);
+      drawCalls[offset] =
+        currentAlloc.indexCount ?? (currentGeometry.indexCount || currentGeometry.indexBuffer.data.length);
+      drawCalls[offset + 1] = len - batchStart;
+      drawCalls[offset + 2] = currentAlloc.firstIndex || 0;
+      drawCalls[offset + 3] = 0;
+      drawCalls[offset + 4] = batchStart;
+    }
 
     commandList.endBuild();
 
-    glData.lastVisibilityDirtyId = -1;
+    list.glData.lastVisibilityDirtyId = -1;
 
     return len;
   }
@@ -304,42 +347,5 @@ export class Mesh3DBatcherGl {
     if (!glData.indexStaging || glData.indexStaging.length < indexTexture.data.length) {
       glData.indexStaging = new Uint32Array(indexTexture.data.length);
     }
-  }
-
-  private _recordCommand(
-    commandList: DrawCommandList,
-    drawData: DrawArgs,
-    globalBindGroup: BindGroup,
-    bindGroup: BindGroup | undefined,
-    shader: Shader,
-    state: Mesh3DData['material']['state'],
-    geometry: Geometry,
-    drawStart: number | undefined,
-    drawSize: number | undefined,
-    firstInstance: number,
-    instanceCount: number,
-    topology: Topology,
-    batchKey: number,
-    textureSetId: number,
-    merged: boolean,
-  ): void {
-    const cmd = commandList.next();
-    cmd.geometry = geometry;
-    cmd.shader = shader;
-    cmd.globalBindGroup = globalBindGroup;
-    cmd.batchBindGroup = bindGroup;
-    cmd.state = state;
-    cmd.topology = topology;
-    cmd.batchKey = batchKey;
-    cmd.textureSetId = textureSetId;
-    cmd.merged = merged;
-    commandList.captureGeometry(geometry);
-    const offset = (commandList.count - 1) * 5;
-    const drawCalls = drawData.ensureCapacity(commandList.count);
-    drawCalls[offset] = drawSize ?? (geometry.indexCount || geometry.indexBuffer.data.length);
-    drawCalls[offset + 1] = instanceCount;
-    drawCalls[offset + 2] = drawStart ?? 0;
-    drawCalls[offset + 3] = 0;
-    drawCalls[offset + 4] = firstInstance;
   }
 }

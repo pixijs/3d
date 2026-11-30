@@ -56,6 +56,8 @@ export function renderForwardBatchesGl(options: RenderForwardBatchesGlOptions): 
         list: list,
         globalBindGroup: session.globalBindGroup,
         passBit: bit,
+        batch,
+        view3d,
       });
     }
 
