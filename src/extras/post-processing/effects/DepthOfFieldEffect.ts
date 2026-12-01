@@ -280,7 +280,7 @@ export interface DepthOfFieldEffectOptions extends PostEffectOptions {
    * How many taps the blur takes, and at what resolution; fixed at construction
    *
    * - `'high'`: 48 taps a pixel at the scene's resolution.
-   * - `'low'`: 16 taps a pixel at half the screen's resolution, then a merge back up to the scene's. It costs much
+   * - `'low'`: 16 taps a pixel at half the scene's resolution, then a merge back up to the scene's. It costs much
    *   less than `'high'`, and large blurs look grainy.
    * - `'auto'`: `'low'` on phones and tablets, as pixi's `isMobile.any` reports them, and `'high'` elsewhere,
    *   laptops and Chromebooks included.
@@ -388,7 +388,7 @@ export class DepthOfFieldEffect extends PostEffect {
       return;
     }
 
-    const blurred = graph.createColor({ resolution: io.renderer.resolution / 2, label: 'depthOfFieldBlur' });
+    const blurred = graph.createColor({ resolutionScale: 0.5, label: 'depthOfFieldBlur' });
 
     graph.addPass(
       new FullscreenPass({

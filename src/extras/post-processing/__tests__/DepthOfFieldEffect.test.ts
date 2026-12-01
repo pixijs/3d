@@ -1,8 +1,9 @@
 import { getApp, renderFrame } from '@test-utils';
-import { Texture } from 'pixi.js';
+import { Texture, TexturePool } from 'pixi.js';
 import type { Application, Renderer } from 'pixi.js';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { ResourceDescriptor } from '~/core/render-graph/ResourceHandle';
 import { DepthOfFieldEffect } from '~/extras/post-processing/effects/DepthOfFieldEffect';
 import { TintEffect } from '~/extras/post-processing/effects/TintEffect';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
@@ -102,8 +103,17 @@ function meanNeighbourContrast(pixels: Uint8ClampedArray, physicalWidth: number)
   return sum / pairs;
 }
 
+function blurRequestSize(spy: ReturnType<typeof vi.spyOn>): [number, number] {
+  const requests = (spy.mock.calls as [ResourceDescriptor][]).map(([request]) => request);
+  const blur = requests.findLast((request) => request.label === 'depthOfFieldBlur')!;
+
+  return [blur.width, blur.height];
+}
+
 for (const preference of ['webgpu', 'webgl'] as const) {
   describe(`DepthOfFieldEffect (${preference})`, () => {
+    afterEach(() => vi.restoreAllMocks());
+
     for (const [resolution, sceneResolution] of [
       [2, 'inherit'],
       [1, 'inherit'],
@@ -128,5 +138,21 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         });
       }
     }
+
+    it("blurs at half the scene's resolution at 'low', following View3D.resolution without a rebuild", async () => {
+      const poolRequests = vi.spyOn(TexturePool, 'getOptimalTexture');
+      const effect = new DepthOfFieldEffect({ quality: 'low', focusDistance: FOCUS_DISTANCE });
+
+      await withInFocusChecker(preference, 2, 'inherit', effect, async (app, view3d) => {
+        await renderFrame(app);
+        expect(blurRequestSize(poolRequests), 'half of the 2x scene').toEqual([WIDTH, HEIGHT]);
+
+        const graph = view3d._graph;
+        view3d.resolution = 1;
+        await renderFrame(app);
+        expect(view3d._graph, 'changing the number rebuilds nothing').toBe(graph);
+        expect(blurRequestSize(poolRequests), 'half of the 1x scene').toEqual([WIDTH / 2, HEIGHT / 2]);
+      });
+    });
   });
 }

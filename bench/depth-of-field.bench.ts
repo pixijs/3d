@@ -4,7 +4,7 @@
  *
  * - `high`: `quality: 'high'`, 48 taps a pixel at the scene's resolution. First, so `--against` measures a change
  *   to it and every other variant is judged against it.
- * - `low`: `quality: 'low'` as it ships, 16 taps at half the screen's resolution and a merge back to full size.
+ * - `low`: `quality: 'low'` as it ships, 16 taps at half the scene's resolution and a merge back to full size.
  * - `low-full`: the same 16-tap blur in one pass at the scene's resolution, without the half-resolution texture or
  *   the merge.
  * - `copy`: one pass that only copies the scene, the floor any effect pays. Every variant runs at
