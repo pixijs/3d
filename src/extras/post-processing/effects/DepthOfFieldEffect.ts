@@ -5,7 +5,7 @@ import { FullscreenPass } from '../../../post-processing/effects/FullscreenPass'
 import { PostEffect } from '../../../post-processing/effects/PostEffect';
 import type { EffectFragment, EffectIO, PostEffectOptions } from '../../../post-processing/effects/PostEffect';
 
-/** `dofDebug` takes the frame's colour as `base`, since the blur reads it as `sampleColor` and the merge as `sampleColor2` */
+/** `dofDebug` takes the frame's colour as `base`, since in the merge `sampleColor` is the blur */
 const DOF_ZONES: EffectFragment = {
   gpu: /* wgsl */ `
 fn dofAmount(lz: f32) -> f32 {
@@ -119,10 +119,9 @@ vec4 effect(vec2 uv) {
 }
 
 /**
- * Brings the half-resolution blur back to full size. Its four nearest texels count by how close their depth is to
- * this pixel's, or blur from across a sharp edge would bleed over it. A sharp pixel keeps its own colour and adds
- * what the blur changed at those texels, which is where a blurred foreground spreads over it. `sampleColor` is the
- * blur and `sampleColor2` the frame; each texel's frame colour is read where the blur read its centre.
+ * The four nearest blur texels count by how close their depth is to this pixel's, or blur from across a sharp edge
+ * would bleed over it. A sharp pixel adds what the blur changed at those texels to its own colour, or a blurred
+ * foreground would stop dead at the sharp zone.
  */
 const DOF_MERGE: EffectFragment = {
   gpu: /* wgsl */ `${DOF_ZONES.gpu}
@@ -238,8 +237,8 @@ export interface DepthOfFieldEffectOptions extends PostEffectOptions {
   /**
    * Blur radius at full strength, in physical pixels on screen
    *
-   * Multiply by `renderer.resolution` for the same look on a 2× screen. The shader takes the same number of taps at
-   * any radius, so a larger radius looks grainier, not slower.
+   * Multiply by `renderer.resolution` for the same look on a 2× screen. A larger radius looks grainier and can cost
+   * more.
    * @default 12
    * @example
    * ```ts
@@ -248,12 +247,13 @@ export interface DepthOfFieldEffectOptions extends PostEffectOptions {
    */
   maxBlur?: number;
   /**
-   * How many taps the blur takes per pixel; fixed at construction
+   * How many taps the blur takes, and at what resolution; fixed at construction
    *
-   * - `'high'`: 48 taps at the scene's resolution, smooth at any blur radius.
-   * - `'low'`: 16 taps at half the screen's resolution, then merged back at full size; about a sixth of the cost,
-   *   and large blurs look grainy.
-   * - `'auto'`: `'low'` on phones and tablets, as pixi's `isMobile.any` reports them, and `'high'` elsewhere.
+   * - `'high'`: 48 taps a pixel at the scene's resolution.
+   * - `'low'`: 16 taps a pixel at half the screen's resolution, then a merge back up to the scene's. It costs much
+   *   less than `'high'`, and large blurs look grainy.
+   * - `'auto'`: `'low'` on phones and tablets, as pixi's `isMobile.any` reports them, and `'high'` elsewhere,
+   *   laptops and Chromebooks included.
    * @default 'auto'
    * @example
    * ```ts
@@ -279,10 +279,9 @@ export interface DepthOfFieldEffectOptions extends PostEffectOptions {
  * Over a view with no background, blurred edges fade to transparent, so the effect composites over the page. A
  * narrow sharp zone seen from a high, angled camera makes a full-size scene read as a miniature, the tilt-shift look.
  *
- * At `quality: 'high'` it is one pass at the scene's resolution; at `'low'`, which `'auto'` picks on phones, it blurs
- * at half the screen's resolution and merges back at full size. On a 2022 mid-range phone at 1920 × 1080 it took
- * about 26 ms a frame at `'high'` and 4.6 ms at `'low'`. It needs a perspective camera. Every property but `quality` can change every frame, so a focus that
- * follows a target costs a uniform write.
+ * It needs a perspective camera. Its cost depends mostly on {@link DepthOfFieldEffectOptions#quality | quality}.
+ * `focusDistance`, `focusRange`, `focusFalloff`, `maxBlur` and `debug` can change every frame, so the focus can
+ * follow a target.
  * @example
  * ```ts
  * view.passes = [new DepthOfFieldEffect({ focusDistance: 8, focusRange: 1, maxBlur: 16 })];
@@ -308,7 +307,7 @@ export class DepthOfFieldEffect extends PostEffect {
   };
 
   /**
-   * The taps per pixel this effect uses, with `'auto'` already resolved for this device
+   * The quality this effect uses, with `'auto'` already resolved for this device
    * @example
    * ```ts
    * const effect = new DepthOfFieldEffect();
@@ -342,8 +341,7 @@ export class DepthOfFieldEffect extends PostEffect {
   }
 
   /**
-   * Adds the blur for this slot in the chain: one pass at `'high'`, and at `'low'` a blur at half the screen's
-   * resolution and a merge back to full size
+   * Adds the blur pass for this slot in the chain, and at `'low'` the merge pass after it
    * @param graph - Render graph being built.
    * @param io - Input/output handles for this slot in the chain.
    * @example

@@ -1,10 +1,10 @@
 # Tilt shift
 
-A depth of field that keeps one slab of depth sharp, so a full-size scene reads as a miniature. A clay town round the PixiJS
-logo, seen from high up, stays sharp in a band across the middle of the screen, where the logo and the park sit, and
-blurs towards the near rows and the far end. The pink bus starts its loop blurred at the near end and drives into focus
-as it heads away. The blur goes by depth, not by height on screen: the church spire reaches up among the sharp houses
-yet blurs, since it stands nearer the camera than the plane in focus.
+A depth of field that keeps one slab of depth sharp, so a full-size scene reads as a miniature. A clay town round the
+PixiJS logo, seen from high up, stays sharp in a band across the middle of the screen, where the logo and the park sit,
+and blurs towards the near rows and the far end. The pink bus starts its loop blurred at the near end and drives into
+focus as it heads away. The blur goes by depth, not by height on screen: the church spire reaches up among the sharp
+houses yet blurs, since it stands nearer the camera than the plane in focus.
 
 ![A clay town from above: rows of white houses with coloured roofs either side of a park with pink and lilac trees, the PixiJS logo on a plinth in the middle, all sharp in a band across the middle, with the near rows, the tall spire at the bottom left, the pink bus at the near end of the park and the far rows at the top blurred; the pane in the top right shows DepthOfFieldEffect enabled, focusDistance 24.0, focusRange 1.5, focusFalloff 5.5, maxBlur 12.0, debug off and Follow target off](reference.png)
 
@@ -13,8 +13,9 @@ yet blurs, since it stands nearer the camera than the plane in focus.
 - `DepthOfFieldEffect` from `@pixi/3d/extras`: blurs the frame by each pixel's depth in front of the camera. The
   plane in focus sits `focusDistance` away, starting at `orbit.distance`; within `focusRange` (1.5) of it a pixel
   stays sharp, and past that its blur grows over `focusFalloff` (5.5) until it reaches `maxBlur` device pixels. The
-  long falloff builds the blur over several rows of houses, which is what sells the miniature. `maxBlur` is scaled by the renderer's resolution so it looks the same on a 2× screen. Every focus setting is a
-  uniform write, cheap every frame; `enabled` rebuilds the render graph, fine for a toggle.
+  long falloff builds the blur over several rows of houses, which is what sells the miniature. `maxBlur` is scaled by
+  the renderer's resolution so it looks the same on a 2× screen. Every focus setting is a uniform write, cheap every
+  frame; `enabled` rebuilds the render graph, fine for a toggle.
 - `DepthOfFieldEffect` `debug`: paints the zones over a grey copy of the frame, a white line on the plane, green in the
   sharp band, orange in front of it and blue behind.
 - `FxaaEffect` from `@pixi/3d/extras`: last in `view3d.passes`, after the blur, it smooths edges in the finished frame.

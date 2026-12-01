@@ -4,11 +4,11 @@
  * The tilt-shift look is a depth of field with a narrow sharp zone, seen from high up. A `DepthOfFieldEffect` in
  * `view3d.passes` blurs the frame by depth: how far each pixel is in front of the camera, along the way it looks.
  * The plane in focus sits `focusDistance` away; within `focusRange` of it, in front or behind, a pixel stays sharp,
- * and past that its blur grows over `focusFalloff` until it reaches `maxBlur` device pixels. The plane faces the camera, so from a high,
- * angled camera it cuts the town in a band straight across the screen, and the bus on its loop drives in and out of
- * focus. Every focus setting is a uniform write, so the focus can follow the zoom each frame. `debug` paints the
- * zones over a grey copy of the frame to tune them by eye: a white line on the plane, green in the sharp band,
- * orange in front of it and blue behind.
+ * and past that its blur grows over `focusFalloff` until it reaches `maxBlur` device pixels. The plane faces the
+ * camera, so from a high, angled camera it cuts the town in a band straight across the screen, and the bus on its
+ * loop drives in and out of focus. Every focus setting is a uniform write, so the focus can follow the zoom each
+ * frame. `debug` paints the zones over a grey copy of the frame to tune them by eye: a white line on the plane, green
+ * in the sharp band, orange in front of it and blue behind.
  *
  * Controls: drag to orbit, scroll to zoom; the pane turns the effect off and on, moves the plane in focus, widens the
  * sharp band and the blur ramp, sets the blur's strength, shows the debug view and makes the focus follow the zoom.
