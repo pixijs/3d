@@ -14,14 +14,15 @@
  * Multisampling is off. Judged on `gpu.frame`. The view culls on the CPU (`cull: 'cpu'`) so runs draw one frame.
  */
 
-import { FullscreenPass, Mesh3D } from '@pixi/3d';
+import { FullscreenPass } from '@pixi/3d';
 import type { EffectIO, Pass3D, RenderGraph } from '@pixi/3d';
 import { DepthOfFieldEffect } from '@pixi/3d/extras';
 import { frame } from 'benchy';
 
 import { CopyEffect } from './copy.ts';
 import { postScene } from './data/post.ts';
-import { applyLook, toGeometry, toMaterial } from './stage.ts';
+import { meshPerObject } from './meshes.ts';
+import { applyLook } from './stage.ts';
 import type { PixiStage } from './stage.ts';
 
 type Mode = 'high' | 'low' | 'low-full' | 'copy';
@@ -68,40 +69,16 @@ frame('depth-of-field', {
   create(stage: PixiStage, { mode }: { mode: Mode }) {
     const data = postScene();
     applyLook(stage, data.look);
-    const { view } = stage;
-    const geometries = data.geometries.map(toGeometry);
-    const materials = data.materials.map(toMaterial);
-    const meshes: Mesh3D[] = [];
-    for (let i = 0; i < data.count; i++) {
-      const geometry = geometries[data.geom[i] ?? 0];
-      const material = materials[data.material[i] ?? 0];
-      if (!geometry || !material) throw new Error(`depth-of-field: object ${i} names a missing geometry or material`);
-      const mesh = new Mesh3D({ geometry, material, castShadow: false, receiveShadow: false });
-      mesh.position.fromArray(data.position, i * 3);
-      mesh.scale.set(data.scale[i] ?? 1);
-      mesh.quaternion.fromArray(data.quat, i * 4);
-      meshes.push(view.root.addChild(mesh));
-    }
+    const scene = meshPerObject(stage, data);
 
     const effect = createEffect(mode);
-    view.passes = [effect];
+    stage.view.passes = [effect];
 
-    const quat = data.quat;
     return {
-      simulate(seconds) {
-        data.update(seconds);
-      },
-      update() {
-        let at = 0;
-        for (const mesh of meshes) {
-          mesh.quaternion.fromArray(quat, at);
-          at += 4;
-        }
-      },
+      ...scene,
       destroy() {
         effect.destroy();
-        for (const geometry of geometries) geometry.destroy(true);
-        for (const material of materials) material.destroy();
+        scene.destroy?.();
       },
     };
   },

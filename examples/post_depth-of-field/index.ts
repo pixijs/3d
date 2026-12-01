@@ -16,6 +16,7 @@ import { Mesh3D, Vector3, View3D } from '@pixi/3d';
 import { DepthOfFieldEffect, OrbitCamera } from '@pixi/3d/extras';
 import type { DepthOfFieldEffectOptions } from '@pixi/3d/extras';
 import { Application } from 'pixi.js';
+import type { FolderApi } from 'tweakpane';
 
 import { rendererPreference } from '../../playground/src/getPreference';
 import { clayMaterial } from '../shared/theme/clay';
@@ -121,7 +122,7 @@ manualRow.on('change', () => {
 let folder = addEffectRows();
 
 /** The effect's own rows, bound to whichever effect is in the view */
-function addEffectRows(): ReturnType<typeof pane.addFolder> {
+function addEffectRows(): FolderApi {
   const rows = pane.addFolder({ title: 'DepthOfFieldEffect' });
 
   rows
@@ -172,13 +173,15 @@ const cameraPoint = new Vector3();
 function updateFocus(): void {
   if (settings.focusOn === MANUAL) {
     depthOfField.focusDistance = settings.manualDistance;
-  } else {
-    shapes[settings.focusOn].getGlobalPosition(worldPoint);
-    // The camera looks down its -z, so depth is -z in camera space. The straight-line distance from the camera
-    // would focus on a sphere round it rather than a plane.
-    view3d.camera.toLocal(worldPoint, undefined, cameraPoint);
-    depthOfField.focusDistance = -cameraPoint.z;
+
+    return;
   }
+
+  shapes[settings.focusOn].getGlobalPosition(worldPoint);
+  // The camera looks down its -z, so depth is -z in camera space. The straight-line distance from the camera would
+  // focus on a sphere round it rather than a plane.
+  view3d.camera.toLocal(worldPoint, undefined, cameraPoint);
+  depthOfField.focusDistance = -cameraPoint.z;
 }
 
 let elapsed = 0;
