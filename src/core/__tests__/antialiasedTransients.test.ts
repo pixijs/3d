@@ -122,8 +122,8 @@ class CopyCoverage extends Pass3D {
 class MipDepthEffect extends PostEffect {
   public override readonly inputMips = true;
   protected override readonly fragment: EffectFragment = {
-    gpu: 'fn effect(uv: vec2<f32>) -> vec4<f32> { return select(sampleColor(uv), sampleColorLod(uv, 0.0), sampleDepth(uv) < 1.0); }',
-    gl: 'vec4 effect(vec2 uv) { return sampleDepth(uv) < 1.0 ? sampleColorLod(uv, 0.0) : sampleColor(uv); }',
+    gpu: 'fn effect(uv: vec2<f32>) -> vec4<f32> { return select(sampleColor(uv), sampleColorLod(uv, 4.0), sampleDepth(uv) < 1.0); }',
+    gl: 'vec4 effect(vec2 uv) { return sampleDepth(uv) < 1.0 ? sampleColorLod(uv, 4.0) : sampleColor(uv); }',
   };
 }
 
@@ -382,6 +382,11 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       [
         'depth of field',
         () => new DepthOfFieldEffect({ focusDistance: 3.25, focusRange: 0.5, focusFalloff: 1 }),
+        false,
+      ],
+      [
+        "depth of field at quality 'low'",
+        () => new DepthOfFieldEffect({ focusDistance: 3.25, focusRange: 0.5, focusFalloff: 1, quality: 'low' }),
         false,
       ],
       ['an effect with a mipmapped input', () => new MipDepthEffect(), true],
