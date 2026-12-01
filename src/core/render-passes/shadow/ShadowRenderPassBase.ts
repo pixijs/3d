@@ -40,6 +40,11 @@ const _scratchSphere = new Sphere();
 const _scratchBox = new Box();
 const _scratchVec = new Vector3();
 
+/** A plane every point is inside: normal zero, constant 1 */
+const PLANE_ALL_INSIDE = new Float32Array([0, 0, 0, 1]);
+/** Where the near plane starts in `Frustum.planesData`, the sixth plane in `Frustum.getPlane` order */
+const NEAR_PLANE_OFFSET = 20;
+
 const DEFAULT_SHADOW_BIAS = 0.001;
 /** Default `shadow.normalBias` of a spot light, which `LightShadow.normalBias` in `Light.ts` states */
 const SPOT_SHADOW_NORMAL_BIAS = 0.15;
@@ -256,7 +261,8 @@ export abstract class ShadowRenderPassBase<
 
   /**
    * Writes a fitted cascade's matrices and cull volume into its camera data, so a cascade throttled
-   * off later frames keeps a frustum that matches its frozen matrices
+   * off later frames keeps a frustum that matches its frozen matrices. An orthographic map's cull volume
+   * has no near plane, since `shadowDepthClampBit` draws the casters past it
    */
   protected _commitCascadeCamera(slot: CascadeSlot, view: Matrix4, projection: Matrix4): void {
     tempEyeMatrix.getInverse(view);
@@ -266,6 +272,8 @@ export abstract class ShadowRenderPassBase<
 
     cameraData.set(tempEye, view, projection);
     cameraData.frustum.setFromProjectionMatrix(cameraData.viewProjection);
+
+    if (projection.elements[15] === 1) cameraData.frustum.planesData.set(PLANE_ALL_INSIDE, NEAR_PLANE_OFFSET);
   }
 
   /**

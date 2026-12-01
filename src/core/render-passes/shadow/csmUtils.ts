@@ -165,8 +165,9 @@ const _lightSpaceBox = new Box();
 const FIXED_BOX_PAD = 0.05;
 
 /**
- * How far a shadow frustum reaches toward the light, in multiples of its half-width, so the depth
- * range scales with the scene; the `bias` option is a fraction of that range
+ * How far a shadow frustum's depth range reaches toward the light, in multiples of its half-width, so it
+ * scales with the scene; the `bias` option is a fraction of that range. `shadowDepthClampBit` flattens
+ * casters past it onto the near plane, and this margin keeps the ones nearby at their true depth
  */
 const DEPTH_EXTENSION = 4;
 
