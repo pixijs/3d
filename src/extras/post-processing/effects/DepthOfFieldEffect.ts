@@ -5,13 +5,22 @@ import { FullscreenPass } from '../../../post-processing/effects/FullscreenPass'
 import { PostEffect } from '../../../post-processing/effects/PostEffect';
 import type { EffectFragment, EffectIO, PostEffectOptions } from '../../../post-processing/effects/PostEffect';
 
-/** `dofDebug` takes the frame's colour as `base`, since in the merge `sampleColor` is the blur */
-const DOF_ZONES: EffectFragment = {
+/**
+ * Both passes map a blur texel to its scene texel with `dofCentreUv`. At half size the blur texel's centre lies on a
+ * scene texel edge, which float `floor()` would round differently in each pass, breaking up in-focus detail at `'low'`.
+ * `dofDebug` takes the frame's colour as `base`, since in the merge `sampleColor` is the blur.
+ */
+const DOF_ZONES = {
   gpu: /* wgsl */ `
 fn dofAmount(lz: f32) -> f32 {
   let range = fx.uDof.y;
   let t = clamp((abs(lz - fx.uDof.x) - range) / max(fx.uDof.z, 0.0001), 0.0, 1.0);
   return t * t * (3.0 - 2.0 * t);
+}
+
+fn dofCentreUv(cell: vec2<i32>, cells: vec2<i32>, sceneTexel: vec2<f32>) -> vec2<f32> {
+  let sceneSize = vec2<i32>(round(1.0 / sceneTexel));
+  return (vec2<f32>(((2 * cell + 1) * sceneSize) / (2 * cells)) + 0.5) * sceneTexel;
 }
 
 fn dofDebug(uv: vec2<f32>, base: vec3<f32>) -> vec4<f32> {
@@ -29,6 +38,11 @@ float dofAmount(float lz) {
   float range = uDof.y;
   float t = clamp((abs(lz - uDof.x) - range) / max(uDof.z, 0.0001), 0.0, 1.0);
   return t * t * (3.0 - 2.0 * t);
+}
+
+vec2 dofCentreUv(ivec2 cell, ivec2 cells, vec2 sceneTexel) {
+  ivec2 sceneSize = ivec2(round(1.0 / sceneTexel));
+  return (vec2(((2 * cell + 1) * sceneSize) / (2 * cells)) + 0.5) * sceneTexel;
 }
 
 vec4 dofDebug(vec2 uv, vec3 base) {
@@ -57,7 +71,8 @@ const DOF_GOLDEN: vec2<f32> = vec2<f32>(-0.7373688, 0.6754903);
 
 fn effect(uv: vec2<f32>) -> vec4<f32> {
   let snap = inputTexel();
-  let cuv = (floor(uv / snap) + 0.5) * snap;
+  let cell = floor(uv / texel());
+  let cuv = dofCentreUv(vec2<i32>(cell), vec2<i32>(round(1.0 / texel())), snap);
   if (fx.uDofView.x > 0.5) { return dofDebug(cuv, sampleColor(cuv).rgb); }
   let px = viewTexel();
   let reach = fx.uDof.w;
@@ -66,7 +81,6 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
   let cw = 1.0 / max(3.14159265 * cr * cr, 1.0);
   var sum = sampleColor(cuv) * cw;
   var wsum = cw;
-  let cell = floor(uv / texel());
   let turn = fract(52.9829189 * fract(dot(cell, vec2<f32>(0.06711056, 0.00583715)))) * 6.2831853;
   var dir = vec2<f32>(cos(turn), sin(turn));
   let area = 2.0 * reach / f32(DOF_TAPS);
@@ -89,7 +103,8 @@ const vec2 DOF_GOLDEN = vec2(-0.7373688, 0.6754903);
 
 vec4 effect(vec2 uv) {
   vec2 snap = inputTexel();
-  vec2 cuv = (floor(uv / snap) + 0.5) * snap;
+  vec2 cell = floor(uv / texel());
+  vec2 cuv = dofCentreUv(ivec2(cell), ivec2(round(1.0 / texel())), snap);
   if (uDofView.x > 0.5) { return dofDebug(cuv, sampleColor(cuv).rgb); }
   vec2 px = viewTexel();
   float reach = uDof.w;
@@ -98,7 +113,6 @@ vec4 effect(vec2 uv) {
   float cw = 1.0 / max(3.14159265 * cr * cr, 1.0);
   vec4 sum = sampleColor(cuv) * cw;
   float wsum = cw;
-  vec2 cell = floor(uv / texel());
   float turn = fract(52.9829189 * fract(dot(cell, vec2(0.06711056, 0.00583715)))) * 6.2831853;
   vec2 dir = vec2(cos(turn), sin(turn));
   float area = 2.0 * reach / float(DOF_TAPS);
@@ -134,13 +148,21 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
   let p = uv / lowTexel - 0.5;
   let corner = floor(p);
   let f = p - corner;
+  let blurSize = vec2<i32>(round(1.0 / lowTexel));
+  let c0 = clamp(vec2<i32>(corner), vec2<i32>(0), blurSize - 1);
+  let c1 = clamp(vec2<i32>(corner) + 1, vec2<i32>(0), blurSize - 1);
+  let b0 = (vec2<f32>(c0) + 0.5) * lowTexel;
+  let b1 = (vec2<f32>(c1) + 0.5) * lowTexel;
+  let s0 = dofCentreUv(c0, blurSize, sceneTexel);
+  let s1 = dofCentreUv(c1, blurSize, sceneTexel);
   var blurSum = vec4<f32>(0.0);
   var frameSum = vec4<f32>(0.0);
   var wsum = 0.0;
   for (var k = 0; k < 4; k = k + 1) {
     let o = vec2<f32>(f32(k & 1), f32(k >> 1u));
-    let c = (corner + o + 0.5) * lowTexel;
-    let s = (floor(c / sceneTexel) + 0.5) * sceneTexel;
+    let hi = o > vec2<f32>(0.5);
+    let c = select(b0, b1, hi);
+    let s = select(s0, s1, hi);
     let near = clamp(1.0 - abs(linearDepth(sampleDepth(s)) - z) / z * 20.0, 0.001, 1.0);
     let w = mix(1.0 - f.x, f.x, o.x) * mix(1.0 - f.y, f.y, o.y) * near;
     blurSum = blurSum + sampleColor(c) * w;
@@ -162,13 +184,21 @@ vec4 effect(vec2 uv) {
   vec2 p = uv / lowTexel - 0.5;
   vec2 corner = floor(p);
   vec2 f = p - corner;
+  ivec2 blurSize = ivec2(round(1.0 / lowTexel));
+  ivec2 c0 = clamp(ivec2(corner), ivec2(0), blurSize - 1);
+  ivec2 c1 = clamp(ivec2(corner) + 1, ivec2(0), blurSize - 1);
+  vec2 b0 = (vec2(c0) + 0.5) * lowTexel;
+  vec2 b1 = (vec2(c1) + 0.5) * lowTexel;
+  vec2 s0 = dofCentreUv(c0, blurSize, sceneTexel);
+  vec2 s1 = dofCentreUv(c1, blurSize, sceneTexel);
   vec4 blurSum = vec4(0.0);
   vec4 frameSum = vec4(0.0);
   float wsum = 0.0;
   for (int k = 0; k < 4; k++) {
     vec2 o = vec2(float(k & 1), float(k >> 1));
-    vec2 c = (corner + o + 0.5) * lowTexel;
-    vec2 s = (floor(c / sceneTexel) + 0.5) * sceneTexel;
+    bvec2 hi = greaterThan(o, vec2(0.5));
+    vec2 c = mix(b0, b1, hi);
+    vec2 s = mix(s0, s1, hi);
     float near = clamp(1.0 - abs(linearDepth(sampleDepth(s)) - z) / z * 20.0, 0.001, 1.0);
     float w = mix(1.0 - f.x, f.x, o.x) * mix(1.0 - f.y, f.y, o.y) * near;
     blurSum += sampleColor(c) * w;
