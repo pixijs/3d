@@ -124,7 +124,7 @@ export interface PostEffectOptions extends Pass3DOptions {
  *
  * ```ts
  * public override build(graph: RenderGraph, io: EffectIO): void {
- *   const ao = graph.createColor({ resolution: 1, format: 'rgba8unorm' });
+ *   const ao = graph.createColor({ resolutionScale: 0.5, format: 'rgba8unorm' });
  *   graph.addPass(new FullscreenPass({
  *     renderer: io.renderer,
  *     reads: { depth: graph.sceneDepth },

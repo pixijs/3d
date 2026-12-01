@@ -81,6 +81,15 @@ class ProbeSceneTextures extends Pass3D {
   }
 }
 
+class ProbeHalfTexture extends Pass3D {
+  public readonly stage = 'afterTransparent';
+  public probe: SizeProbe | null = null;
+
+  public build(graph: RenderGraph): void {
+    this.probe = graph.addPass(new SizeProbe({}, graph.createColor({ resolutionScale: 0.5, label: 'probeHalf' })));
+  }
+}
+
 class InsetPass extends Pass3D {
   public readonly stage = 'afterTransparent';
 
@@ -241,6 +250,21 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       expect(probe.probe!.sizes.sceneColor).toEqual([SIZE, SIZE]);
       expect(probe.probe!.sizes.opaqueDepth).toEqual([SIZE, SIZE]);
       expect(probe.probe!.sizes.own, "a pass's own texture inherits the scene too").toEqual([SIZE, SIZE]);
+    });
+
+    it("sizes a resolutionScale texture at that fraction of the view's resolution, live", async () => {
+      const probe = new ProbeHalfTexture();
+      await setup('half', { resolution: SCENE_RESOLUTION, passes: [probe] });
+      view3d.root.addChild(new AmbientLight({ intensity: 1 }), gridWall(gridTexture()));
+
+      await renderFrame(app);
+      expect(probe.probe!.sizes.own).toEqual([SCENE / 2, SCENE / 2]);
+
+      const graph = view3d._graph;
+      view3d.resolution = 1;
+      await renderFrame(app);
+      expect(view3d._graph, 'changing the number rebuilds nothing').toBe(graph);
+      expect(probe.probe!.sizes.own).toEqual([SIZE / 2, SIZE / 2]);
     });
 
     it('covers the whole view, and stretches the edges without reading past the scene', async () => {

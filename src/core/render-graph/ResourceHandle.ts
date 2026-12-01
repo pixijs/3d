@@ -70,11 +70,20 @@ export interface TransientTextureOptions {
   /**
    * Texels per logical pixel, as on pixi's render textures
    *
-   * `'inherit'` follows the scene's, {@link RenderGraph#resolution}. A number is absolute: `1` is
-   * half the physical size on a DPR 2 screen, a common choice for a cheaper blur or AO.
+   * `'inherit'` follows the scene's, {@link RenderGraph#resolution}. A number is absolute: `1` is half the physical
+   * size on a DPR 2 screen, whatever {@link View3D#resolution} is. For a cheaper blur or AO that shrinks with the
+   * scene, keep `'inherit'` and set {@link TransientTextureOptions#resolutionScale | resolutionScale}.
    * @default 'inherit'
    */
   resolution?: number | 'inherit';
+  /**
+   * Multiplies {@link TransientTextureOptions#resolution | resolution}, to keep a texture a fixed fraction of the scene
+   *
+   * With `'inherit'` it follows {@link RenderGraph#resolution} every frame: `0.5` stays half the scene on each axis, a
+   * quarter of its texels, through any {@link View3D#resolution} change, with no graph rebuild.
+   * @default 1
+   */
+  resolutionScale?: number;
   /**
    * Texture format
    * @default the scene colour's format for colour, or the view target's when the scene colour has

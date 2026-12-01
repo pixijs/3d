@@ -81,7 +81,7 @@ view3d.passes = [new MyBlurEffect()];
 ```
 
 - `io.input` is the picture so far, and the last step draws into {@link EffectIO#output | io.output}.
-- {@link RenderGraph#createColor | graph.createColor()} makes a texture the size of the scene for the steps in between. It lasts one frame, so it doesn't hold last frame's result.
+- {@link RenderGraph#createColor | graph.createColor()} makes a texture the size of the scene for the steps in between. It lasts one frame, so it doesn't hold last frame's result. Pass {@link TransientTextureOptions#resolutionScale | resolutionScale: 0.5} for one at half the scene's resolution, a quarter of the pixels to fill.
 - `inputTexel()` is the size of one pixel of the step's input in `uv` units. {@link EffectFragment} lists the other helpers.
 
 ## Scene outputs and textures you keep
