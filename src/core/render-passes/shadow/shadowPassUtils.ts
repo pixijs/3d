@@ -40,7 +40,8 @@ export const SHADOW_QUALITY_SIZE: Record<ShadowQuality, number> = {
  * How soft shadow edges are
  *
  * A wider filter softens the edges and costs more texture reads per shadowed pixel:
- * - `'hard'`: one read; the crispest, cheapest edge, and the friendliest to mobile.
+ * - `'hard'`: one read; the crispest, cheapest edge, and the friendliest to mobile. Cascades switch
+ *   at a line rather than fading into each other, so an edge can step where two cascades meet.
  * - `'pcf'`: four reads; smooth edges at low cost. The default.
  * - `'pcf-high'`: nine reads; the widest, softest edge, for higher-end devices.
  *

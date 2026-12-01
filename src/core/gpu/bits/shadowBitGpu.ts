@@ -32,6 +32,8 @@ function pcfBody(taps: readonly ShadowTap[]): string {
  * `Light` struct, which an Adreno 8xx phone in Chrome misread when passed by value, drawing black.
  */
 function createShadowBitGpu(filter: ShadowFilter): ShaderBit {
+  const blendFraction = CASCADE_BLEND_FRACTION[filter];
+
   return {
     name: `shadow:${filter}`,
     bindings: {
@@ -99,7 +101,10 @@ ${pcfBody(SHADOW_TAPS[filter])}
       let cascadeIndex = i32(min(dot(crossed, vec3<f32>(1.0)), f32(last)));
 
       let shadow = sampleShadowAtIndex(baseIndex + cascadeIndex, worldPos, normal, NdotL);
-
+${
+  blendFraction === 0
+    ? '\n      return shadow;'
+    : /*wgsl*/ `
       if (cascadeIndex == last) {
         return shadow;
       }
@@ -108,7 +113,7 @@ ${pcfBody(SHADOW_TAPS[filter])}
       let splitFar = dot(splits, hot);
       let splitNear = dot(splits, vec3<f32>(hot.y, hot.z, 0.0));
 
-      let band = max((splitFar - splitNear) * ${fmt(CASCADE_BLEND_FRACTION)}, 1e-4);
+      let band = max((splitFar - splitNear) * ${fmt(blendFraction)}, 1e-4);
       let blend = saturate((viewDepth - splitFar + band) / band);
 
       if (blend <= 0.0) {
@@ -117,7 +122,8 @@ ${pcfBody(SHADOW_TAPS[filter])}
 
       let next = sampleShadowAtIndex(baseIndex + cascadeIndex + 1, worldPos, normal, NdotL);
 
-      return mix(shadow, next, blend);
+      return mix(shadow, next, blend);`
+}
     }
   `,
     },

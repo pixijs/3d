@@ -34,6 +34,8 @@ function pcfBody(taps: readonly ShadowTap[]): string {
  * clip range, so it maps to [0, 1]; GL's texture and clip `y` agree, so unlike WebGPU there's no flip.
  */
 function createShadowBitGl(filter: ShadowFilter): ShaderBit {
+  const blendFraction = CASCADE_BLEND_FRACTION[filter];
+
   return {
     name: `shadowGl:${filter}`,
     structs: {
@@ -106,7 +108,10 @@ ${pcfBody(SHADOW_TAPS[filter])}
       int idx = baseIndex + cascadeIndex;
       ShadowData sd = getShadowData(idx);
       float shadow = sampleShadowLayer(idx, sd.lightSpaceMatrix, worldPos, normal, sd.shadowParams.xyz, NdotL);
-
+${
+  blendFraction === 0
+    ? '\n      return shadow;'
+    : /*glsl*/ `
       if (cascadeIndex == last) {
         return shadow;
       }
@@ -115,7 +120,7 @@ ${pcfBody(SHADOW_TAPS[filter])}
       float splitFar = dot(splits, hot);
       float splitNear = dot(splits, vec3(hot.y, hot.z, 0.0));
 
-      float band = max((splitFar - splitNear) * ${fmt(CASCADE_BLEND_FRACTION)}, 1e-4);
+      float band = max((splitFar - splitNear) * ${fmt(blendFraction)}, 1e-4);
       float blend = clamp((viewDepth - splitFar + band) / band, 0.0, 1.0);
 
       if (blend <= 0.0) {
@@ -125,7 +130,8 @@ ${pcfBody(SHADOW_TAPS[filter])}
       ShadowData nd = getShadowData(idx + 1);
       float next = sampleShadowLayer(idx + 1, nd.lightSpaceMatrix, worldPos, normal, nd.shadowParams.xyz, NdotL);
 
-      return mix(shadow, next, blend);
+      return mix(shadow, next, blend);`
+}
     }
   `,
     },
