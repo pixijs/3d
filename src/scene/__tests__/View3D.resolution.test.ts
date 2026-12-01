@@ -404,31 +404,34 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       ).toBeLessThan(0.0075);
     });
 
-    for (const followed of [false, true]) {
-      it(`keeps depth of field's blur the same width on screen at half resolution, ${followed ? 'with an effect after it' : 'as the last effect'}`, async () => {
-        const depthOfField = new DepthOfFieldEffect({
-          focusDistance: 1000,
-          focusRange: 0,
-          focusFalloff: 1,
-          maxBlur: 16,
+    for (const quality of ['high', 'low'] as const) {
+      for (const followed of [false, true]) {
+        it(`keeps depth of field's blur the same width on screen at half resolution, quality '${quality}', ${followed ? 'with an effect after it' : 'as the last effect'}`, async () => {
+          const depthOfField = new DepthOfFieldEffect({
+            focusDistance: 1000,
+            focusRange: 0,
+            focusFalloff: 1,
+            maxBlur: 16,
+            quality,
+          });
+          await setup(
+            `dof-width-${quality}-${followed}`,
+            { passes: followed ? [depthOfField, new TintEffect({ tint: 0xffffff })] : [depthOfField] },
+            BLUR_SIZE,
+          );
+          view3d.camera.useOrthographic(10, 0.1, 100);
+          view3d.camera.position.set(0, 0, 10);
+          view3d.root.addChild(leftHalfQuad());
+
+          view3d.resolution = DPR;
+          const full = blurredColumns(await renderFrame(app));
+          view3d.resolution = 1;
+          const half = blurredColumns(await renderFrame(app));
+
+          expect(full, 'the blur spreads the edge').toBeGreaterThan(20);
+          expect(Math.abs(half - full), `${full} columns at full resolution, ${half} at half`).toBeLessThanOrEqual(4);
         });
-        await setup(
-          `dof-width-${followed}`,
-          { passes: followed ? [depthOfField, new TintEffect({ tint: 0xffffff })] : [depthOfField] },
-          BLUR_SIZE,
-        );
-        view3d.camera.useOrthographic(10, 0.1, 100);
-        view3d.camera.position.set(0, 0, 10);
-        view3d.root.addChild(leftHalfQuad());
-
-        view3d.resolution = DPR;
-        const full = blurredColumns(await renderFrame(app));
-        view3d.resolution = 1;
-        const half = blurredColumns(await renderFrame(app));
-
-        expect(full, 'the blur spreads the edge').toBeGreaterThan(20);
-        expect(Math.abs(half - full), `${full} columns at full resolution, ${half} at half`).toBeLessThanOrEqual(4);
-      });
+      }
     }
 
     it("caps a motion blur streak in the view's pixels, with an effect after it", async () => {
