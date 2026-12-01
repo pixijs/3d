@@ -121,7 +121,7 @@ With `antialias: true` on `app.init`, the scene stays multisampled through post 
 
 ## Depth of field and tilt-shift
 
-`DepthOfFieldEffect` is a camera lens's depth of field: one depth in front of the camera is sharp, and everything nearer or farther blurs. Within `focusRange` of `focusDistance` stays sharp; past it the blur grows over `focusFalloff` to `maxBlur` physical pixels. Sharp edges stay sharp against a blurred background, a blurred foreground spreads over what's behind it, and over a view with no background the blurred edges fade to transparent. There is no separate tilt-shift effect: the miniature look is this effect with a narrow `focusRange`, a long `focusFalloff` and a high, angled camera.
+`DepthOfFieldEffect` is a camera lens's depth of field: one depth in front of the camera is sharp, and everything nearer or farther blurs. Everything within `focusRange` of `focusDistance` stays sharp; past it the blur grows over `focusFalloff` to `maxBlur` physical pixels. Sharp edges stay sharp against a blurred background, a blurred foreground spreads over what's behind it, and over a view with no background the blurred edges fade to transparent. There is no separate tilt-shift effect: the miniature look is this effect with a narrow `focusRange`, a long `focusFalloff` and a high, angled camera. It needs the camera's default `mode: 'perspective'`; under `'orthographic'`, common for isometric views, it reads wrong depths and blurs the wrong parts of the frame, with no error.
 
 ```ts
 import { Vector3 } from '@pixi/3d';
@@ -142,12 +142,15 @@ app.ticker.add(() => {
   view3d.camera.toLocal(world, undefined, local);
   depthOfField.focusDistance = -local.z;
 });
-depthOfField.debug = true; // white line = focus depth, green = sharp zone, orange/blue = blur in front/behind
+// D toggles the zone view: white line = focus depth, green = sharp zone, orange/blue = blur in front/behind.
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'd') depthOfField.debug = !depthOfField.debug;
+});
 ```
 
 For tilt-shift from an `OrbitCamera`, focus on its target: `orbit.on('change', () => (depthOfField.focusDistance = orbit.distance))`, with something like `{ focusRange: 1.5, focusFalloff: 5.5 }`.
 
-`quality` is fixed at construction: `'high'` takes 48 taps a pixel in one full-resolution pass, `'low'` 16 taps at half the screen's resolution and a merge back to full size, and the default `'auto'` picks `'low'` when pixi's `isMobile.any` is true. On a Pixel 7 at 1920 × 1080 the effect cost about 26 ms a frame at `'high'` and 4.6 ms at `'low'`; `'low'` looks grainy only at large `maxBlur`.
+`quality` is fixed at construction: `'high'` takes 48 taps a pixel in one pass at the scene's resolution, `'low'` 16 taps at half the screen's resolution and a merge back up to the scene's, and the default `'auto'` picks `'low'` when pixi's `isMobile.any` is true. `'low'` costs much less and looks grainy only at large `maxBlur`. A larger `maxBlur` can cost more.
 
 ## Other effects
 

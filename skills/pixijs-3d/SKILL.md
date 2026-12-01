@@ -157,6 +157,7 @@ Each line is the fix; its link owns the rule. These run without errors and draw 
 - `BloomEffect`'s threshold is 1 in linear light: make glowing things `emissive` with `strength` above 1; a threshold near 0.5 blooms every lit surface. MSAA carries through effects, so add `FxaaEffect` only without `antialias`. [post-processing](references/post-processing.md)
 - A camera feed shown on a mesh under a filmic curve (`'aces'`) goes through the curve twice and looks washed out; `format: 'rgba16float'` is the documented fix with bloom-style effects, but on a `FlatMaterial` monitor it currently draws too dark, so compare the screen with the scene by eye, or show the feed in a 2D `Sprite`. Make feeds with `antialias: true` or their edges are jagged. [render-to-texture](references/render-to-texture.md)
 - Toggle effects with `enabled`; adding the first or removing the last pre-curve effect recompiles every material. [post-processing](references/post-processing.md)
+- `SsaoEffect` and `DepthOfFieldEffect` need a perspective camera: under `mode: 'orthographic'`, such as an isometric view, they read wrong depths and draw the wrong picture, with no error. [post-processing](references/post-processing.md)
 
 **Particles**
 
