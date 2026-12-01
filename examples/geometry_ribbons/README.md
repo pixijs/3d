@@ -1,8 +1,8 @@
 # Ribbons
 
 A `RibbonGeometry` draws a line of points as a strip that turns to face the camera, so a line can be any width,
-where a `'line-list'` is always 1 px. Two corkscrews run from the front of the floor to the back along the same
-points. The pink one's width is in world units, so its far turns thin with distance and it casts a shadow its own
+where a `'line-list'` is always 1 px. Two copies of one corkscrew run side by side from the front of the floor to the
+back. The pink one's width is in world units, so its far turns thin with distance and it casts a shadow its own
 width; the purple one's is in pixels, so it stays 7 px wide on screen from the nearest turn to the farthest. Both
 fade from one palette colour to another, a colour per point. The idea to leave with: the CPU builds the strip once
 from the points, two vertices each, and the vertex shader turns it to the camera every frame, so orbiting never shows
@@ -16,8 +16,9 @@ width all the way back, tagged widthUnits: 'pixels'; the pane shows Theme Light,
 
 ## API
 
-- `RibbonGeometry` from `@pixi/3d/extras`: built from `points`, x, y and z for each, and `width`, one number for every point
-  or a `Float32Array` with one per point, which the Taper row passes to swell each ribbon from nothing at its ends.
+- `RibbonGeometry` from `@pixi/3d/extras`, built from `points`, x, y and z for each, and `width`. A `width` is one
+  number for every point, or a `Float32Array` with one per point, which the Taper row passes to swell each ribbon
+  from nothing at its ends.
 - `RibbonWidthUnits`, the `widthUnits` option: `'world'` measures `width` in the units of the points, so it scales with the mesh, `'pixels'` in
   pixels on screen at any distance.
 - `RibbonGeometry` `colors`: an RGBA colour per point, blended along the line. Vertex colours are linear light, so
@@ -31,6 +32,7 @@ width all the way back, tagged widthUnits: 'pixels'; the pane shows Theme Light,
 - `createClayMaterial` from the theme kit, with `vertexColors` on so it reads the geometry's `colors`: a lit
   material shades the strip as a round cord.
 - `View3D` and its `camera`; `OrbitCamera` from `@pixi/3d/extras` to orbit round the strips and see them turn.
+- `Vector3` from `@pixi/3d`: `fromArray` reads a point's x, y and z out of the points, to place each tag in `visuals.ts`.
 - `Application` from `pixi.js`.
 
 ## Controls

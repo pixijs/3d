@@ -1,16 +1,16 @@
-import { Buffer, BufferUsage } from 'pixi.js';
+import { Buffer, BufferUsage, definedProps } from 'pixi.js';
 import type { TypedArray } from 'pixi.js';
 
 import { Geometry3D } from '../../geometry/Geometry3D';
-import { Box } from '../../math/shapes/Box';
-import { Vector3 } from '../../math/vector/Vector3';
+import { computeBoundsFromPositions, getAttributeFormat } from '../../geometry/utils/Geometry3DUtils';
 import { ribbonBits } from './ribbonBit';
 
 /**
  * What a {@link RibbonGeometry}'s widths measure
  *
  * - `'world'`: the units of the points, so it scales with the mesh and thins with distance like any object.
- * - `'pixels'`: pixels on screen, the same at any distance, like a 2D stroke.
+ * - `'pixels'`: pixels on screen before the renderer's or render texture's `resolution`, the same at any distance,
+ *   like a 2D stroke.
  * @example
  * ```ts
  * const units: RibbonWidthUnits = 'pixels';
@@ -95,6 +95,9 @@ export interface RibbonGeometryOptions {
   /**
    * Draw from the geometry's own buffers, so {@link RibbonGeometry#setPoints | setPoints} can move the points, as
    * often as every frame for a trail
+   *
+   * {@link Geometry3DOptions#dynamic} says how it's culled. A light's automatic shadow box leaves a dynamic ribbon
+   * out, so set the light's {@link LightShadow.bounds | shadow.bounds} if its shadow falls outside the other casters.
    * @default false
    * @example
    * ```ts
@@ -104,7 +107,7 @@ export interface RibbonGeometryOptions {
   dynamic?: boolean;
 }
 
-/** `COPY_DST` as `Geometry3D` gives its own attributes, so WebGPU accepts the re-upload after `setPoints` */
+/** Adds `COPY_DST`, as `Geometry3D` does for its own attributes, so WebGPU accepts the re-upload after `setPoints` */
 function vertexBuffer(data: Float32Array): Buffer {
   return new Buffer({ data, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST });
 }
@@ -123,10 +126,7 @@ function doublePerPoint<T extends TypedArray>(data: T, size: number): T {
   return out;
 }
 
-/**
- * Writes the two vertices of every point: the point itself, its direction along the line into `aRibbon.xyz`, and
- * the distance along the line into `u`; leaves the widths in `aRibbon.w` alone
- */
+/** Leaves the widths in `aRibbon.w` alone, so `setPoints` keeps them */
 function writeCentreline(
   points: ArrayLike<number>,
   lineSizes: number[],
@@ -196,54 +196,39 @@ function writeCentreline(
   }
 }
 
-/**
- * The box round the points, read from the first of each point's two vertices. A function of its own: as a loop in
- * the constructor it measured 4 to 14 KB of garbage a build
- */
-function boundsOfPoints(positions: Float32Array): Box {
-  let minX = Infinity;
-  let minY = Infinity;
-  let minZ = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let maxZ = -Infinity;
+function lineSizesOf(pointCount: number, pointsPerLine: number | number[] | undefined): number[] {
+  if (pointsPerLine === undefined) return [pointCount];
+  if (typeof pointsPerLine !== 'number') return pointsPerLine;
 
-  for (let i = 0; i < positions.length; i += 6) {
-    const x = positions[i];
-    const y = positions[i + 1];
-    const z = positions[i + 2];
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (z < minZ) minZ = z;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-    if (z > maxZ) maxZ = z;
-  }
-
-  return new Box(new Vector3(minX, minY, minZ), new Vector3(maxX, maxY, maxZ));
+  // oxlint-disable-next-line unicorn/no-new-array -- the argument is the length, and Array.from fills a list this long one element at a time
+  return new Array<number>(Math.floor(pointCount / pointsPerLine)).fill(pointsPerLine);
 }
 
 /**
  * A line of points drawn as a strip that turns to face the camera, with a width in world units or pixels
  *
- * Use it for wide lines, paths, trails, cables, hair and fibres: the `'line-list'` topology draws lines only 1 px
- * wide. Any material draws it, since the ribbon carries the shader bit that turns it in its
+ * The `'line-list'` topology draws lines only 1 px wide, so use a ribbon for wide lines, paths, trails, cables, hair
+ * and fibres. Any material draws it, because the shader bit that turns the strip is in the ribbon's own
  * {@link Geometry3D#extraBits | extraBits}. One geometry can draw many lines, and each point can have its own width
  * and colour.
  *
  * Each point becomes two vertices, built once on the CPU. The vertex shader pushes them apart across the line,
- * facing the camera, every time the ribbon is drawn, so shadows face their light. A lit material shades the strip
- * as a round cord. `uv` runs along the line as distance in the points' units, `u`, and across it from 0 to 1, `v`.
+ * facing whichever camera draws the ribbon, so in a shadow pass the strip faces the light. A lit material shades the
+ * strip as a round cord. The UV's `u` is the distance along the line in the points' units, and its `v` runs from 0
+ * to 1 across the line.
  *
- * - Corners pinch: a point's width runs square to the line's average direction there, so a sharp turn draws
- *   narrower. Add points either side of a corner to keep it full.
- * - Each line ends flat at its first and last point; repeat the first point at the end to close a loop.
+ * - A sharp turn draws narrower, since a point's width runs square to the line's average direction there. Add points
+ *   either side of a corner to keep it full.
+ * - Where the line points straight at the camera, the strip twists to a point within one segment. More points there
+ *   make the twist shorter.
+ * - Each line ends flat at its first and last point; repeat the first point at the end to close a loop. The two flat
+ *   ends meet there at different angles, so start a loop on a straight stretch.
  * - Picking can't hit the strip, since it only exists on the GPU; give the mesh a box or sphere
  *   {@link Container3D#hitVolume | hitVolume} instead.
- * - A pixel ribbon is never frustum-culled, since its edge lies a number of pixels from its points that no bounds
- *   in world units can hold, and a light's automatic shadow box leaves it out. Its shadow is its width in shadow
- *   map texels.
- * - An {@link OutlinePass} outline doesn't show: it draws the mesh's back faces, and a ribbon always faces the
+ * - A pixel ribbon is never frustum-culled, since no box in world units can hold an edge that lies a number of pixels
+ *   from its points. A light's automatic shadow box leaves it out too. Its shadow is its width in shadow map texels,
+ *   so give its mesh {@link Mesh3D#castShadow | castShadow} `false`.
+ * - An {@link OutlinePass} outline doesn't show, because it draws the mesh's back faces and a ribbon always faces the
  *   camera.
  * @example
  * ```ts
@@ -258,14 +243,15 @@ function boundsOfPoints(positions: Float32Array): Box {
  */
 export class RibbonGeometry extends Geometry3D {
   /**
-   * Defaults for every new `RibbonGeometry`
+   * Defaults for every new `RibbonGeometry`; an option passed as `undefined` keeps its default
    * @example
    * ```ts
    * RibbonGeometry.defaultOptions.widthUnits = 'pixels';
    * RibbonGeometry.defaultOptions.width = 2;
    * ```
    */
-  public static defaultOptions: Omit<RibbonGeometryOptions, 'points'> = {
+  public static defaultOptions: Omit<RibbonGeometryOptions, 'points'> &
+    Required<Pick<RibbonGeometryOptions, 'width' | 'widthUnits'>> = {
     width: 0.1,
     widthUnits: 'world',
     dynamic: false,
@@ -281,7 +267,6 @@ export class RibbonGeometry extends Geometry3D {
    */
   public readonly widthUnits: RibbonWidthUnits;
 
-  /** Points in each line, in order */
   private readonly _lineSizes: number[];
 
   /**
@@ -291,16 +276,10 @@ export class RibbonGeometry extends Geometry3D {
   constructor(options: RibbonGeometryOptions) {
     const { points, pointsPerLine, width, widthUnits, colors, pointAttributes, dynamic } = {
       ...RibbonGeometry.defaultOptions,
-      ...options,
+      ...definedProps(options),
     };
     const pointCount = Math.floor(points.length / 3);
-    const lineSizes =
-      pointsPerLine === undefined
-        ? [pointCount]
-        : typeof pointsPerLine === 'number'
-          ? // oxlint-disable-next-line unicorn/no-new-array -- the argument is the length, and Array.from fills a list this long one element at a time
-            new Array<number>(Math.floor(pointCount / pointsPerLine)).fill(pointsPerLine)
-          : pointsPerLine;
+    const lineSizes = lineSizesOf(pointCount, pointsPerLine);
     const vertexCount = pointCount * 2;
 
     const positions = new Float32Array(vertexCount * 3);
@@ -311,7 +290,7 @@ export class RibbonGeometry extends Geometry3D {
 
     let widest = 0;
     for (let p = 0; p < pointCount; p++) {
-      const w = typeof width === 'number' ? width : width![p];
+      const w = typeof width === 'number' ? width : width[p];
       ribbon[p * 8 + 3] = -w;
       ribbon[p * 8 + 7] = w;
       widest = Math.max(widest, w);
@@ -337,7 +316,7 @@ export class RibbonGeometry extends Geometry3D {
       start += lineSizes[l];
     }
 
-    const bounds3D = boundsOfPoints(positions);
+    const bounds3D = computeBoundsFromPositions(positions, 6);
     const pad = widthUnits === 'world' ? widest * 0.5 : 0;
     bounds3D.min.set(bounds3D.min.x - pad, bounds3D.min.y - pad, bounds3D.min.z - pad);
     bounds3D.max.set(bounds3D.max.x + pad, bounds3D.max.y + pad, bounds3D.max.z + pad);
@@ -351,7 +330,7 @@ export class RibbonGeometry extends Geometry3D {
       bounds3D,
       interleave: false,
       topology: 'triangle-list',
-      extraBits: [ribbonBits[widthUnits!]],
+      extraBits: [ribbonBits[widthUnits]],
     });
 
     this.addAttribute('aRibbon', { buffer: vertexBuffer(ribbon), format: 'float32x4' });
@@ -360,11 +339,11 @@ export class RibbonGeometry extends Geometry3D {
       const size = data.length / pointCount;
       this.addAttribute(name, {
         buffer: vertexBuffer(doublePerPoint(data, size)),
-        format: size === 1 ? 'float32' : (`float32x${size}` as 'float32x2' | 'float32x3' | 'float32x4'),
+        format: getAttributeFormat(data, size, false),
       });
     }
 
-    this.widthUnits = widthUnits!;
+    this.widthUnits = widthUnits;
     this._lineSizes = lineSizes;
     if (this.widthUnits === 'pixels') this.boundsSphere.makeEmpty();
   }
@@ -372,11 +351,10 @@ export class RibbonGeometry extends Geometry3D {
   /**
    * Moves every point, keeping the lines, widths and colours
    *
-   * Only a {@link RibbonGeometryOptions#dynamic | dynamic} ribbon draws the new points, from the next frame, so
-   * call it every frame for a trail. A ribbon built without `dynamic` keeps drawing the points it was built with;
-   * build a new one for a new shape. Pass as many points as the ribbon was built with. The bounds stay as built,
-   * and a dynamic ribbon is never frustum-culled.
-   * @param points - The new points, x, y and z for each, in the order the ribbon was built with.
+   * A {@link RibbonGeometryOptions#dynamic | dynamic} ribbon draws the new points from the next frame, so call it
+   * every frame for a trail. A ribbon built without `dynamic` copies its points on its first frame, so build a new
+   * one for a new shape.
+   * @param points - The new points, x, y and z for each, as many as the ribbon was built with and in the same order.
    * @example
    * ```ts
    * const trail = new RibbonGeometry({ points: new Float32Array(32 * 3), dynamic: true });

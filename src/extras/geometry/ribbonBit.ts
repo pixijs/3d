@@ -3,8 +3,9 @@ import type { RibbonWidthUnits } from './RibbonGeometry';
 
 /**
  * Half the width in world units, from the signed full width in `aRibbon.w`. A world width is a local length, so it
- * divides by the length of the side in local units (`normalScale` inverts a rotation and scale, as the template's
- * normals assume); a pixel width divides by the pixels one world unit along the side spans there
+ * divides by the length of the side in local units; `normalScale` inverts a rotation and scale there, as the
+ * template's normals assume. A pixel width divides by the pixels one world unit along the side spans there, read
+ * through `uFrameSize` from `CameraData.frameSize`
  */
 const HALF_WIDTH_GPU: Record<RibbonWidthUnits, string> = {
   world: /* wgsl */ `let rbHalf = input.aRibbon.w * 0.5 / length((rbSide * modelMatrix3) * normalScale);`,
@@ -68,24 +69,23 @@ function ribbonGl(units: RibbonWidthUnits): string {
 }`;
 }
 
+function ribbonBit(name: string, units: RibbonWidthUnits): ShaderBit {
+  return {
+    name,
+    level: 'shape',
+    attributes: { aRibbon: 'float32x4' },
+    gpu: { vertex: { afterTransform: ribbonGpu(units) } },
+    gl: { vertex: { afterTransform: ribbonGl(units) } },
+  };
+}
+
 /**
- * Rewrites `worldPosition`, the clip position and `worldNormal` after the transform, as the billboard bit does;
- * `'shape'` keeps it in shadows. The normal leans to the view where the line points at the camera, as its side flips
+ * Rewrites `worldPosition`, the clip position and `worldNormal` after the transform, as the billboard bit does; the
+ * `'shape'` level keeps it in shadows. Where the line points at the camera its side flips, so the normal leans to
+ * the view there to keep the shading steady
  * @internal
  */
 export const ribbonBits: Record<RibbonWidthUnits, ShaderBit> = {
-  world: {
-    name: 'ribbonWorld',
-    level: 'shape',
-    attributes: { aRibbon: 'float32x4' },
-    gpu: { vertex: { afterTransform: ribbonGpu('world') } },
-    gl: { vertex: { afterTransform: ribbonGl('world') } },
-  },
-  pixels: {
-    name: 'ribbonPixels',
-    level: 'shape',
-    attributes: { aRibbon: 'float32x4' },
-    gpu: { vertex: { afterTransform: ribbonGpu('pixels') } },
-    gl: { vertex: { afterTransform: ribbonGl('pixels') } },
-  },
+  world: ribbonBit('ribbonWorld', 'world'),
+  pixels: ribbonBit('ribbonPixels', 'pixels'),
 };

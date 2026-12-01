@@ -2,21 +2,22 @@
  * `ribbons`: what a `RibbonGeometry` costs, on the CPU when it is built and moved, and on the GPU where its vertex
  * shader turns the strip to the camera.
  *
- * The cpu benches run in Node. A build makes new geometries from the same points: one long line with a width and a
- * colour per point, then the same points as many short lines, the shape hair and fibres take. A sample is 256 builds
- * back to back, because benchy collects before every sample and a forced collection makes V8 drop the constructor's
- * optimised code: one build a sample times the interpreter running the constructor's loops, 0.5 ms a build against
- * 0.09 ms warm, and ranks a change by how much of it sits in the constructor. `setPoints` moves a `dynamic` ribbon's
- * points, as a trail does every frame, so it is the bench whose `alloc/op` has to read as nothing of its own: the
- * 384 B it does read is pixi's emitter, six `emit` calls whose `arguments` object costs 64 B each until V8 optimises
- * `emit`. Each snapshot folds every buffer the call wrote, so a change in what a ribbon holds shows as a changed
- * snapshot rather than as a faster run.
+ * The cpu benches run in Node. A build bench makes new geometries from 4096 points: one long line with a width and a
+ * colour per point, or 1024 short lines of 4 points, the shape hair and fibres take. A sample is 256 builds back to
+ * back. benchy forces a garbage collection before every sample, which makes V8 drop the constructor's optimised code.
+ * With one build a sample the bench would time the interpreter running the constructor's loops, 0.5 ms a build
+ * against 0.09 ms warm, and would rank a change by how much of it sits in the constructor.
  *
- * The gpu benches draw one static frame of thin curls filling the view, a million points in the first rung, lit so
- * the cord normal the shader writes is read. The curls are two pixels wide and each segment under a pixel long, so
- * the frame's GPU time is its vertices and triangles, not its fill; the smaller rung shows how far it follows the
- * count. One bench per width unit, since each has its own shader bit. The mesh is turned and squashed so a world
- * width goes through the scale it divides by.
+ * `setPoints` moves a `dynamic` ribbon's points, as a trail does every frame, so its `alloc/op` should show nothing of
+ * its own. The 384 B it does show is pixi's emitter: six `emit` calls, each making a 64 B `arguments` object until V8
+ * optimises `emit`. Each snapshot folds every buffer the call wrote, so a change in what a ribbon holds shows as a
+ * changed snapshot rather than as a faster run.
+ *
+ * The gpu benches draw one static frame of thin curls filling the view, a million points in the first rung. The
+ * scene is lit, so the frame reads the cord normal the shader writes. The curls are two pixels wide and each segment
+ * is under a pixel long, so the frame's GPU time is its vertices and triangles, not its fill; the smaller rung shows
+ * how far it follows the count. There's one bench per width unit, since each has its own shader bit. The mesh is
+ * turned and squashed so a world width goes through the scale it divides by.
  */
 
 // The extras entry needs the core entry evaluated first; in Node, where the cpu benches run, nothing else loads it

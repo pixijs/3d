@@ -2,13 +2,13 @@
  * Wide lines through points, with `RibbonGeometry`: a strip that turns to face the camera, its width in world units
  * or in pixels
  *
- * Two corkscrews run from the front of the floor to the back along the same points. The pink one's `width` is in
+ * Two copies of one corkscrew run side by side from the front of the floor to the back. The pink one's `width` is in
  * world units, so its far turns thin with distance like any object; the purple one's is in pixels, so it stays one
  * width on screen, like a 2D stroke. Each point can have its own width and colour. Orbit round them: the strip
  * always shows its face, because the vertex shader turns it every frame.
  *
  * Controls: drag to orbit; the pane sets each ribbon's width, tapers them, colours them point by point, and shows
- * the points. URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
+ * the pink ribbon's points. URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
  */
 
 import { Mesh3D, View3D } from '@pixi/3d';
@@ -55,9 +55,9 @@ app.stage.addChild(view3d);
 const params = { worldWidth: 0.14, pixelWidth: 7, taper: false, colors: true };
 
 /** Everything that tells the two ribbons apart: where they run, their units, and their colours near and far */
-const RIBBONS: Record<RibbonWidthUnits, { points: Float32Array; near: number; far: number; flat: number }> = {
-  world: { points: corkscrewPoints(-SPACING), near: BRAND.pink, far: BRAND.orange, flat: BRAND.pink },
-  pixels: { points: corkscrewPoints(SPACING), near: BRAND.purple, far: BRAND.sky, flat: BRAND.purple },
+const RIBBONS: Record<RibbonWidthUnits, { points: Float32Array; near: number; far: number }> = {
+  world: { points: corkscrewPoints(-SPACING), near: BRAND.pink, far: BRAND.orange },
+  pixels: { points: corkscrewPoints(SPACING), near: BRAND.purple, far: BRAND.sky },
 };
 
 /**
@@ -65,7 +65,7 @@ const RIBBONS: Record<RibbonWidthUnits, { points: Float32Array; near: number; fa
  * vertices the shader pushes apart, so a change builds a new geometry.
  */
 function buildRibbon(widthUnits: RibbonWidthUnits): RibbonGeometry {
-  const { points, near, far, flat } = RIBBONS[widthUnits];
+  const { points, near, far } = RIBBONS[widthUnits];
   const width = widthUnits === 'world' ? params.worldWidth : params.pixelWidth;
 
   return new RibbonGeometry({
@@ -73,23 +73,23 @@ function buildRibbon(widthUnits: RibbonWidthUnits): RibbonGeometry {
     widthUnits,
     // One number for every point, or one per point.
     width: params.taper ? taperedWidths(width) : width,
-    // One colour per point, red, green, blue and alpha; a flat colour is the same gradient end to end.
-    colors: params.colors ? gradientColors(near, far) : gradientColors(flat, flat),
+    // One colour per point, red, green, blue and alpha. With Colours off, both ends of the gradient are `near`.
+    colors: gradientColors(near, params.colors ? far : near),
   });
 }
 
-// Any material draws a ribbon: the geometry carries the shader bit that turns the strip to the camera, so both
-// ribbons share one. A lit material shades the strip as a round cord, and `vertexColors` lets it read the
-// geometry's `colors`.
+// Any material draws a ribbon, because the geometry carries the shader bit that turns the strip to the camera, so
+// both ribbons share one material. A lit material shades the strip as a round cord, and `vertexColors` lets it read
+// the geometry's `colors`.
 const material = createClayMaterial({ color: 'white' });
 material.vertexColors = true;
 
 const worldRibbon = new Mesh3D({ geometry: buildRibbon('world'), material, parent: view3d.root });
-// Shadows face their light, so the world ribbon casts one its own width. A pixel width means nothing to the
-// light, whose shadow map has pixels of its own, so the purple ribbon casts none.
+// In the shadow pass the strip faces the light, so the world ribbon casts a shadow its own width. A pixel width
+// means nothing to the light, whose shadow map has pixels of its own, so the purple ribbon casts none.
 const pixelRibbon = new Mesh3D({ geometry: buildRibbon('pixels'), material, castShadow: false, parent: view3d.root });
 
-/** Builds both ribbons again for the pane's settings, and frees the geometries they leave */
+/** Builds both ribbons again for the pane's settings, and destroys their old geometries */
 function rebuildRibbons(): void {
   for (const [mesh, units] of [
     [worldRibbon, 'world'],

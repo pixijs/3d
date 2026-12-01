@@ -1,4 +1,5 @@
 import { getApp, renderFrame } from '@test-utils';
+import { RenderTexture } from 'pixi.js';
 import type { Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
@@ -7,6 +8,8 @@ import type { RibbonGeometryOptions } from '~/extras/geometry/RibbonGeometry';
 import { Geometry3D } from '~/geometry/Geometry3D';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
+import { MeshPass } from '~/post-processing/passes/MeshPass';
+import { Camera3D } from '~/scene/cameras/Camera3D';
 import type { CameraMode } from '~/scene/cameras/Camera3D';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
@@ -83,6 +86,15 @@ describe('RibbonGeometry', () => {
     expect(world.bounds3D.max.toArray()).toEqual([2.3, 1.3, 0.3].map((v) => expect.closeTo(v, 6)));
     expect(pixels.bounds3D.min.toArray()).toEqual([0, 0, 0]);
     expect(pixels.bounds3D.max.toArray()).toEqual([2, 1, 0]);
+  });
+
+  it('keeps the default width and units for an option passed as undefined', () => {
+    const ribbon = new RibbonGeometry({ points: [0, 0, 0, 2, 1, 0], width: undefined, widthUnits: undefined });
+
+    expect(ribbon.widthUnits).toBe('world');
+    expect(ribbon.bounds3D.max.toArray(), 'padded by half the default 0.1 width').toEqual(
+      [2.05, 1.05, 0.05].map((v) => expect.closeTo(v, 6)),
+    );
   });
 
   it('puts the distance along the line in u, and 0 then 1 across it in v', () => {
@@ -176,9 +188,8 @@ describe('RibbonGeometry', () => {
         widthUnits: 'pixels',
         dynamic: true,
       });
-      const alongY = straightLineAlongXAtDepth(0).map((_, i, points) =>
-        i % 3 === 0 ? points[i + 1] : i % 3 === 1 ? points[i - 1] : 0,
-      );
+      const alongY: number[] = [];
+      for (let i = 0; i <= 8; i++) alongY.push(0, -40 + 10 * i, 0);
       const pixels = await render(preference, 'perspective', [white(geometry)], 1, () => geometry.setPoints(alongY));
       const row = SIZE / 2;
       let columns = 0;
@@ -212,6 +223,33 @@ describe('RibbonGeometry', () => {
       const pixels = await render(preference, 'perspective', [ribbon], 2);
 
       expect(Math.abs(whiteRowsInColumn(pixels, SIZE * 2, SIZE) - 20)).toBeLessThanOrEqual(1);
+    });
+
+    it("measures a pixel width in pixels before the resolution of a camera's render texture", async () => {
+      const app = await getApp<Renderer>({
+        id: `ribbon-feed-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE },
+      });
+      const feed = RenderTexture.create({ width: SIZE, height: SIZE, resolution: 2 });
+      try {
+        const feedCamera = new Camera3D({ renderTexture: feed });
+        feedCamera.position.set(0, 0, 5);
+        const view3d = new View3D({ width: SIZE, height: SIZE, toneMapping: 'none' });
+        view3d.passes = [new MeshPass({ name: 'opaque', camera: feedCamera })];
+        view3d.root.addChild(
+          feedCamera,
+          white(new RibbonGeometry({ points: straightLineAlongXAtDepth(0), width: 10, widthUnits: 'pixels' })),
+        );
+        app.stage.addChild(view3d);
+        await renderFrame(app);
+        const { pixels, width } = app.renderer.extract.pixels({ target: feed });
+
+        expect(width, 'the texture holds two texels per pixel').toBe(SIZE * 2);
+        expect(Math.abs(whiteRowsInColumn(pixels, width, SIZE) - 20)).toBeLessThanOrEqual(1);
+      } finally {
+        feed.destroy(true);
+        app.destroy(true, { children: true });
+      }
     });
   });
 });

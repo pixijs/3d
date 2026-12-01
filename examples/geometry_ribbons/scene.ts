@@ -15,7 +15,7 @@ const NEAR_Z = 3;
 const FAR_Z = -10;
 
 /** How many points each corkscrew has */
-export const POINT_COUNT = POINTS_PER_TURN * TURNS + 1;
+const POINT_COUNT = POINTS_PER_TURN * TURNS + 1;
 /** The points on the outer sides of the nearest turn: its left, half a turn round, and its right, where it starts */
 export const FIRST_TURN_LEFT = POINTS_PER_TURN / 2;
 export const FIRST_TURN_RIGHT = 0;
@@ -46,7 +46,7 @@ export function taperedWidths(width: number): Float32Array {
 
 /**
  * One RGBA colour per point, from `near` at the first point to `far` at the last. Vertex colours are linear light, the
- * scale the lighting works in, so each sRGB colour picked from the palette is converted first or it comes out pale.
+ * scale the lighting works in, so this converts each sRGB palette colour first, or it comes out pale.
  */
 export function gradientColors(near: number, far: number): Float32Array {
   const from = Color.shared.setValue(near).toRgbArray().map(srgbToLinear);

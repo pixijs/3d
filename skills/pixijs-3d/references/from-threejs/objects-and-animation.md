@@ -201,7 +201,7 @@ All take one options object.
 - matrixAutoUpdate = false, `applyMatrix4`: decompose into position, quaternion and scale.
 - toNonIndexed, mergeVertices, geometry transforms: do it in JS before constructing.
 - Circle, Ring, Lathe, Tube, Extrude, Shape, other polyhedra, EdgesGeometry, WireframeGeometry: a custom `Geometry3D`.
-- Sized points, fat lines: particles, `Sprite3D`, ribbon geometry.
+- Sized points: particles, `Sprite3D`.
 - getMatrixAt: keep your own matrices.
 - `LOD`: swap `mesh.geometry` by camera distance ([instancing](../instancing.md#level-of-detail)).
 - Every hit from a ray, or a ray from any origin into the scene: `Ray` maths against your own shapes.

@@ -135,7 +135,7 @@ Pass a group at construction for it to exist; give it `factor: 0` if it turns on
 - alphaHash, alphaToCoverage, `premultipliedAlpha`, `dithering`, toneMapped: false, `stencil*`, depthFunc, colorWrite, clippingPlanes: none.
 - `transparent` and alphaTest together: pick `'blend'` or `'mask'`, or add a discard bit.
 - MeshNormalMaterial, MeshDepthMaterial, MeshMatcapMaterial, LineDashedMaterial, ShadowMaterial: a custom bit.
-- PointsMaterial.size, sizeAttenuation: `ParticleContainer3D` ([objects-and-animation](objects-and-animation.md#points-and-lines)). `linewidth`: ribbon geometry.
+- PointsMaterial.size, sizeAttenuation: `ParticleContainer3D` ([objects-and-animation](objects-and-animation.md#points-and-lines)).
 - Per-texture `repeat`/`offset`/`rotation`/`center`, a second UV set: one `material.uvTransform`, one UV set.
 - `defines`: one bit per variant, each on its own material.
 - `dispersion`, diffuseRoughness: none.

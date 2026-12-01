@@ -5,6 +5,7 @@
  * It reads the scene each frame and never changes it, so `index.ts` runs the same without it.
  */
 
+import { Vector3 } from '@pixi/3d';
 import type { View3D } from '@pixi/3d';
 import type { Application } from 'pixi.js';
 
@@ -13,7 +14,7 @@ import { PointsHelper } from '../shared/theme/PointsHelper';
 import type { ThemeStage } from '../shared/theme/ThemeStage';
 import { FIRST_TURN_LEFT, FIRST_TURN_RIGHT } from './scene';
 
-/** A dot's radius: half the default width, so each dot sits on the strip without hiding it */
+/** A dot's radius: a quarter of the pink ribbon's starting width, so it sits on the strip without hiding it */
 const POINT_RADIUS = 0.035;
 /** How far from its point each tag sits, in px, clear of the strip at its widest */
 const TAG_GAP = 20;
@@ -38,21 +39,15 @@ export function createVisuals({ app, view3d, stage, worldPoints, pixelPoints }: 
   const labels = new LabelLayer({ view3d, stage });
   // Each tag sits on the outer side of its ribbon's nearest turn, where the two widths still match best, clear of
   // the turns behind it.
-  const pointAt = (points: Float32Array, index: number) => ({
-    x: points[index * 3],
-    y: points[index * 3 + 1],
-    z: points[index * 3 + 2],
-  });
-
   labels.add({
     text: "widthUnits: 'world'",
-    at: pointAt(worldPoints, FIRST_TURN_LEFT),
+    at: new Vector3().fromArray(worldPoints, FIRST_TURN_LEFT * 3),
     anchor: { x: 1, y: 0.5 },
     offset: { x: -TAG_GAP, y: 0 },
   });
   labels.add({
     text: "widthUnits: 'pixels'",
-    at: pointAt(pixelPoints, FIRST_TURN_RIGHT),
+    at: new Vector3().fromArray(pixelPoints, FIRST_TURN_RIGHT * 3),
     anchor: { x: 0, y: 0.5 },
     offset: { x: TAG_GAP, y: 0 },
   });
