@@ -105,8 +105,11 @@ function prepareAttributeData(
   return { data, size, normalized };
 }
 
-/** @internal */
-export function computeBoundsFromPositions(positions: TypedArray): Box {
+/**
+ * `stride` counts elements from one position to the next, not bytes as an `Attribute`'s does
+ * @internal
+ */
+export function computeBoundsFromPositions(positions: TypedArray, stride = 3): Box {
   let minX = Infinity;
   let minY = Infinity;
   let minZ = Infinity;
@@ -114,7 +117,7 @@ export function computeBoundsFromPositions(positions: TypedArray): Box {
   let maxY = -Infinity;
   let maxZ = -Infinity;
 
-  for (let i = 0; i < positions.length; i += 3) {
+  for (let i = 0; i < positions.length; i += stride) {
     const x = positions[i];
     const y = positions[i + 1];
     const z = positions[i + 2];
@@ -129,7 +132,8 @@ export function computeBoundsFromPositions(positions: TypedArray): Box {
   return new Box(new Vector3(minX, minY, minZ), new Vector3(maxX, maxY, maxZ));
 }
 
-function getAttributeFormat(data: TypedArray, size: number, normalized: boolean): VertexFormat {
+/** @internal */
+export function getAttributeFormat(data: TypedArray, size: number, normalized: boolean): VertexFormat {
   if (data instanceof Float32Array) {
     if (size === 1) return 'float32';
     if (size === 2) return 'float32x2';

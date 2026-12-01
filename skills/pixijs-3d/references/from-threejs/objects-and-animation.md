@@ -107,12 +107,13 @@ All take one options object.
 
 ## Points and lines
 
-| Three.js                            | @pixi/3d                                                                                 | note                                                         |
-| ----------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| LineSegments + LineBasicMaterial    | `Mesh3D` + `Geometry3D({ topology: 'line-list' })` + `FlatMaterial`, `castShadow: false` | 1 px.                                                        |
-| `Line`                              | `topology: 'line-strip'`                                                                 |                                                              |
-| LineLoop                            | `'line-strip'` with the first vertex repeated                                            |                                                              |
-| `Points` + PointsMaterial({ size }) | `ParticleContainer3D`, below; `ParticleSystem3D` (extras) for emitters                   | `'point-list'` draws 1 px dots. [particles](../particles.md) |
+| Three.js                            | @pixi/3d                                                                                    | note                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| LineSegments + LineBasicMaterial    | `Mesh3D` + `Geometry3D({ topology: 'line-list' })` + `FlatMaterial`, `castShadow: false`    | 1 px.                                                        |
+| `Line`                              | `topology: 'line-strip'`                                                                    |                                                              |
+| Line2 + LineMaterial({ linewidth }) | `Mesh3D` + `RibbonGeometry({ points, width, widthUnits: 'pixels' })` (extras), any material | worldUnits: true is `widthUnits: 'world'`, the default.      |
+| LineLoop                            | `'line-strip'` with the first vertex repeated                                               |                                                              |
+| `Points` + PointsMaterial({ size }) | `ParticleContainer3D`, below; `ParticleSystem3D` (extras) for emitters                      | `'point-list'` draws 1 px dots. [particles](../particles.md) |
 
 `Points` with a ShaderMaterial carrying per-particle size, colour and alpha ports to `ParticleContainer3D` with no shader:
 
@@ -200,7 +201,7 @@ All take one options object.
 - matrixAutoUpdate = false, `applyMatrix4`: decompose into position, quaternion and scale.
 - toNonIndexed, mergeVertices, geometry transforms: do it in JS before constructing.
 - Circle, Ring, Lathe, Tube, Extrude, Shape, other polyhedra, EdgesGeometry, WireframeGeometry: a custom `Geometry3D`.
-- Sized points, fat lines: particles, `Sprite3D`, ribbon geometry.
+- Sized points: particles, `Sprite3D`.
 - getMatrixAt: keep your own matrices.
 - `LOD`: swap `mesh.geometry` by camera distance ([instancing](../instancing.md#level-of-detail)).
 - Every hit from a ray, or a ray from any origin into the scene: `Ray` maths against your own shapes.
