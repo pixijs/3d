@@ -53,7 +53,7 @@ const bricks = new Material3D({
 
 ## Ambient occlusion
 
-An ambient occlusion map darkens creases and cavities that light from the surroundings can't reach. Pass it as {@link Material3DOptions#occlusionTexture | occlusionTexture}. The shader reads its red channel. It darkens light from the view's environment and from an {@link AmbientLight}, never from direct lights such as the sun. For occlusion baked on a second unwrap, the geometry's `uvs1`, pair it with that UV set: `occlusionTexture: { texture, uvSet: 1 }`. The glTF loader pairs it from the file.
+An ambient occlusion map darkens creases and cavities that light from the surroundings can't reach. Pass it as {@link Material3DOptions#occlusionTexture | occlusionTexture}. The shader reads its red channel. It darkens light from the view's environment and from an {@link AmbientLight}, never from direct lights such as the sun. The map can have texture coordinates, or UVs, of its own, so each part of the model gets its own place on the image. Pass them to the geometry as {@link Geometry3DOptions#uvs1 | uvs1}, and pair the map with them, as {@link TextureWithUvSet} describes: `occlusionTexture: { texture, uvSet: 1 }`. The glTF loader pairs it from the file.
 
 Some texture sets pack occlusion, roughness and metalness into the red, green and blue channels of one image. Pass that image as both maps:
 
@@ -92,7 +92,7 @@ With `strength` above 1, the glow can be brighter than the screen can show. The 
 
 ## Tiling and moving textures
 
-{@link BaseMaterial3D#uvTransform | uvTransform} scales, rotates and moves the texture coordinates, or UVs, of a `Material3D`, a {@link PhongMaterial} or a {@link FlatMaterial}. It's one matrix for all of the material's textures. Scaling the coordinates by 4 fits the texture in 4 times across. That's the opposite of a `TilingSprite`'s `tileScale`, where a bigger scale makes each tile bigger.
+{@link BaseMaterial3D#uvTransform | uvTransform} scales, rotates and moves the texture coordinates of a `Material3D`, a {@link PhongMaterial} or a {@link FlatMaterial}. It's one matrix for all of the material's textures, except those that sample [`uvs1`](#ambient-occlusion). Scaling the coordinates by 4 fits the texture in 4 times across. That's the opposite of a `TilingSprite`'s `tileScale`, where a bigger scale makes each tile bigger.
 
 An image you load with `Assets.load`, such as a PNG or JPG, clamps at its edges, so past the first tile its edge pixels smear across the surface. It also has no mipmaps, the smaller copies of the image that the GPU reads for distant surfaces, so a tiled floor seen from low down shimmers in the distance. Ask for repeating and mipmaps when you load it:
 
@@ -141,7 +141,7 @@ view3d.root.addChild(tile);
 
 When a material shows a sprite-sheet frame:
 
-- The frame's UV transform applies to all of the material's textures. Lay out the other maps, such as a normal map, in the same frames as the base colour sheet, or they show the wrong part of their image.
+- The frame's UV transform moves the material's other textures too, except those that sample [`uvs1`](#ambient-occlusion). Lay out the maps it moves, such as a normal map, in the same frames as the base colour sheet, or they show the wrong part of their image.
 - Pack sheets for 3D without trimming. A mesh can't apply a frame's trim, and the material warns when its base colour texture has one.
 - Setting `uvTransform` yourself overrides the frame. Set it to `undefined` to go back to the frame's transform.
 

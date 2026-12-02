@@ -13,6 +13,10 @@ type FeaturePropBinding =
 
 type FeaturePropsSchema = Record<string, FeaturePropBinding>;
 
+type FeatureOptions<T> = {
+  [K in keyof T]: T[K] extends Texture | undefined ? TextureInput | undefined : T[K];
+};
+
 /**
  * Builds the class behind a feature-props object such as `material.clearcoat`; lane setters compare
  * with `Math.fround(value)`, or re-setting an inexact value like 0.3 would queue an upload each time
@@ -26,12 +30,10 @@ export function createFeaturePropsClass<T>(
     string,
     { kind: 'colour'; field: string },
   ][];
-  const textureSlots: Record<string, string> = Object.create(null);
 
   class FeatureProps {
     public readonly _material: BaseMaterial3D;
-    /** Each texture prop's slot, for `readFeatureProps` */
-    public readonly _textureSlots = textureSlots;
+    public readonly _bindings = bindings;
     public readonly _data: MaterialData;
     public readonly _colours: Record<string, Float32Array> = Object.create(null);
     public readonly _tints: Record<string, number> = Object.create(null);
@@ -94,7 +96,6 @@ export function createFeaturePropsClass<T>(
         break;
       case 'texture': {
         const { slot } = binding;
-        textureSlots[name] = slot;
         descriptor = {
           get(this: FeatureProps): Texture | undefined {
             return this._material.textures[slot];
@@ -117,34 +118,19 @@ export function createFeaturePropsClass<T>(
 }
 
 /**
- * Read a feature-props object back as a plain object of its props, such as the `clearcoat` options
- * `clone` passes to the copy's constructor
- *
- * The names come from the prototype, where {@link createFeaturePropsClass} defines every prop of the
- * schema as enumerable, so they can't drift from the getters. The instance's own fields
- * (`_material`, `_data`, the colour views) aren't on the prototype, so they stay out. A `readonly`
- * texture prop the group was built without reads `undefined`. A texture on UV set 1 reads back paired,
- * so the copy keeps its UV set.
- * @param props - An instance of a class {@link createFeaturePropsClass} built
- * @returns Each prop's current value, by name
+ * Reads textures through `_textureInput`, not their getters, so `clone` keeps each one's UV set
  * @internal
  */
 export function readFeatureProps<T extends object>(props: T): FeatureOptions<T> {
-  const { _material: material, _textureSlots: textureSlots } = props as unknown as {
+  const { _material: material, _bindings: bindings } = props as unknown as {
     _material: BaseMaterial3D;
-    _textureSlots: Record<string, string>;
+    _bindings: [string, FeaturePropBinding][];
   };
   const values: Record<string, unknown> = {};
 
-  for (const name of Object.keys(Object.getPrototypeOf(props))) {
-    const slot = textureSlots[name];
-    values[name] = slot === undefined ? props[name as keyof T] : material._textureInput(slot);
+  for (const [name, binding] of bindings) {
+    values[name] = binding.kind === 'texture' ? material._textureInput(binding.slot) : props[name as keyof T];
   }
 
   return values as FeatureOptions<T>;
 }
-
-/** A feature-props type as its options, where a texture may come paired with its UV set */
-type FeatureOptions<T> = {
-  [K in keyof T]: T[K] extends Texture | undefined ? TextureInput | undefined : T[K];
-};

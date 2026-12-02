@@ -19,7 +19,7 @@ import type { Scene3DSource } from '../../../Scene3DSource';
 import type { GltfFormat } from '../GltfFormat';
 
 /**
- * A material has one UV transform, for the textures on UV0, so this takes the first on a UV0 texture
+ * A material has one UV transform, for the textures on UV0, so this takes the first on a UV0 texture that
  * `processPbrMaterial` sets; keep this list in step with it
  */
 function extractUvTransform(rawMaterial: GltfFormat.Material): GltfFormat.KHRTextureTransform | undefined {
@@ -66,7 +66,8 @@ function warnUnsupportedTexCoord(slot: string, info: GltfFormat.TextureInfo, mat
     warnOnce(
       `pixijs-3d-uv1-transform:${slot}`,
       `[@pixi/3d] KHR_texture_transform on the ${slot} texture (material "${materialName}") is ignored, as ` +
-        `that texture samples UV1 and a material's uvTransform moves UV0 only.`,
+        `that texture samples UV1 and a material's uvTransform moves UV0 only. If gltfpack packed the file, ` +
+        `pack the original again with -vtf, which keeps texture coordinates as floats.`,
     );
   }
 
@@ -244,7 +245,7 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
     const hasTransmission = (transmission.factor ?? 0) > 0 || transmission.texture !== undefined;
     if (hasTransmission && options.alphaMode !== 'opaque') {
       warn(
-        `[@pixi/3d] Material "${rawMaterial.name ?? '<unnamed>'}" combines KHR_materials_transmission ` +
+        `[@pixi/3d] Material "${name}" combines KHR_materials_transmission ` +
           `with alphaMode="${rawMaterial.alphaMode ?? 'OPAQUE'}"; the glTF spec leaves this undefined. ` +
           `Coercing alphaMode to OPAQUE so the transmission pass handles transparency.`,
       );
@@ -277,7 +278,7 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
     options.iridescence = irid;
     if (factorIdx !== undefined && thickIdx !== undefined && factorIdx !== thickIdx) {
       warn(
-        `[@pixi/3d] KHR_materials_iridescence on material "${rawMaterial.name ?? '<unnamed>'}" references ` +
+        `[@pixi/3d] KHR_materials_iridescence on material "${name}" references ` +
           `two different textures for iridescenceTexture (R=factor) and iridescenceThicknessTexture ` +
           `(G=thickness); PixiJS 3D packs both into one slot (R+G). The factor texture will be used and ` +
           `iridescence thickness will be sampled from its G channel. Repack into a single image with ` +
@@ -323,7 +324,7 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
     options.sheen = sh;
     if (colorIdx !== undefined && roughIdx !== undefined && colorIdx !== roughIdx) {
       warn(
-        `[@pixi/3d] KHR_materials_sheen on material "${rawMaterial.name ?? '<unnamed>'}" references two ` +
+        `[@pixi/3d] KHR_materials_sheen on material "${name}" references two ` +
           `different textures for sheenColor and sheenRoughness; PixiJS 3D packs both into one slot (RGB+A). ` +
           `The colour texture will be used and sheen roughness will be sampled from its alpha channel ` +
           `(usually 1.0 on an sRGB colour texture, effectively giving factor-only roughness). Repack into ` +
@@ -348,7 +349,7 @@ function processPbrMaterial(rawMaterial: GltfFormat.Material, source: Scene3DSou
     options.specular = spec;
     if (colorIdx !== undefined && factorIdx !== undefined && colorIdx !== factorIdx) {
       warn(
-        `[@pixi/3d] KHR_materials_specular on material "${rawMaterial.name ?? '<unnamed>'}" references two ` +
+        `[@pixi/3d] KHR_materials_specular on material "${name}" references two ` +
           `different textures for specularColor (RGB) and specular (A); PixiJS 3D packs both into one slot ` +
           `(RGB+A). The colour texture will be used and specular factor will be sampled from its alpha ` +
           `channel (usually 1.0 on an sRGB colour texture, effectively giving factor-only strength). ` +
