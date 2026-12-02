@@ -12,7 +12,7 @@ export const skinningBitGl: ShaderBit = {
     aWeights: 'float32x4',
   },
   bindings: {
-    global: {
+    pipe: {
       uBonePitTexture: 'texture_2d<f32>',
     },
   },

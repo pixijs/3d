@@ -8,6 +8,7 @@ import type { RenderSession } from '../render-passes/RenderSession';
 import { cascadeCountFor, castsShadowThisFrame } from '../render-passes/shadow/shadowPassUtils';
 import { ShadowRenderPassBase } from '../render-passes/shadow/ShadowRenderPassBase';
 import { bindBatchStorage } from './renderForwardBatchesGl';
+import { getGlobalGlData } from './shader/globalBitGl';
 import type { View3DPipeGl } from './View3DPipeGl';
 
 interface ShadowRenderPassGlOptions {
@@ -60,6 +61,7 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, Shado
     const batcher = this.pipe.renderer.material3d.batcher;
 
     const bindGroup = session.globalBindGroup;
+    const pipeBindGroup = getGlobalGlData(view3d, this.pipe.renderer).pipeBindGroup;
 
     const hasCaster = lights.some((l) => l.castShadow && l._gpuShadowData && l._shadowDataIndex >= 0);
 
@@ -105,8 +107,8 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, Shado
           const list = batch.drawLists[this.bit];
           if (!list || list.view.count === 0) continue;
 
-          bindBatchStorage(session, batch, list);
-          batcher.draw(this.pipe.renderer, list, batch, frustum, slot.cameraData);
+          bindBatchStorage(pipeBindGroup, batch, list);
+          batcher.draw(this.pipe.renderer, list, batch, frustum, slot.cameraData, pipeBindGroup);
         }
       }
 

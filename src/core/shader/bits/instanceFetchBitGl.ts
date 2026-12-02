@@ -26,7 +26,7 @@ function createInstanceFetchBitGl(material: boolean): ShaderBit {
   return {
     name: material ? 'instanceFetchMaterial' : 'instanceFetch',
     bindings: {
-      global: {
+      pipe: {
         uMeshStoreTexture: 'texture_2d<u32>',
         uRenderInstanceTexture: 'texture_2d<u32>',
         batchTransform: {

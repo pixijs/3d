@@ -3,32 +3,23 @@ import type { WebGPURenderer } from 'pixi.js';
 
 import type { View3D } from '../../../scene/View3D';
 import { View3DGlobalData } from '../../../scene/View3DGlobalData';
-import { EMPTY_BUFFER_RESOURCE } from '../../buffers/emptyBufferResource';
 import { createGlobalUniformGroup } from '../../GlobalUniformGroup';
 import { MAX_LIGHTS } from '../../lightLimits';
 import { MAX_SHADOW_SLOTS } from '../../render-passes/shadow/shadowPassUtils';
-import {
-  RenderableStruct,
-  RenderableInstanceStruct,
-  BoneMatrixStruct,
-  GeometryDataStruct,
-  LightStructGpu,
-} from '../../shader/bits/shaderStructs';
+import { LightStructGpu } from '../../shader/bits/shaderStructs';
 import type { ShaderBit } from '../../shader/ShaderBit';
 import { CUBETEXTURE_EMPTY, DEPTH_EMPTY, DEPTH_VIEW_PLACEHOLDER, UINT_EMPTY } from '../../textures/DefaultTextures';
+import { createMeshPipeBindGroupGpu } from './meshPipeBitGpu';
 
 /**
  * Uniform members keep `createGlobalUniformGroup`'s key order, and every binding needs a resource of
- * its name in `getGlobalGpuData`; storage buffers stay `'vertex'` to fit WebGPU's default of 8 per stage
+ * its name in `getGlobalGpuData`. It declares no storage buffer, so the sky and effect shaders, which
+ * include it, spend none of WebGPU's default of 8 per stage
  * @internal
  */
 export const globalBitGpu: ShaderBit = {
   name: 'global',
   structs: {
-    Renderable: RenderableStruct,
-    RenderableInstance: RenderableInstanceStruct,
-    BoneMatrix: BoneMatrixStruct,
-    GeometryData: GeometryDataStruct,
     Light: LightStructGpu,
   },
   bindings: {
@@ -63,12 +54,6 @@ export const globalBitGpu: ShaderBit = {
       uOpaqueColorTexture: 'texture_2d<f32>',
       /** `u32` texels, so `getMaterial` reads exact bits */
       uMaterialStorage: 'texture_2d<u32>',
-
-      uRenderableStorage: { type: `storage<Renderable>`, visibility: 'vertex' },
-      uRenderableInstanceStorage: { type: `storage<RenderableInstance>`, visibility: 'vertex' },
-      uBonePitStorage: { type: `storage<BoneMatrix>`, visibility: 'vertex' },
-      uMorphStorage: { type: `storage<f32>`, visibility: 'vertex' },
-      uGeometryStorage: { type: `storage<GeometryData>`, visibility: 'vertex' },
     },
   },
   /** The `Light.kind` values, as `LightDataList` writes them */
@@ -115,15 +100,9 @@ export function getGlobalGpuData(view3d: View3D, renderer: WebGPURenderer): View
       uOpaqueDepthTexture: DEPTH_VIEW_PLACEHOLDER,
       uOpaqueColorTexture: Texture.EMPTY.source,
       uMaterialStorage: UINT_EMPTY.source,
-      uRenderableStorage: EMPTY_BUFFER_RESOURCE,
-      uRenderableInstanceStorage: EMPTY_BUFFER_RESOURCE,
-      uBonePitStorage: view3d._bonePit.bufferResource,
-      uMorphStorage: EMPTY_BUFFER_RESOURCE,
-      uGeometryStorage: EMPTY_BUFFER_RESOURCE,
-      uInstanceStorage: EMPTY_BUFFER_RESOURCE,
     });
 
-    data = new View3DGlobalData(globalUniformGroup, group, {
+    data = new View3DGlobalData(globalUniformGroup, group, createMeshPipeBindGroupGpu(view3d), {
       opaqueColor: { group, slot: 'uOpaqueColorTexture' },
       opaqueDepth: { group, slot: 'uOpaqueDepthTexture' },
       shadowMap: { group, slot: 'uShadowMap' },

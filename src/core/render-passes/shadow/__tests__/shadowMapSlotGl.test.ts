@@ -30,10 +30,10 @@ describe('GL global bind group shadow slot, which only the shadow pass binds, so
       const view3d = new View3D({ width: SIZE, height: SIZE, shadowQuality: 'low' });
       app.stage.addChild(view3d);
 
-      const { globalBindGroup: group, globalTextureBindings } = getGlobalGlData(view3d, app.renderer);
+      const { globalBindGroup: group, pipeBindGroup, globalTextureBindings } = getGlobalGlData(view3d, app.renderer);
       const shadowMap = globalTextureBindings.shadowMap.slot;
       expect(group.getResource(shadowMap)).toBe(DEPTH_EMPTY.source);
-      expect(group.getResource('uBonePitTexture')).toBe(Texture.EMPTY.source);
+      expect(pipeBindGroup.getResource('uBonePitTexture')).toBe(Texture.EMPTY.source);
       expect(group.getResource('uEnvironmentTexture')).toBe(CUBETEXTURE_EMPTY.source);
 
       const ground = new Mesh3D({
@@ -46,7 +46,7 @@ describe('GL global bind group shadow slot, which only the shadow pass binds, so
 
       app.render();
       expect(group.getResource(shadowMap), 'no light claims a slot, so the pass never runs').toBe(DEPTH_EMPTY.source);
-      expect(group.getResource('uBonePitTexture')).toBe(view3d._bonePit.texture.source);
+      expect(pipeBindGroup.getResource('uBonePitTexture')).toBe(view3d._bonePit.texture.source);
 
       const caster = new Mesh3D({
         geometry: new CubeGeometry({ width: 1, height: 1, depth: 1 }),

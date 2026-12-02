@@ -1,3 +1,5 @@
+import type { BindGroup } from 'pixi.js';
+
 import type { Vector3 } from '../../math/vector/Vector3';
 import type { Camera3D } from '../../scene/cameras/Camera3D';
 import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
@@ -7,6 +9,7 @@ import { getCameraData } from '../CameraData';
 import type { DrawList } from '../render-passes/DrawList';
 import type { RenderSession } from '../render-passes/RenderSession';
 import { UINT_EMPTY } from '../textures/DefaultTextures';
+import { getGlobalGlData } from './shader/globalBitGl';
 import type { View3DPipeGl } from './View3DPipeGl';
 
 type SortBatchFnGl = (renderables: SortedMesh3DView<Mesh3DData>, batch: Mesh3DBatch, cameraPosition: Vector3) => void;
@@ -31,6 +34,7 @@ export function renderForwardBatchesGl(options: RenderForwardBatchesGlOptions): 
   const camera = options.camera ?? view3d.camera;
   const cameraData = getCameraData(camera);
   const cullFrustum = camera.cullFrustum;
+  const pipeBindGroup = getGlobalGlData(view3d, pipe.renderer).pipeBindGroup;
 
   cameraData.setViewport(session.activeViewport);
 
@@ -59,8 +63,8 @@ export function renderForwardBatchesGl(options: RenderForwardBatchesGlOptions): 
       });
     }
 
-    bindBatchStorage(session, batch, list);
-    batcher.draw(pipe.renderer, list, batch, cullFrustum, cameraData);
+    bindBatchStorage(pipeBindGroup, batch, list);
+    batcher.draw(pipe.renderer, list, batch, cullFrustum, cameraData, pipeBindGroup);
   }
 }
 
@@ -68,13 +72,10 @@ export function renderForwardBatchesGl(options: RenderForwardBatchesGlOptions): 
  * Binds a batch's store textures before its draws, so no draw reads another batch's stores
  * @internal
  */
-export function bindBatchStorage(session: RenderSession, batch: Mesh3DBatch, list: DrawList): void {
-  session.globalBindGroup.setResource(batch.storeBuffer.texture.source, 'uMeshStoreTexture');
+export function bindBatchStorage(pipeBindGroup: BindGroup, batch: Mesh3DBatch, list: DrawList): void {
+  pipeBindGroup.setResource(batch.storeBuffer.texture.source, 'uMeshStoreTexture');
   if (list.glData.indexTexture) {
-    session.globalBindGroup.setResource(list.glData.indexTexture.texture.source, 'uRenderInstanceTexture');
+    pipeBindGroup.setResource(list.glData.indexTexture.texture.source, 'uRenderInstanceTexture');
   }
-  session.globalBindGroup.setResource(
-    batch.instanceStoreBuffer?.texture.source ?? UINT_EMPTY.source,
-    'uInstanceStoreTexture',
-  );
+  pipeBindGroup.setResource(batch.instanceStoreBuffer?.texture.source ?? UINT_EMPTY.source, 'uInstanceStoreTexture');
 }

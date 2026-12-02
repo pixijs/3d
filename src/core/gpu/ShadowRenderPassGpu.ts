@@ -13,6 +13,7 @@ import { ShadowRenderPassBase } from '../render-passes/shadow/ShadowRenderPassBa
 import { DEPTH_EMPTY } from '../textures/DefaultTextures';
 import { produceCpuCompaction, produceVisibilityCompaction } from './cull';
 import { bindBatchStorage } from './renderForwardBatchesGpu';
+import { getGlobalGpuData } from './shader/globalBitGpu';
 import type { View3DPipeGpu } from './View3DPipeGpu';
 
 interface ShadowRenderPassGpuOptions {
@@ -164,6 +165,7 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
     const pipeline = renderer.pipeline;
     const { group, slot } = view3d._graph.globalTextureBindings.shadowMap;
     const shadowMapIndex = group.layout![slot];
+    const pipeBindGroup = getGlobalGpuData(view3d, renderer).pipeBindGroup;
 
     group.setResourceUnwatched(DEPTH_EMPTY.source, shadowMapIndex);
     pipeline.setColorMask(0b0000);
@@ -201,16 +203,18 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
           const recorded = result.bundle;
 
           if (!recorded || result.isBundleStale(list, cameraBindGroup) || !encoder.isBundleValid(recorded)) {
-            bindBatchStorage(session, batch, result);
+            bindBatchStorage(pipeBindGroup, batch, result);
 
             encoder.beginBundle(`shadow cascade ${c} batch ${batch.uid}`);
-            if (result.direct) list.commandList.replayDirect(encoder, result.indirectDrawData, cascade.cameraData);
-            else {
+            if (result.direct) {
+              list.commandList.replayDirect(encoder, result.indirectDrawData, cascade.cameraData, pipeBindGroup);
+            } else {
               list.commandList.replay(
                 encoder,
                 renderer.buffer,
                 result.indirectDrawData,
                 cascade.cameraData,
+                pipeBindGroup,
                 0,
                 list.commandList.bodyCount,
               );
@@ -223,12 +227,13 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
           commandList.touch(renderer.gc.now);
           this._bundleRun.push(result.bundle!);
           if (!result.direct && commandList.count > commandList.bodyCount) {
-            bindBatchStorage(session, batch, result);
+            bindBatchStorage(pipeBindGroup, batch, result);
             commandList.replay(
               encoder,
               renderer.buffer,
               result.indirectDrawData,
               cascade.cameraData,
+              pipeBindGroup,
               commandList.bodyCount,
             );
           }

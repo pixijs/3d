@@ -16,7 +16,7 @@ export const skinningBitGpu: ShaderBit = {
     BoneMatrix: BoneMatrixStruct,
   },
   bindings: {
-    global: {
+    pipe: {
       uBonePitStorage: 'storage<BoneMatrix>',
     },
   },

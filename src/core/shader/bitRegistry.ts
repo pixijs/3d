@@ -38,9 +38,11 @@ export function assertBitIdentity(bit: ShaderBit): void {
   );
 }
 
+/** In the order a mesh draw binds them, which `PIPE_GROUP` and `MATERIAL_GROUP` (`batchConstants.ts`) index */
 const ENGINE_BIND_GROUPS: readonly ResolvedBindGroup[] = [
   { name: 'global', ubo: true },
   { name: 'camera', ubo: false },
+  { name: 'pipe', ubo: false },
   { name: 'batch', ubo: false },
 ];
 
@@ -64,7 +66,8 @@ export function assertBindGroups(bits: readonly ShaderBit[], template: ShaderBit
     if (declaredBy && !listed) {
       throw new Error(
         `The shader bit '${declaredBy.name}' declares the '${name}' bind group, but the shader template ` +
-          `doesn't list it. Add ${templateEntry(engineGroup)} to the template's \`bindGroups\`.`,
+          `doesn't list it. Add ${templateEntry(engineGroup)} to the template's \`bindGroups\`. The engine ` +
+          `binds its groups by index, so list them in the order ${ENGINE_BIND_GROUPS.map(templateEntry).join(', ')}.`,
       );
     }
     if (name === 'camera' && listed && !declaredBy) {

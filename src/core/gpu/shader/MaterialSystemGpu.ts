@@ -36,6 +36,7 @@ import { getUvsBit } from '../../shader/bits/uvsBit';
 import { vertexColorBit } from '../../shader/bits/vertexColorBit';
 import { readsInstanceData } from '../../shader/codegen/instanceAccess';
 import { materialStructPackPlugin } from '../../shader/codegen/materialStructPackPlugin';
+import { bindingFields, bindingType, isStorageType } from '../../shader/codegen/parseBindingType';
 import { declaredOverrides } from '../../shader/collectOverrideDefs';
 import { isBitInLevel } from '../../shader/ShaderBit';
 import type { ShaderBit } from '../../shader/ShaderBit';
@@ -50,6 +51,7 @@ import { skinningBitGpu } from '../bits/skinningBitGpu';
 import { compileWgslSource } from '../codegen/compileWgslSource';
 import { materialTextureAccessPlugin } from '../codegen/materialTextureAccessPlugin';
 import { globalBitGpu } from './globalBitGpu';
+import { meshPipeBitGpu } from './meshPipeBitGpu';
 import { createTexturesPluginGpu } from './texturesPluginGpu';
 
 const scratchDescriptor = new ShaderDescriptor({});
@@ -162,7 +164,7 @@ const layoutBit: ShaderBit = {
 };
 
 const template: ShaderBitTemplate = {
-  bindGroups: [{ name: 'global', ubo: true }, 'camera', 'batch'],
+  bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe', 'batch'],
   gpu: gpuTemplate,
 };
 
@@ -171,29 +173,49 @@ const BUDGETED_STAGES = [
   [ShaderStage.FRAGMENT, 'fragment'],
 ] as const;
 
+/** The storage buffers `bits` declare in the groups `template` binds, each once */
+function storageBindingNames(bits: readonly ShaderBit[], template: ShaderBitTemplate): string[] {
+  const groups = resolveBindGroups(template);
+  const names: string[] = [];
+
+  for (const bit of bits) {
+    if (!bit.bindings) continue;
+    for (const [groupName, group] of Object.entries(bit.bindings)) {
+      if (!group || !groups.some((bound) => bound.name === groupName)) continue;
+      for (const { name, spec } of bindingFields(group, groupName)) {
+        if (isStorageType(bindingType(spec)) && !names.includes(name)) names.push(name);
+      }
+    }
+  }
+
+  return names;
+}
+
 /**
  * Throws before WebGPU sees the layout, since its own failure stops the whole canvas with an error
  * that names no material; every binding counts in each stage it's visible to, read or not
  * @param layout - The compiled shader's bind group layout, its entries by group index
- * @param materialGroup - Index of the `batch` group, or -1 for a template without one
+ * @param template - The template the shader compiled from
  * @param limits - The device's limits
  * @param mesh - The mesh whose material the error names
  * @param bits - The compiled shader's bits
  */
 function assertStageBindingBudget(
   layout: GPUBindGroupLayoutEntry[][],
-  materialGroup: number,
+  template: ShaderBitTemplate,
   limits: GPUSupportedLimits,
   mesh: Mesh3DData,
   bits: readonly ShaderBit[],
 ): void {
-  const { maxSamplersPerShaderStage, maxSampledTexturesPerShaderStage } = limits;
+  const { maxSamplersPerShaderStage, maxSampledTexturesPerShaderStage, maxStorageBuffersPerShaderStage } = limits;
+  const materialGroup = resolveBindGroups(template).findIndex((group) => group.name === 'batch');
 
   for (const [stage, stageName] of BUDGETED_STAGES) {
     let textures = 0;
     let samplers = 0;
     let materialTextures = 0;
     let materialSamplers = 0;
+    let storageBuffers = 0;
 
     for (let g = 0; g < layout.length; g++) {
       const entries = layout[g];
@@ -208,7 +230,18 @@ function assertStageBindingBudget(
           samplers++;
           if (g === materialGroup) materialSamplers++;
         }
+        if (entry.buffer && entry.buffer.type !== 'uniform') storageBuffers++;
       }
+    }
+
+    if (storageBuffers > maxStorageBuffersPerShaderStage) {
+      throw new Error(
+        `[MaterialSystemGpu] ${mesh.material.constructor.name}'s shader binds ${storageBuffers} storage buffers in ` +
+          `the ${stageName} stage, but this device allows ${maxStorageBuffersPerShaderStage} ` +
+          `(maxStorageBuffersPerShaderStage). The shader's storage buffers: ` +
+          `${storageBindingNames(bits, template).join(', ')}. Remove one, or tag one that a single stage reads ` +
+          "with that stage's `visibility`.",
+      );
     }
 
     const samplersOver = samplers > maxSamplersPerShaderStage;
@@ -284,7 +317,7 @@ export class MaterialSystemGpu {
     batch: Mesh3DBatch,
     form: MaterialShaderForm = 'direct',
   ): { shader: Shader; bindsMaterial: boolean } {
-    const finalBits: ShaderBit[] = [];
+    const finalBits: ShaderBit[] = [meshPipeBitGpu];
     let key = '';
     if (descriptor.includeGlobal ?? true) {
       finalBits.push(globalBitGpu);
@@ -344,13 +377,7 @@ export class MaterialSystemGpu {
       });
 
       assertBindGroups(gpu.bits, descriptor.template!);
-      assertStageBindingBudget(
-        gpu.gpuLayout,
-        resolveBindGroups(descriptor.template!).findIndex((group) => group.name === 'batch'),
-        this._renderer.gpu.device.limits,
-        mesh,
-        gpu.bits,
-      );
+      assertStageBindingBudget(gpu.gpuLayout, descriptor.template!, this._renderer.gpu.device.limits, mesh, gpu.bits);
 
       if (readsMaterial) {
         const layout = getMaterialLayout(gpu.bits);

@@ -1,11 +1,12 @@
 import { Geometry } from 'pixi.js';
-import type { Buffer, Shader, State, TextureSource, Topology } from 'pixi.js';
+import type { BindGroup, Buffer, Shader, State, TextureSource, Topology } from 'pixi.js';
 
 import type { BaseMaterial3D } from '../../materials/BaseMaterial3D';
 import { Buffer3D } from '../buffers/Buffer3D';
 import type { IndirectDrawData } from '../buffers/IndirectDrawData';
 import type { CameraData } from '../CameraData';
 import { SHARED_DEFAULT_TEXTURES } from '../textures/DefaultTextures';
+import { MATERIAL_GROUP, PIPE_GROUP } from './batchConstants';
 import { DrawCommand } from './DrawCommand';
 import { DrawCommandCapture } from './DrawCommandCapture';
 import type { CapturedResource } from './DrawCommandCapture';
@@ -327,7 +328,12 @@ export class DrawCommandList {
    *
    * A bundle that records these draws bakes the counts, so it re-records on `CullResult.countsDirtyId`.
    */
-  public replayDirect(encoder: DrawEncoder, data: IndirectDrawData, camera: CameraData): void {
+  public replayDirect(
+    encoder: DrawEncoder,
+    data: IndirectDrawData,
+    camera: CameraData,
+    pipeBindGroup: BindGroup,
+  ): void {
     const args = data.drawCalls;
     const { bindGroup } = camera;
     const options = _drawOptions;
@@ -338,7 +344,8 @@ export class DrawCommandList {
       const cmd = this.commands[i];
       cmd.shader.groups[0] = cmd.globalBindGroup;
       cmd.shader.groups[1] = bindGroup;
-      if (cmd.batchBindGroup) cmd.shader.groups[2] = cmd.batchBindGroup;
+      cmd.shader.groups[PIPE_GROUP] = pipeBindGroup;
+      if (cmd.batchBindGroup) cmd.shader.groups[MATERIAL_GROUP] = cmd.batchBindGroup;
       options.geometry = cmd.geometry;
       options.shader = cmd.shader;
       options.state = cmd.state;
@@ -361,6 +368,7 @@ export class DrawCommandList {
     resolver: DrawCallsResolver,
     data: IndirectDrawData,
     camera: CameraData,
+    pipeBindGroup: BindGroup,
     from = 0,
     to = this.count,
   ): void {
@@ -374,7 +382,8 @@ export class DrawCommandList {
       }
       cmd.shader.groups[0] = cmd.globalBindGroup;
       cmd.shader.groups[1] = bindGroup;
-      if (cmd.batchBindGroup) cmd.shader.groups[2] = cmd.batchBindGroup;
+      cmd.shader.groups[PIPE_GROUP] = pipeBindGroup;
+      if (cmd.batchBindGroup) cmd.shader.groups[MATERIAL_GROUP] = cmd.batchBindGroup;
       encoder.drawIndirect({
         geometry: cmd.geometry,
         shader: cmd.shader,

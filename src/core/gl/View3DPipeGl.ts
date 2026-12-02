@@ -268,9 +268,9 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
 
     if (!updateView3DScene(view3d, this, renderSession)) return;
 
-    glData.globalBindGroup.setResource(view3d._bonePit.texture.source, 'uBonePitTexture');
-    glData.globalBindGroup.setResource(this._morphStoreBuffer.texture.source, 'uMorphTexture');
-    glData.globalBindGroup.setResource(this.geometryDataStoreBuffer.texture.source, 'uGeometryTexture');
+    glData.pipeBindGroup.setResource(view3d._bonePit.texture.source, 'uBonePitTexture');
+    glData.pipeBindGroup.setResource(this._morphStoreBuffer.texture.source, 'uMorphTexture');
+    glData.pipeBindGroup.setResource(this.geometryDataStoreBuffer.texture.source, 'uGeometryTexture');
 
     this.atlasPool.update();
     this.materialStoreBuffer.update();

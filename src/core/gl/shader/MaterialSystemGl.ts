@@ -49,6 +49,7 @@ import type { CompileGlslSourceOptions } from '../codegen/compileGlslSource';
 import { materialTextureAccessPluginGl } from '../codegen/materialTextureAccessPluginGl';
 import { Mesh3DBatcherGl } from '../Mesh3DBatcherGl';
 import { globalBitGl } from './globalBitGl';
+import { meshPipeBitGl } from './meshPipeBitGl';
 import { packGlBatchKey } from './packGlBatchKey';
 import { createTexturesPluginGl } from './texturesPluginGl';
 
@@ -152,7 +153,7 @@ const layoutBit: ShaderBit = {
 };
 
 const template: ShaderBitTemplate = {
-  bindGroups: [{ name: 'global', ubo: true }, 'camera', 'batch'],
+  bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe', 'batch'],
   gl: {
     vertex: glVertexTemplate,
     fragment: glFragmentTemplate,
@@ -205,7 +206,7 @@ export class MaterialSystemGl {
     batch: Mesh3DBatch,
     glslOptions: CompileGlslSourceOptions = { useLocations: false },
   ): { shader: Shader; bindsMaterial: boolean } {
-    const finalBits: ShaderBit[] = [];
+    const finalBits: ShaderBit[] = [meshPipeBitGl];
     let key = '';
     if (descriptor.includeGlobal ?? true) {
       finalBits.push(globalBitGl);

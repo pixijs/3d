@@ -1,5 +1,5 @@
 import { GlobalResourceRegistry } from 'pixi.js';
-import type { RenderBundle } from 'pixi.js';
+import type { BindGroup, RenderBundle } from 'pixi.js';
 
 import type { Vector3 } from '../../math/vector/Vector3';
 import type { Camera3D } from '../../scene/cameras/Camera3D';
@@ -13,6 +13,7 @@ import type { CullResult } from '../render-passes/CullResult';
 import type { CullResults } from '../render-passes/CullResults';
 import type { RenderSession } from '../render-passes/RenderSession';
 import { produceCpuCompaction, produceVisibilityCompaction } from './cull';
+import { getGlobalGpuData } from './shader/globalBitGpu';
 import type { View3DPipeGpu } from './View3DPipeGpu';
 
 type SortBatchFnGpu = (renderables: SortedMesh3DView<Mesh3DData>, batch: Mesh3DBatch, cameraPosition: Vector3) => void;
@@ -139,6 +140,7 @@ export function renderForwardBatchesGpu(options: RenderForwardBatchesGpuOptions)
   const planes = camera.cullFrustum.planesData;
   const boundsBuffer = pipe.geometryDataStoreBuffer.buffer;
   const cpuSubmission = cpuSubmissionLimit('forward');
+  const pipeBindGroup = getGlobalGpuData(view3d, pipe.renderer).pipeBindGroup;
 
   if (!useBundles) cullResults.removeDetached(view3d);
 
@@ -168,15 +170,17 @@ export function renderForwardBatchesGpu(options: RenderForwardBatchesGpuOptions)
       const recorded = result.bundle;
 
       if (!recorded || result.isBundleStale(list, cameraData.bindGroup) || !encoder.isBundleValid(recorded)) {
-        bindBatchStorage(session, batch, result);
+        bindBatchStorage(pipeBindGroup, batch, result);
         encoder.beginBundle(`view3d pass ${bit} batch ${batch.uid}`);
-        if (result.direct) list.commandList.replayDirect(encoder, result.indirectDrawData, cameraData);
-        else {
+        if (result.direct) {
+          list.commandList.replayDirect(encoder, result.indirectDrawData, cameraData, pipeBindGroup);
+        } else {
           list.commandList.replay(
             encoder,
             pipe.renderer.buffer,
             result.indirectDrawData,
             cameraData,
+            pipeBindGroup,
             0,
             list.commandList.bodyCount,
           );
@@ -213,7 +217,7 @@ export function renderForwardBatchesGpu(options: RenderForwardBatchesGpuOptions)
       const direct = renderables.count <= cpuSubmission;
       result.sync(list, direct);
 
-      bindBatchStorage(session, batch, result);
+      bindBatchStorage(pipeBindGroup, batch, result);
 
       const producer = resolveCullProducer(batch, !sortBatch && !direct);
       if (producer === 'gpu') {
@@ -240,13 +244,20 @@ export function renderForwardBatchesGpu(options: RenderForwardBatchesGpuOptions)
       commandList.touch(gcNow);
       bundleRun[bundleIndex++] = result.bundle!;
       if (!result.direct && commandList.count > commandList.bodyCount) {
-        bindBatchStorage(session, batch, result);
-        commandList.replay(encoder, pipe.renderer.buffer, result.indirectDrawData, cameraData, commandList.bodyCount);
+        bindBatchStorage(pipeBindGroup, batch, result);
+        commandList.replay(
+          encoder,
+          pipe.renderer.buffer,
+          result.indirectDrawData,
+          cameraData,
+          pipeBindGroup,
+          commandList.bodyCount,
+        );
       }
     } else if (result.direct) {
-      list.commandList.replayDirect(encoder, result.indirectDrawData, cameraData);
+      list.commandList.replayDirect(encoder, result.indirectDrawData, cameraData, pipeBindGroup);
     } else {
-      list.commandList.replay(encoder, pipe.renderer.buffer, result.indirectDrawData, cameraData);
+      list.commandList.replay(encoder, pipe.renderer.buffer, result.indirectDrawData, cameraData, pipeBindGroup);
     }
   }
 
@@ -260,13 +271,10 @@ export function renderForwardBatchesGpu(options: RenderForwardBatchesGpuOptions)
  * Binds the empty buffer for a batch with no instance store, so no draw reads another batch's store
  * @internal
  */
-export function bindBatchStorage(session: RenderSession, batch: Mesh3DBatch, result: CullResult): void {
-  session.globalBindGroup.setResource(batch.storeBuffer.bufferResource, 'uRenderableStorage');
-  session.globalBindGroup.setResource(result.survivors.bufferResource, 'uRenderableInstanceStorage');
-  session.globalBindGroup.setResource(
-    batch.instanceStoreBuffer?.bufferResource ?? EMPTY_BUFFER_RESOURCE,
-    'uInstanceStorage',
-  );
+export function bindBatchStorage(pipeBindGroup: BindGroup, batch: Mesh3DBatch, result: CullResult): void {
+  pipeBindGroup.setResource(batch.storeBuffer.bufferResource, 'uRenderableStorage');
+  pipeBindGroup.setResource(result.survivors.bufferResource, 'uRenderableInstanceStorage');
+  pipeBindGroup.setResource(batch.instanceStoreBuffer?.bufferResource ?? EMPTY_BUFFER_RESOURCE, 'uInstanceStorage');
 }
 
 /** Emptied after each replay, since a bundle held between calls pins every resource it recorded */

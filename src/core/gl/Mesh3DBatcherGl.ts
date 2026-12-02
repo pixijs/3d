@@ -3,6 +3,7 @@ import type { BindGroup, Geometry, Shader, Topology, WebGLRenderer } from 'pixi.
 
 import { Matrix4 } from '../../math/matrix/Matrix4';
 import type { Frustum } from '../../math/misc/Frustum';
+import { MATERIAL_GROUP, PIPE_GROUP } from '../batcher/batchConstants';
 import type { DrawCommandList } from '../batcher/DrawCommandList';
 import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
 import type { Mesh3DData } from '../batcher/Mesh3DData';
@@ -41,7 +42,7 @@ const _noPlanes = new Float32Array(24);
  */
 export class Mesh3DBatcherGl {
   /**
-   * The group `instanceFetchBitGl` declares, shared by every batch and set by each `draw`: pixi re-uploads a static
+   * The group `meshPipeBitGl` declares, shared by every batch and set by each `draw`: pixi re-uploads a static
    * group to a program only when it changed since that program read it, so per-batch groups could draw a stale matrix
    */
   public readonly batchTransform = new UniformGroup(
@@ -180,6 +181,7 @@ export class Mesh3DBatcherGl {
     batch: Mesh3DBatch,
     cullFrustum: Frustum | null,
     camera: CameraData,
+    pipeBindGroup: BindGroup,
   ): void {
     const indexTexture = list.glData.indexTexture;
     if (!indexTexture) return;
@@ -209,7 +211,8 @@ export class Mesh3DBatcherGl {
 
       cmd.shader.groups[0] = cmd.globalBindGroup;
       cmd.shader.groups[1] = camera.bindGroup;
-      if (cmd.batchBindGroup) cmd.shader.groups[2] = cmd.batchBindGroup;
+      cmd.shader.groups[PIPE_GROUP] = pipeBindGroup;
+      if (cmd.batchBindGroup) cmd.shader.groups[MATERIAL_GROUP] = cmd.batchBindGroup;
 
       shaderSys.bind(cmd.shader);
       geoSys.bind(cmd.geometry, shaderSys._activeProgram);

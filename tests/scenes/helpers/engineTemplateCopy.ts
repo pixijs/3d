@@ -8,7 +8,7 @@ import type { ShaderBitTemplate } from '@pixi/3d';
  */
 export function engineTemplateCopy(gpuLine: string, glLine: string): ShaderBitTemplate {
   return {
-    bindGroups: [{ name: 'global', ubo: true }, 'camera', 'batch'],
+    bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe', 'batch'],
     gpu: /* wgsl */ `
 {{header}}
 {{textureGetters}}
@@ -167,7 +167,7 @@ void main() {
  * clearly apart from where the mesh's own shadow would
  */
 export const shiftedShadowTemplate: ShaderBitTemplate = {
-  bindGroups: [{ name: 'global', ubo: true }, 'camera'],
+  bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe'],
   gpu: /* wgsl */ `
 {{header}}
 {{vertexHeader}}

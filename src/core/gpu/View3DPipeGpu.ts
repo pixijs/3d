@@ -348,9 +348,9 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     if (!updateView3DScene(view3d, this, renderSession)) return;
 
     gpuData.globalBindGroup.setResource(this.materialStoreBuffer.texture.source, 'uMaterialStorage');
-    gpuData.globalBindGroup.setResource(view3d._bonePit.bufferResource, 'uBonePitStorage');
-    gpuData.globalBindGroup.setResource(this._morphStoreBuffer.bufferResource, 'uMorphStorage');
-    gpuData.globalBindGroup.setResource(this.geometryDataStoreBuffer.bufferResource, 'uGeometryStorage');
+    gpuData.pipeBindGroup.setResource(view3d._bonePit.bufferResource, 'uBonePitStorage');
+    gpuData.pipeBindGroup.setResource(this._morphStoreBuffer.bufferResource, 'uMorphStorage');
+    gpuData.pipeBindGroup.setResource(this.geometryDataStoreBuffer.bufferResource, 'uGeometryStorage');
     this.materialStoreBuffer.update();
     this.geometryDataStoreBuffer.update();
     this.atlasPool.update();

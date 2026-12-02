@@ -97,9 +97,9 @@ export type StructDefinition = Record<string, UNIFORM_TYPES | 'u32'>;
  * `vec4` columns, and arrays of 16-byte elements, and the GLSL compile refuses any other field.
  *
  * Only a bind group your own pass builds can hold one. One declared in the engine's `global`,
- * `camera` or `batch` group is never bound: WebGL skips the draw and WebGPU throws at the first
- * draw. Put per-material values in the bit's `material` fields instead, and read them through the
- * `material` local, never `uMaterial`, which a draw that merges materials doesn't declare.
+ * `camera`, `pipe` or `batch` group is never bound: WebGL skips the draw and WebGPU throws at the
+ * first draw. Put per-material values in the bit's `material` fields instead, and read them through
+ * the `material` local, never `uMaterial`, which a draw that merges materials doesn't declare.
  * @category rendering
  * @advanced
  */
@@ -151,7 +151,8 @@ export type BindingSpec =
  * whatever the template's `ubo` says.
  *
  * Only a bind group your own pass builds can hold one. One declared in the engine's `global`,
- * `camera` or `batch` group is never bound: WebGL reads zeros and WebGPU throws at the first draw.
+ * `camera`, `pipe` or `batch` group is never bound: WebGL reads zeros and WebGPU throws at the
+ * first draw.
  * @category rendering
  * @advanced
  */
@@ -333,10 +334,10 @@ export type ShaderBit<
    * shader with a template of its own also lists {@link instanceFetchBitGl} in its `bitsGl`; one
    * drawn at a pass's `level` leaves it out, since the material's bits already fetch.
    *
-   * Don't add fields of your own to `global` or `camera`, which the engine fills from fixed
-   * buffers, or the draw can fail. A material's shader always has the engine's fields there, so
-   * a bit reads them without declaring them, as `camera.uCameraPosition` in WGSL or
-   * `uCameraPosition` in GLSL.
+   * Don't add bindings of your own to `global`, `camera` or `pipe`, which the engine fills from
+   * fixed buffers, or the draw can fail. A material's shader always has the engine's fields in
+   * `global` and `camera`, so a bit reads them without declaring them, as `camera.uCameraPosition`
+   * in WGSL or `uCameraPosition` in GLSL.
    */
   bindings?: Partial<Record<BIND_GROUPS[number], BindingGroup>>;
   /** Specialization constants, keyed by name; see {@link ShaderOverrideType} */

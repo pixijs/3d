@@ -11,7 +11,7 @@ function createMorphTargetBitGl(hasNormals: boolean): ShaderBit {
   return {
     name: hasNormals ? 'morphTargetNormalGl' : 'morphTargetGl',
     bindings: {
-      global: {
+      pipe: {
         uMorphTexture: 'texture_2d<f32>',
         uGeometryTexture: 'texture_2d<u32>',
       },

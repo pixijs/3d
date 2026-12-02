@@ -9,6 +9,7 @@ import { MAX_SHADOW_SLOTS } from '../../render-passes/shadow/shadowPassUtils';
 import { LightStructGl, ShadowDataStructGl } from '../../shader/bits/shaderStructs';
 import type { ShaderBit } from '../../shader/ShaderBit';
 import { CUBETEXTURE_EMPTY, DEPTH_EMPTY, UINT_EMPTY } from '../../textures/DefaultTextures';
+import { createMeshPipeBindGroupGl } from './meshPipeBitGl';
 
 /**
  * Uniforms keep the order `createGlobalUniformGroup` builds them in, the order pixi lays the buffer out in. Each
@@ -40,11 +41,8 @@ export const globalBitGl: ShaderBit = {
       uBrdfLutTexture: 'texture_2d<f32>',
       uMaterialStorage: 'texture_2d<u32>',
       uShadowMap: 'texture_depth_2d_array',
-      uBonePitTexture: 'texture_2d<f32>',
       uOpaqueDepthTexture: 'texture_2d<f32>',
       uOpaqueColorTexture: 'texture_2d<f32>',
-      uMorphTexture: 'texture_2d<f32>',
-      uGeometryTexture: 'texture_2d<u32>',
     },
   },
   gl: {
@@ -84,18 +82,11 @@ export function getGlobalGlData(view3d: View3D, renderer: WebGLRenderer): View3D
       uBrdfLutTexture: Texture.EMPTY.source,
       uMaterialStorage: UINT_EMPTY.source,
       uShadowMap: DEPTH_EMPTY.source,
-      uBonePitTexture: Texture.EMPTY.source,
       uOpaqueDepthTexture: Texture.EMPTY.source,
       uOpaqueColorTexture: Texture.EMPTY.source,
-      uMorphTexture: Texture.EMPTY.source,
-      uGeometryTexture: UINT_EMPTY.source,
-      uMeshStoreTexture: UINT_EMPTY.source,
-      uRenderInstanceTexture: UINT_EMPTY.source,
-      batchTransform: renderer.material3d.batcher.batchTransform,
-      uInstanceStoreTexture: UINT_EMPTY.source,
     });
 
-    data = new View3DGlobalData(globalUniformGroupGl, group, {
+    data = new View3DGlobalData(globalUniformGroupGl, group, createMeshPipeBindGroupGl(renderer), {
       opaqueColor: { group, slot: 'uOpaqueColorTexture' },
       opaqueDepth: { group, slot: 'uOpaqueDepthTexture' },
       shadowMap: { group, slot: 'uShadowMap' },

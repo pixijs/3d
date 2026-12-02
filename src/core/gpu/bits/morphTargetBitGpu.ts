@@ -14,7 +14,7 @@ function createMorphTargetBitGpu(hasNormals: boolean): ShaderBit {
       GeometryData: GeometryDataStruct,
     },
     bindings: {
-      global: {
+      pipe: {
         uMorphStorage: 'storage<f32>',
         uGeometryStorage: 'storage<GeometryData>',
       },

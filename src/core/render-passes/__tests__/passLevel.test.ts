@@ -61,7 +61,7 @@ const requiringBit: ShaderBit = {
 };
 
 const wholeGreenTemplate: ShaderBitTemplate = {
-  bindGroups: [{ name: 'global', ubo: true }, 'camera'],
+  bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe'],
   gpu: `
 {{header}}
 {{vertexHeader}}

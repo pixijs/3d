@@ -214,6 +214,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
     function expectDestroyed(data: View3DGlobalData): void {
       expect(data.globalBindGroup.resources).toBeNull();
+      expect(data.pipeBindGroup.resources, 'the pipe group went with the global one').toBeNull();
       const buffer = data.globalUniformGroup.buffer;
       expect(buffer?.destroyed).toBe(true);
     }
@@ -351,6 +352,8 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect(reminted, 'the next render makes new global data').not.toBe(data);
         expect(view3d._gpuData[uid]).toBe(reminted);
         expect(reminted.globalUniformGroup.buffer?.destroyed ?? false).toBe(false);
+        expect(reminted.pipeBindGroup.resources, 'with a pipe group of its own').not.toBeNull();
+        expect(reminted.pipeBindGroup).not.toBe(data.pipeBindGroup);
 
         const revivedPass = view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass;
         const revived = revivedPass.cullResults.get(view3d._sceneBatch);

@@ -21,6 +21,7 @@ export * from './Mesh3DBatcherGl';
 export * from './renderForwardBatchesGl';
 export * from './shader/globalBitGl';
 export * from './shader/MaterialSystemGl';
+export * from './shader/meshPipeBitGl';
 export * from './shader/packGlBatchKey';
 export * from './shader/texturesPluginGl';
 export * from './ShadowRenderPassGl';
