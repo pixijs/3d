@@ -450,6 +450,47 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       }
     });
 
+    it('draws a merged distance-sorted run of two blended materials back to front, each in its own colour', async () => {
+      const app = await getApp<Renderer>({
+        id: `merged-run-blend-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE, backgroundColor: 0x000000 },
+      });
+
+      try {
+        const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
+        app.stage.addChild(view3d);
+        view3d.camera.position.set(0, 0, 8);
+
+        const geometry = new CubeGeometry({ width: 0.6, height: 0.6, depth: 0.6 });
+        const materials = [0xff0000, 0x0000ff].map(
+          (baseColor) => new FlatMaterial({ baseColor, alpha: 0.5, alphaMode: 'blend' }),
+        );
+        const count = MERGE_THRESHOLD + 2;
+        for (let i = count - 1; i >= 0; i--) {
+          const mesh = new Mesh3D({ geometry, material: materials[i % 2], castShadow: false });
+          mesh.position.z = i * 0.2;
+          view3d.root.addChild(mesh);
+        }
+        const pixels = await renderFrame(app);
+
+        const list = view3d._sceneBatch.drawLists[RenderPassBit.TRANSPARENT];
+        const commands = commandsOf(list.commandList);
+        expect(commands.length, 'the overlapping rows draw as one command').toBe(1);
+        expect(commands[0].merged).toBe(true);
+        expect(list.drawData.drawCalls[1], 'the instance count is every row').toBe(count);
+
+        const backToFront = 0x5500aa;
+        const centre = ((SIZE / 2) * SIZE + SIZE / 2) * 4;
+        const drawn = (pixels[centre] << 16) | (pixels[centre + 1] << 8) | pixels[centre + 2];
+        expect(
+          closeColors(drawn, backToFront, 2),
+          `centre drew 0x${drawn.toString(16).padStart(6, '0')}; each row halves what is behind it and adds half its colour, so back to front ends on blue at 1/2 + 1/8 + ... = 2/3 (0xaa) and red at 1/4 + 1/16 + ... = 1/3 (0x55); front to back draws 0xaa0055`,
+        ).toBe(true);
+      } finally {
+        app.destroy();
+      }
+    });
+
     it('binds nothing and never asks for a merged shader in the shadow pass, whatever the run length', async () => {
       const app = await getApp<Renderer>({
         id: `merged-run-shadow-${preference}`,
@@ -472,8 +513,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
           return mesh;
         });
-        const ensureMergedShader =
-          preference === 'webgpu' ? vi.spyOn((app.renderer as WebGPURenderer).material3d, 'ensureMergedShader') : null;
+        const ensureMergedShader = vi.spyOn((app.renderer as WebGPURenderer).material3d, 'ensureMergedShader');
         app.render();
 
         const shadow = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
@@ -483,10 +523,8 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
         const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
         expect(opaque.commandList.count, 'the material pass merges the same run').toBe(1);
-        expect(
-          ensureMergedShader?.mock.calls.length ?? 0,
-          'merged shaders asked for: once on WebGPU, by the material pass; WebGL has none to ask for',
-        ).toBe(preference === 'webgpu' ? 1 : 0);
+        expect(ensureMergedShader, 'only one merged shader is asked for').toHaveBeenCalledTimes(1);
+        expect(ensureMergedShader.mock.calls[0][2], 'by the opaque pass').toBe(view3d.passByBit[RenderPassBit.OPAQUE]);
       } finally {
         app.destroy();
       }

@@ -601,7 +601,7 @@ describe('uniform rows on WebGL', () => {
       expect(update.mock.calls, 'one span from the lower row to the end of the higher').toEqual([[span, low]]);
       expect(
         sub.mock.calls.filter((call) => call[0] === gl.UNIFORM_BUFFER && call[1] === low && call[4] === span / 4),
-        'pixi uploads only the last range set before a bind, so the store sets one span',
+        'both rows upload as one span',
       ).toHaveLength(1);
       expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([0, 255, 0]);
       expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([255, 255, 0]);

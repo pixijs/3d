@@ -38,9 +38,8 @@ const noAlloc = {
 const _noPlanes = new Float32Array(24);
 
 /**
- * Walks runs as `Mesh3DBatcher` does, a direct command per material until `MERGE_THRESHOLD`, then one merged
- * command. Commands draw with a base vertex of 0, since the WebGL atlas bakes it into the indices
- * (`GeometryAtlas.rebaseIndices`).
+ * `build` walks runs as `Mesh3DBatcher.render` does; change both together. Commands draw with a base vertex of 0,
+ * since the WebGL atlas bakes it into the indices (`GeometryAtlas.rebaseIndices`).
  * @internal
  */
 export class Mesh3DBatcherGl {
