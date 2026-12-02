@@ -345,16 +345,17 @@ export type ShaderBit<
    * The textures this bit samples, as camelCase names such as `'transmission'`
    *
    * Each name gets a slot, which {@link BaseMaterial3DOptions#textures} fills, and three generated
-   * names in both languages. For `'transmission'`:
+   * names in both languages, here for `'transmission'`:
    * - `sampleTransmission(uv)`: a sample whose mip level comes from the fragment's derivatives, so
    *   fragment stage only
    * - `sampleTransmissionDirect(uv)`: a sample of mip 0, in either stage
-   * - `transmissionUV`: in the fragment stage, the mesh UV the texture is paired with (see
-   *   {@link TextureWithUvSet}). Sample with it unless you compute your own UV, and don't declare your
-   *   own `transmissionUV`, or the shader fails to compile.
+   * - `transmissionUV`: in the fragment stage, the mesh UV to sample the texture at, from the set it's
+   *   paired with (see {@link TextureWithUvSet})
    *
-   * Pixi uploads images with their alpha premultiplied by default, so divide a sample's `rgb` by its
-   * `a`, as in `c.rgb / max(c.a, 0.001)`, to read the colour the image stores.
+   * Don't declare `transmissionUV` yourself, or the shader fails to compile; a pass's shader with a
+   * template of its own has it only when one of its bits declares `vUV` in `interStage`. Pixi uploads
+   * images with their alpha premultiplied by default, so divide a sample's `rgb` by its `a`, as in
+   * `c.rgb / max(c.a, 0.001)`, to read the colour the image stores.
    * @example
    * ```ts
    * const myBit: ShaderBit = {
