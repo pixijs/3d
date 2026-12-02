@@ -11,6 +11,10 @@
  *
  * The `-moving` variants also bob one box in every batch each frame, so every batch's store uploads a row each
  * frame: the worst case for one store upload per batch (#543).
+ *
+ * `b1024-shadows` also puts every box in the shadow pass and has the sun cast four cascades. The batches spin, so
+ * every cascade is redrawn every frame, and each batch draws five times a frame: once in the opaque pass and once in
+ * each cascade. It is the scene a change to per-batch or per-draw code is measured on.
  */
 
 import { BatchedMesh3D, Matrix4, RenderPassBit } from '@pixi/3d';
@@ -22,18 +26,27 @@ import type { PixiStage } from './stage.ts';
 
 frame('batches', {
   variants: {
-    b64: { count: 64, moving: false },
-    b256: { count: 256, moving: false },
-    b1024: { count: 1024, moving: false },
-    'b256-moving': { count: 256, moving: true },
-    'b1024-moving': { count: 1024, moving: true },
+    b64: { count: 64, moving: false, shadows: false },
+    b256: { count: 256, moving: false, shadows: false },
+    b1024: { count: 1024, moving: false, shadows: false },
+    'b256-moving': { count: 256, moving: true, shadows: false },
+    'b1024-moving': { count: 1024, moving: true, shadows: false },
+    'b1024-shadows': { count: 1024, moving: false, shadows: true },
   },
   primary: 'cpu.render',
   gate: 'strict',
   options: { cull: 'off' },
-  create(stage: PixiStage, { count, moving }: { count: number; moving: boolean }) {
+  create(stage: PixiStage, { count, moving, shadows }: { count: number; moving: boolean; shadows: boolean }) {
     const data = batchesScene(count);
     applyLook(stage, data.look);
+    const passes = shadows ? RenderPassBit.OPAQUE | RenderPassBit.SHADOW : RenderPassBit.OPAQUE;
+    if (shadows) {
+      const { sun } = stage.lights;
+      sun.castShadow = true;
+      sun.shadow.cascades = 4;
+      // The batches sit 25 to 55 units from the camera, so the cascades reach just past the farthest.
+      sun.shadow.maxDistance = 60;
+    }
     const geometry = toGeometry(data.geometry);
     const materials = data.materials.map(toMaterial);
     const scratch = new Matrix4();
@@ -46,7 +59,7 @@ frame('batches', {
         batch.setGeometryAt(i, geometry);
         batch.setMaterialAt(i, material);
         batch.setMatrixAt(i, scratch.fromArray(data.slots, i * 16));
-        batch.setPassesAt(i, RenderPassBit.OPAQUE);
+        batch.setPassesAt(i, passes);
       }
       batch.position.set(data.position[b * 3] ?? 0, data.position[b * 3 + 1] ?? 0, data.position[b * 3 + 2] ?? 0);
       batches.push(stage.view.root.addChild(batch));
