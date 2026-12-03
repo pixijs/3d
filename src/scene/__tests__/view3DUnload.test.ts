@@ -1,12 +1,13 @@
 import { expectCleanRender, getApp } from '@test-utils';
 import { CanvasSource, Texture } from 'pixi.js';
-import type { Application, Renderer } from 'pixi.js';
+import type { Application, BindGroup, Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { MERGE_THRESHOLD } from '~/core/batcher/batchConstants';
 import type { DrawCommandList } from '~/core/batcher/DrawCommandList';
 import type { Mesh3DBatch } from '~/core/batcher/Mesh3DBatch';
 import { getCameraData } from '~/core/CameraData';
+import type { MeshPipeBase } from '~/core/MeshPipeBase';
 import type { CullResult } from '~/core/render-passes/CullResult';
 import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
@@ -60,9 +61,12 @@ function captures(list: DrawCommandList): Map<unknown, unknown> {
   return (list as unknown as { _captures: Map<unknown, unknown> })._captures;
 }
 
+const pipeGroupOf = new WeakMap<View3DGlobalData, BindGroup>();
+
 function globalData(view3d: View3D, uid: number): View3DGlobalData {
   const data: View3DGlobalData | null = view3d._gpuData[uid] ?? null;
   expect(data).not.toBeNull();
+  pipeGroupOf.set(data, (view3d._pipes[0] as MeshPipeBase).bindGroup);
   return data;
 }
 
@@ -214,7 +218,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
     function expectDestroyed(data: View3DGlobalData): void {
       expect(data.globalBindGroup.resources).toBeNull();
-      expect(data.pipeBindGroup.resources, 'the pipe group went with the global one').toBeNull();
+      expect(pipeGroupOf.get(data)!.resources, 'the pipe group went with the global one').toBeNull();
       const buffer = data.globalUniformGroup.buffer;
       expect(buffer?.destroyed).toBe(true);
     }
@@ -352,8 +356,8 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect(reminted, 'the next render makes new global data').not.toBe(data);
         expect(view3d._gpuData[uid]).toBe(reminted);
         expect(reminted.globalUniformGroup.buffer?.destroyed ?? false).toBe(false);
-        expect(reminted.pipeBindGroup.resources, 'with a pipe group of its own').not.toBeNull();
-        expect(reminted.pipeBindGroup).not.toBe(data.pipeBindGroup);
+        expect(pipeGroupOf.get(reminted)!.resources, 'with a pipe group of its own').not.toBeNull();
+        expect(pipeGroupOf.get(reminted)).not.toBe(pipeGroupOf.get(data));
 
         const revivedPass = view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass;
         const revived = revivedPass.cullResults.get(view3d._sceneBatch);

@@ -1,3 +1,5 @@
+import type { BindGroup } from 'pixi.js';
+
 import { Box } from '../math/shapes/Box';
 import { Sphere } from '../math/shapes/Sphere';
 import type { View3D } from '../scene/View3D';
@@ -12,10 +14,14 @@ const scratchBox = new Box();
  * @internal
  */
 export abstract class MeshPipeBase implements DrawPipe {
+  /** The mesh stores, bound at `PIPE_GROUP`; `bindBatchStorage` points three of its slots at each batch */
+  public readonly bindGroup: BindGroup;
+
   protected readonly _view3d: View3D;
 
-  constructor(view3d: View3D) {
+  constructor(view3d: View3D, bindGroup: BindGroup) {
     this._view3d = view3d;
+    this.bindGroup = bindGroup;
   }
 
   public abstract update(session: RenderSession): void;
@@ -98,5 +104,9 @@ export abstract class MeshPipeBase implements DrawPipe {
     const batches = this._view3d._meshBatches;
 
     for (let b = 0; b < batches.length; b++) batches[b].unload();
+  }
+
+  public destroy(): void {
+    this.bindGroup.destroy();
   }
 }

@@ -82,4 +82,6 @@ export interface DrawPipe {
 
   /** Frees GPU memory and recorded draws, keeps CPU data; the next `update` rebuilds */
   unload(): void;
+
+  destroy(): void;
 }

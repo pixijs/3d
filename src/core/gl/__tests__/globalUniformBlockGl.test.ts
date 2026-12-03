@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { PIPE_GROUP } from '~/core/batcher/batchConstants';
 import type { Mesh3DData } from '~/core/batcher/Mesh3DData';
 import { getGlobalGlData } from '~/core/gl/shader/globalBitGl';
+import type { MeshPipeBase } from '~/core/MeshPipeBase';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { ShaderBitTemplate } from '~/core/shader/ShaderBitTemplate';
 import { OutlinePass } from '~/extras/post-processing/passes/OutlinePass';
@@ -125,7 +126,8 @@ describe('WebGL global uniform block', () => {
 
       const renderer = app.renderer;
       const gl = renderer.gl;
-      const { globalUniformGroup, globalBindGroup, pipeBindGroup } = getGlobalGlData(view3d, renderer);
+      const { globalUniformGroup, globalBindGroup } = getGlobalGlData(view3d, renderer);
+      const pipeBindGroup = (view3d._pipes[0] as MeshPipeBase).bindGroup;
       const { batchTransform } = renderer.material3d.batcher;
 
       expectSlots(globalBindGroup, GLOBAL_SLOTS, { global: globalUniformGroup });

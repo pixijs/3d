@@ -12,7 +12,7 @@ import {
   calculateDistancesFromWorldMatrix,
 } from '../render-passes/transparent/transparentSortUtils';
 import { UINT_EMPTY } from '../textures/DefaultTextures';
-import { getGlobalGlData } from './shader/globalBitGl';
+import { createMeshPipeBindGroupGl } from './shader/meshPipeBitGl';
 import type { View3DPipeGl } from './View3DPipeGl';
 
 /**
@@ -23,7 +23,7 @@ export class MeshPipeGl extends MeshPipeBase {
   private readonly _viewPipe: View3DPipeGl;
 
   constructor(view3d: View3D, viewPipe: View3DPipeGl) {
-    super(view3d);
+    super(view3d, createMeshPipeBindGroupGl(viewPipe.renderer));
     this._viewPipe = viewPipe;
   }
 
@@ -31,7 +31,7 @@ export class MeshPipeGl extends MeshPipeBase {
   public update(): void {
     const view3d = this._view3d;
     const viewPipe = this._viewPipe;
-    const pipeBindGroup = getGlobalGlData(view3d, viewPipe.renderer).pipeBindGroup;
+    const pipeBindGroup = this.bindGroup;
 
     updateView3DMeshes(view3d, viewPipe);
 
@@ -50,7 +50,7 @@ export class MeshPipeGl extends MeshPipeBase {
     const batcher = renderer.material3d.batcher;
     const { passBit, cameraData, cullFrustum } = draw;
     const sortByDistance = draw.sort === 'distance';
-    const pipeBindGroup = getGlobalGlData(view3d, renderer).pipeBindGroup;
+    const pipeBindGroup = this.bindGroup;
 
     for (const batch of view3d._meshBatches) {
       if (!batch.renderData._worldVisible) continue;

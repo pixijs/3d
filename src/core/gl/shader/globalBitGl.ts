@@ -9,7 +9,6 @@ import { MAX_SHADOW_SLOTS } from '../../render-passes/shadow/shadowPassUtils';
 import { LightStructGl, ShadowDataStructGl } from '../../shader/bits/shaderStructs';
 import type { ShaderBit } from '../../shader/ShaderBit';
 import { CUBETEXTURE_EMPTY, DEPTH_EMPTY, UINT_EMPTY } from '../../textures/DefaultTextures';
-import { createMeshPipeBindGroupGl } from './meshPipeBitGl';
 
 /**
  * Uniforms keep the order `createGlobalUniformGroup` builds them in, the order pixi lays the buffer out in. Each
@@ -86,7 +85,7 @@ export function getGlobalGlData(view3d: View3D, renderer: WebGLRenderer): View3D
       uOpaqueColorTexture: Texture.EMPTY.source,
     });
 
-    data = new View3DGlobalData(globalUniformGroupGl, group, createMeshPipeBindGroupGl(renderer), {
+    data = new View3DGlobalData(globalUniformGroupGl, group, {
       opaqueColor: { group, slot: 'uOpaqueColorTexture' },
       opaqueDepth: { group, slot: 'uOpaqueDepthTexture' },
       shadowMap: { group, slot: 'uShadowMap' },

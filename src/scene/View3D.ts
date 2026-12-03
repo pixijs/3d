@@ -1994,6 +1994,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
     if (this._passesInitialized) this._teardownGraph();
 
+    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].destroy();
     this._pipes.length = 0;
 
     super.unload();

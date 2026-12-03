@@ -4,6 +4,8 @@ import type { WebGLRenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { getGlobalGlData } from '~/core/gl/shader/globalBitGl';
+import { createMeshPipeBindGroupGl } from '~/core/gl/shader/meshPipeBitGl';
+import type { MeshPipeBase } from '~/core/MeshPipeBase';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CUBETEXTURE_EMPTY, DEPTH_EMPTY } from '~/core/textures/DefaultTextures';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
@@ -30,10 +32,10 @@ describe('GL global bind group shadow slot, which only the shadow pass binds, so
       const view3d = new View3D({ width: SIZE, height: SIZE, shadowQuality: 'low' });
       app.stage.addChild(view3d);
 
-      const { globalBindGroup: group, pipeBindGroup, globalTextureBindings } = getGlobalGlData(view3d, app.renderer);
+      const { globalBindGroup: group, globalTextureBindings } = getGlobalGlData(view3d, app.renderer);
       const shadowMap = globalTextureBindings.shadowMap.slot;
       expect(group.getResource(shadowMap)).toBe(DEPTH_EMPTY.source);
-      expect(pipeBindGroup.getResource('uBonePitTexture')).toBe(Texture.EMPTY.source);
+      expect(createMeshPipeBindGroupGl(app.renderer).getResource('uBonePitTexture')).toBe(Texture.EMPTY.source);
       expect(group.getResource('uEnvironmentTexture')).toBe(CUBETEXTURE_EMPTY.source);
 
       const ground = new Mesh3D({
@@ -46,7 +48,9 @@ describe('GL global bind group shadow slot, which only the shadow pass binds, so
 
       app.render();
       expect(group.getResource(shadowMap), 'no light claims a slot, so the pass never runs').toBe(DEPTH_EMPTY.source);
-      expect(pipeBindGroup.getResource('uBonePitTexture')).toBe(view3d._bonePit.texture.source);
+      expect((view3d._pipes[0] as MeshPipeBase).bindGroup.getResource('uBonePitTexture')).toBe(
+        view3d._bonePit.texture.source,
+      );
 
       const caster = new Mesh3D({
         geometry: new CubeGeometry({ width: 1, height: 1, depth: 1 }),

@@ -13,7 +13,7 @@ import type { CullResult } from '../render-passes/CullResult';
 import type { RenderSession } from '../render-passes/RenderSession';
 import { calculateTransparentDistances } from '../render-passes/transparent/transparentSortUtils';
 import { produceCpuCompaction, produceVisibilityCompaction } from './cull';
-import { getGlobalGpuData } from './shader/globalBitGpu';
+import { createMeshPipeBindGroupGpu } from './shader/meshPipeBitGpu';
 import type { View3DPipeGpu } from './View3DPipeGpu';
 
 /**
@@ -24,7 +24,7 @@ export class MeshPipeGpu extends MeshPipeBase {
   private readonly _viewPipe: View3DPipeGpu;
 
   constructor(view3d: View3D, viewPipe: View3DPipeGpu) {
-    super(view3d);
+    super(view3d, createMeshPipeBindGroupGpu(view3d));
     this._viewPipe = viewPipe;
   }
 
@@ -32,7 +32,7 @@ export class MeshPipeGpu extends MeshPipeBase {
   public update(): void {
     const view3d = this._view3d;
     const viewPipe = this._viewPipe;
-    const pipeBindGroup = getGlobalGpuData(view3d, viewPipe.renderer).pipeBindGroup;
+    const pipeBindGroup = this.bindGroup;
 
     updateView3DMeshes(view3d, viewPipe);
 
@@ -135,7 +135,7 @@ export class MeshPipeGpu extends MeshPipeBase {
     const planes = draw.cullFrustum.planesData;
     const boundsBuffer = this._viewPipe.geometryDataStoreBuffer.buffer;
     const cpuSubmission = cpuSubmissionLimit(draw.mode === DrawModeBit.DEPTH ? 'shadow' : 'forward');
-    const pipeBindGroup = getGlobalGpuData(view3d, renderer).pipeBindGroup;
+    const pipeBindGroup = this.bindGroup;
 
     if (!cache) cullResults.removeDetached(view3d);
 

@@ -1,11 +1,12 @@
 import { captureWarnings, expectCleanRender, getApp, readCanvasPixels } from '@test-utils';
 import { BufferImageSource, CanvasSource, CubeTexture, Sprite, Texture } from 'pixi.js';
-import type { Application, ApplicationOptions, Renderer } from 'pixi.js';
+import type { Application, ApplicationOptions, BindGroup, Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import type { DrawCommandList } from '~/core/batcher/DrawCommandList';
 import type { PipeDraw } from '~/core/DrawPipe';
 import type { View3DPipeGl } from '~/core/gl/View3DPipeGl';
+import type { MeshPipeBase } from '~/core/MeshPipeBase';
 import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { TintEffect } from '~/extras/post-processing/effects/TintEffect';
@@ -192,9 +193,12 @@ function captures(list: DrawCommandList): Map<unknown, unknown> {
   return (list as unknown as { _captures: Map<unknown, unknown> })._captures;
 }
 
+const pipeGroupOf = new WeakMap<View3DGlobalData, BindGroup>();
+
 function globalData(view3d: View3D, uid: number): View3DGlobalData {
   const data: View3DGlobalData | null = view3d._gpuData[uid] ?? null;
   expect(data).not.toBeNull();
+  pipeGroupOf.set(data, (view3d._pipes[0] as MeshPipeBase).bindGroup);
   return data;
 }
 
@@ -259,7 +263,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
     function expectDestroyed(data: View3DGlobalData): void {
       expect(data.globalBindGroup.resources).toBeNull();
-      expect(data.pipeBindGroup.resources, 'the pipe group went with the global one').toBeNull();
+      expect(pipeGroupOf.get(data)!.resources, 'the pipe group went with the global one').toBeNull();
       const buffer = data.globalUniformGroup.buffer;
       expect(buffer?.destroyed).toBe(true);
     }
@@ -285,8 +289,8 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       expect(data, 'the next render makes new global data').not.toBe(previous);
       expect(view3d._gpuData[app.renderer.uid]).toBe(data);
       expect(data.globalUniformGroup.buffer?.destroyed ?? false).toBe(false);
-      expect(data.pipeBindGroup.resources, 'with a pipe group of its own').not.toBeNull();
-      expect(data.pipeBindGroup).not.toBe(previous.pipeBindGroup);
+      expect(pipeGroupOf.get(data)!.resources, 'with a pipe group of its own').not.toBeNull();
+      expect(pipeGroupOf.get(data)).not.toBe(pipeGroupOf.get(previous));
       return data;
     }
 

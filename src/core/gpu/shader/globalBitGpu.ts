@@ -9,7 +9,6 @@ import { MAX_SHADOW_SLOTS } from '../../render-passes/shadow/shadowPassUtils';
 import { LightStructGpu } from '../../shader/bits/shaderStructs';
 import type { ShaderBit } from '../../shader/ShaderBit';
 import { CUBETEXTURE_EMPTY, DEPTH_EMPTY, DEPTH_VIEW_PLACEHOLDER, UINT_EMPTY } from '../../textures/DefaultTextures';
-import { createMeshPipeBindGroupGpu } from './meshPipeBitGpu';
 
 /**
  * Uniform members keep `createGlobalUniformGroup`'s key order, and every binding needs a resource of
@@ -102,7 +101,7 @@ export function getGlobalGpuData(view3d: View3D, renderer: WebGPURenderer): View
       uMaterialStorage: UINT_EMPTY.source,
     });
 
-    data = new View3DGlobalData(globalUniformGroup, group, createMeshPipeBindGroupGpu(view3d), {
+    data = new View3DGlobalData(globalUniformGroup, group, {
       opaqueColor: { group, slot: 'uOpaqueColorTexture' },
       opaqueDepth: { group, slot: 'uOpaqueDepthTexture' },
       shadowMap: { group, slot: 'uShadowMap' },
