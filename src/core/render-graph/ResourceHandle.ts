@@ -51,6 +51,9 @@ export interface ResourceDescriptor {
  * Sized as in pixi: `width` and `height` are logical pixels, and `resolution` multiplies them into
  * texels. `{}` gives a texture the size of the scene colour.
  *
+ * An explicit size still follows the scene's resolution: `{ width: 256, height: 256 }` is 512 texels wide when
+ * {@link RenderGraph#resolution} is 2. Add `resolution: 1` for exactly 256.
+ *
  * The texture comes from pixi's `TexturePool`, which rounds its size up, to the next power of two or
  * to the canvas size. The content sits at the texture's origin, and `texture.frame` gives its size.
  * @category rendering
@@ -80,7 +83,8 @@ export interface TransientTextureOptions {
    * Multiplies {@link TransientTextureOptions#resolution | resolution}, to keep a texture a fixed fraction of the scene
    *
    * With `'inherit'` it follows {@link RenderGraph#resolution} every frame: `0.5` stays half the scene on each axis, a
-   * quarter of its texels, through any {@link View3D#resolution} change, with no graph rebuild.
+   * quarter of its texels, through any {@link View3D#resolution} change, with no graph rebuild. It scales a number
+   * too: `{ resolution: 2, resolutionScale: 0.5 }` is 1 texel per logical pixel.
    * @default 1
    */
   resolutionScale?: number;
