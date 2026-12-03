@@ -9,6 +9,8 @@ import type { SpotLight } from '../../../scene/lights/SpotLight';
 import type { View3D } from '../../../scene/View3D';
 import { warnOnce } from '../../../utils/warnOnce';
 import { CameraData } from '../../CameraData';
+import { DrawModeBit } from '../../DrawPipe';
+import type { PipeDraw } from '../../DrawPipe';
 import type { PassBuilder } from '../../render-graph/PassBuilder';
 import type { DepthHandle } from '../../render-graph/ResourceHandle';
 import { DEPTH_EMPTY } from '../../textures/DefaultTextures';
@@ -100,6 +102,18 @@ export abstract class ShadowRenderPassBase<
 
   /** Kept so `unload`, which runs outside a frame, can unbind the map it frees */
   private _view3d: View3D | null = null;
+
+  /** Refilled per cascade so a frame allocates none, and released after so the pass pins no light */
+  protected readonly _draw: PipeDraw = {
+    passBit: this.bit,
+    mode: DrawModeBit.DEPTH,
+    cameraData: null!,
+    cullFrustum: null!,
+    cullResults: null!,
+    cullIndex: 0,
+    sort: 'key',
+    cache: true,
+  };
 
   /** The graph's handle on the shadow map, imported in `createDefaultGraph3D` */
   public readonly shadowMapHandle: DepthHandle;

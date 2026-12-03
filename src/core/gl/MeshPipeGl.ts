@@ -92,11 +92,8 @@ export class MeshPipeGl implements DrawPipe {
   }
 }
 
-/**
- * Binds a batch's store textures before its draws, so no draw reads another batch's stores
- * @internal
- */
-export function bindBatchStorage(pipeBindGroup: BindGroup, batch: Mesh3DBatch, list: DrawList): void {
+/** Binds a batch's store textures before its draws, so no draw reads another batch's stores */
+function bindBatchStorage(pipeBindGroup: BindGroup, batch: Mesh3DBatch, list: DrawList): void {
   pipeBindGroup.setResource(batch.storeBuffer.texture.source, 'uMeshStoreTexture');
   if (list.glData.indexTexture) {
     pipeBindGroup.setResource(list.glData.indexTexture.texture.source, 'uRenderInstanceTexture');

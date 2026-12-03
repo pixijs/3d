@@ -2,13 +2,12 @@ import type { WebGLRenderer } from 'pixi.js';
 
 import { stateFor3D } from '../../materials/BaseMaterial3D';
 import type { ShadowData } from '../../scene/lights/Light';
+import { releasePipeDraw } from '../DrawPipe';
 import type { DepthHandle } from '../render-graph/ResourceHandle';
 import { RenderPassBit } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
 import { cascadeCountFor, castsShadowThisFrame } from '../render-passes/shadow/shadowPassUtils';
 import { ShadowRenderPassBase } from '../render-passes/shadow/ShadowRenderPassBase';
-import { bindBatchStorage } from './MeshPipeGl';
-import { getGlobalGlData } from './shader/globalBitGl';
 import type { View3DPipeGl } from './View3DPipeGl';
 
 interface ShadowRenderPassGlOptions {
@@ -45,10 +44,7 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, Shado
   /** WebGL keeps the native [-1, 1] depth range, which `shadowBitsGl` maps to [0, 1] when it samples */
   protected override readonly _applyZRangeFix = false;
 
-  /**
-   * Builds lists while any light casts with a claimed slot, hidden or not, and skips `nextBuild` with none, so no list
-   * goes stale or is marked built while empty. Layers are bound, not pushed, so `session.activeTarget` is reset.
-   */
+  /** Layers are bound, not pushed, so `session.activeTarget` is reset */
   public render(session: RenderSession): void {
     const { view3d, lights } = session;
 
@@ -56,34 +52,11 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, Shado
 
     this._bindShadowSource(view3d, this.renderTarget.depthStencilTexture!);
 
-    this.pipe.renderer.colorMask.setMask(0);
+    const renderer = this.pipe.renderer;
+    const pipes = view3d._pipes;
+    const draw = this._draw;
 
-    const batcher = this.pipe.renderer.material3d.batcher;
-
-    const bindGroup = session.globalBindGroup;
-    const pipeBindGroup = getGlobalGlData(view3d, this.pipe.renderer).pipeBindGroup;
-
-    const hasCaster = lights.some((l) => l.castShadow && l._gpuShadowData && l._shadowDataIndex >= 0);
-
-    for (const batch of view3d._meshBatches) {
-      if (!batch.renderData._worldVisible) continue;
-      const list = batch.drawLists[this.bit];
-      if (!list) continue;
-
-      const renderables = list.view;
-      if (renderables.count === 0 || !hasCaster) continue;
-
-      if (list.nextBuild(view3d._updateTick)) {
-        list.claimDrawBuilt();
-
-        batcher.build({
-          renderables,
-          list: list,
-          globalBindGroup: bindGroup,
-          passBit: this.bit,
-        });
-      }
-    }
+    renderer.colorMask.setMask(0);
 
     for (const light of lights) {
       if (!castsShadowThisFrame(light)) continue;
@@ -94,29 +67,20 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, Shado
         const slot = this._cascadeSlot(light, c);
         if (!slot.needsRender) continue;
 
-        const frustum = slot.cameraData.frustum;
+        renderer.renderTarget.bind({ target: this.renderTarget, clear: true, layer: light._shadowDataIndex + c });
 
-        this.pipe.renderer.renderTarget.bind({
-          target: this.renderTarget,
-          clear: true,
-          layer: light._shadowDataIndex + c,
-        });
+        draw.cameraData = slot.cameraData;
+        draw.cullFrustum = slot.cameraData.frustum;
 
-        for (const batch of view3d._meshBatches) {
-          if (!batch.renderData._worldVisible) continue;
-          const list = batch.drawLists[this.bit];
-          if (!list || list.view.count === 0) continue;
-
-          bindBatchStorage(pipeBindGroup, batch, list);
-          batcher.draw(this.pipe.renderer, list, batch, frustum, slot.cameraData, pipeBindGroup);
-        }
+        for (let p = 0; p < pipes.length; p++) pipes[p].draw(draw, session);
       }
 
       this._completeShadowUpdate(light);
     }
 
-    this.pipe.renderer.colorMask.setMask(0b1111);
+    renderer.colorMask.setMask(0b1111);
 
     session.activeTarget = null;
+    releasePipeDraw(draw);
   }
 }

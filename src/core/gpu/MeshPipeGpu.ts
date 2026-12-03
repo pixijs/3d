@@ -166,7 +166,11 @@ export class MeshPipeGpu implements DrawPipe {
 
         if (!recorded || result.isBundleStale(list, cameraData.bindGroup) || !encoder.isBundleValid(recorded)) {
           bindBatchStorage(pipeBindGroup, batch, result);
-          encoder.beginBundle(`view3d pass ${passBit} batch ${batch.uid}`);
+          encoder.beginBundle(
+            draw.mode === DrawModeBit.DEPTH
+              ? `shadow cascade ${cullIndex} batch ${batch.uid}`
+              : `view3d pass ${passBit} batch ${batch.uid}`,
+          );
           if (result.direct) {
             list.commandList.replayDirect(encoder, result.indirectDrawData, cameraData, pipeBindGroup);
           } else {
@@ -263,11 +267,8 @@ export class MeshPipeGpu implements DrawPipe {
   }
 }
 
-/**
- * Binds the empty buffer for a batch with no instance store, so no draw reads another batch's store
- * @internal
- */
-export function bindBatchStorage(pipeBindGroup: BindGroup, batch: Mesh3DBatch, result: CullResult): void {
+/** Binds the empty buffer for a batch with no instance store, so no draw reads another batch's store */
+function bindBatchStorage(pipeBindGroup: BindGroup, batch: Mesh3DBatch, result: CullResult): void {
   pipeBindGroup.setResource(batch.storeBuffer.bufferResource, 'uRenderableStorage');
   pipeBindGroup.setResource(result.survivors.bufferResource, 'uRenderableInstanceStorage');
   pipeBindGroup.setResource(batch.instanceStoreBuffer?.bufferResource ?? EMPTY_BUFFER_RESOURCE, 'uInstanceStorage');
