@@ -1,6 +1,6 @@
 # Pipes: to do
 
-**Status, 3 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. The last code commit is `d1339561`. Done: both "Before" items and steps 1 to 3. Next: step 4a, then 4b and 4c. Dennis's PRs wait until after 4c. What is not closed is under "Open".
+**Status, 3 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. The last code commit is `d1339561`. Done: both "Before" items and steps 1 to 3. Next: step 4a, which Mat reviews before 4b starts, then 4b to 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
 
 Read this file first at the start of a step. Update it in the same commit as each change. A tick means done and committed on this branch.
 
@@ -19,7 +19,7 @@ The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned
 
 ## Open
 
-1. **Step 3's perf bench is not run.** Both perf lines of the gate, against `4e42c9b3`.
+1. **Step 3's WebGPU reading is loose.** `transparency blend` against `4e42c9b3` could not tell in two runs on a busy machine: -1.17% (from -6.7% to +4.4%) at 8 blocks, and +0.66% (from -3.3% to +5.9%) at 16. WebGL2 `b1024-shadows` passed: -0.63% (from -33% to +0.5%), neutral. It needs one rerun on a quiet machine.
 2. **Step 2's WebGL2 reading is loose.** Three runs on a busy machine: 16 blocks said neutral (+1.5%, from -1.9% to +6.7%), 8 blocks could not tell, and 12 blocks said slower (+10.7%, at 25% resolution). The gate wants no "slower" and no "could not tell", so it needs one rerun on a quiet machine.
 3. **The WebGPU perf gate can't run as written.** `b1024-shadows` takes about 530 ms of GPU time a frame on WebGPU, on the parent too, and the bench aborts. Steps 1 and 2 measured `transparency blend` there, which Mat agreed for step 2. `pipes.md` still names `b1024-shadows` on both backends. The Chrome indirect-draw fix is not approved and not done.
 4. **CI has not run on any step.** Nothing is pushed. The spec wants one PR per step, and all three sit in order on this one branch. When step 1 becomes a PR, `a43c0a4a` squashes into `c81096cb`.
@@ -88,8 +88,8 @@ The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned
 | Same-machine RGBA bytes and image sizes match the parent, for every case              | yes                               | yes                                | yes               |
 | Shader sources from both compile paths match the parent                               | yes, apart from the accepted diff | yes, 5279 of 5279                  | yes, 5279 of 5279 |
 | Draw submissions per pass and per cascade match the parent                            | yes                               | yes                                | yes               |
-| `benchy batches --variant b1024-shadows --against <parent>` on `--backend webgl2`     | neutral, +0.10%                   | neutral in one run of three, +1.5% | not run           |
-| The same on `--backend webgpu`. It can't run there, so `transparency blend` stands in | neutral, +1.49%                   | neutral, -2.0%                     | not run           |
+| `benchy batches --variant b1024-shadows --against <parent>` on `--backend webgl2`     | neutral, +0.10%                   | neutral in one run of three, +1.5% | neutral, -0.63%   |
+| The same on `--backend webgpu`. It can't run there, so `transparency blend` stands in | neutral, +1.49%                   | neutral, -2.0%                     | could not tell    |
 | `docs/architecture.md` updated                                                        | yes                               | yes                                | yes               |
 
 About twenty cases flicker on the parent itself, most of them glTF scenes. A step passes those when its image is one the parent also makes.
@@ -108,9 +108,9 @@ No visual change, so it passes the gate of steps 1 to 3.
 
 ### 4b: split the engine template
 
-Keep the gate of steps 1 to 3 if it can hold: every mesh shader source matches its parent byte for byte.
+Starts only after Mat has reviewed 4a. Keep the gate of steps 1 to 3 if it can hold: every mesh shader source matches its parent byte for byte.
 
-- [ ] Split the engine template into a pipe's vertex half and a shared fragment half
+- [ ] Split the engine template into a pipe's vertex half and a shared fragment half. Mat agreed option A on 3 December: a {{vertexSource}} hole in the template, filled by a meshVertexBit, one per backend. The skinning and morph bits require it
 - [ ] `anisotropyBit` and `tangentNormalMappingBit` read `aTangent.w` from the mesh's vertex input, not from a local. Decide what a second pipe's vertex half supplies there
 
 ### 4c: GrassPipe
@@ -119,6 +119,19 @@ Outside the no-change gate, since it adds something to draw.
 
 - [ ] GrassPipe, GPU-driven with indirect draws
 - [ ] Gap 1, cull state per pipe
+
+### 4d: a guide for pipe authors
+
+Not started.
+
+- [ ] A guide in `src/__docs__/concepts` on pipes, bits and the render graph, with grass as the worked example
+- [ ] Point it at the benchy skill for the pixel check and the perf check
+
+### 4e: a minimal compute hook
+
+Not started.
+
+- [ ] A pipe can run its own compute pass each frame, before the render submit, with the smallest public change. If a pipe can already do that safely with the device today, 4e is only a doc and an example
 
 ### Listed until a pipe needs them
 
@@ -138,6 +151,8 @@ Dennis's PRs wait until 4c is done, then move onto the refactor. No step above w
 
 ## Later
 
+Known limit, written down and not to be built: transparent draws sort only inside each pipe, so draws from different pipes do not interleave. Gap 3 of step 4 is what would lift it.
+
 - [ ] Hi-Z pass, between an early and a late opaque draw. See gap 2 of step 4
 - [ ] Static mesh pipe, with baked chunks
 - [ ] Meshlet pipe. See gap 2 of step 4
@@ -149,6 +164,8 @@ Dennis's PRs wait until 4c is done, then move onto the refactor. No step above w
 
 Follow-ups this spec adds:
 
+- [ ] A formal compute system on top of 4e's hook, with a job queue and shared resources
+- [ ] Shared GPU culling as one user of that system, for any pipe's bounds buffer
 - [ ] An early or late opaque phase on the pipe, with Hi-Z, and how the late draw shares the opaque bit
 - [ ] A registry for custom mode bits, built like `passBitRegistry`, with the first custom mode
 - [ ] Declare the bone, morph and geometry buffers only in shaders that read them
