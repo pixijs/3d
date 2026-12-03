@@ -71,7 +71,9 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, Shado
         draw.cameraData = slot.cameraData;
         draw.cullFrustum = slot.cameraData.frustum;
 
-        for (let p = 0; p < pipes.length; p++) pipes[p].draw(draw, session);
+        for (let p = 0; p < pipes.length; p++) {
+          if (pipes[p].modes & draw.mode) pipes[p].draw(draw, session);
+        }
       }
 
       this._completeShadowUpdate(light);

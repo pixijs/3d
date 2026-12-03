@@ -3,6 +3,7 @@ import type { BindGroup } from 'pixi.js';
 import { Box } from '../math/shapes/Box';
 import { Sphere } from '../math/shapes/Sphere';
 import type { View3D } from '../scene/View3D';
+import { DrawModeBit } from './DrawPipe';
 import type { DrawPipe, PipeDraw } from './DrawPipe';
 import type { RenderSession } from './render-passes/RenderSession';
 
@@ -14,6 +15,8 @@ const scratchBox = new Box();
  * @internal
  */
 export abstract class MeshPipeBase implements DrawPipe {
+  public readonly modes = DrawModeBit.DEPTH | DrawModeBit.SHADED;
+
   /** The mesh stores, bound at `PIPE_GROUP`; `bindBatchStorage` points three of its slots at each batch */
   public readonly bindGroup: BindGroup;
 

@@ -111,7 +111,9 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
 
     draw.cameraData.setViewport(session.activeViewport);
 
-    for (let i = 0; i < pipes.length; i++) pipes[i].draw(draw, session);
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].modes & draw.mode) pipes[i].draw(draw, session);
+    }
     releasePipeDraw(draw);
   }
 

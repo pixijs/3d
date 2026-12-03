@@ -81,7 +81,9 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
         draw.cullFrustum = slot.cameraData.frustum;
         draw.cullIndex = c;
 
-        for (let p = 0; p < pipes.length; p++) pipes[p].prepare(draw, session);
+        for (let p = 0; p < pipes.length; p++) {
+          if (pipes[p].modes & draw.mode) pipes[p].prepare(draw, session);
+        }
       }
     }
   }
@@ -129,7 +131,9 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
         draw.cullFrustum = cascade.cameraData.frustum;
         draw.cullIndex = c;
 
-        for (let p = 0; p < pipes.length; p++) pipes[p].draw(draw, session);
+        for (let p = 0; p < pipes.length; p++) {
+          if (pipes[p].modes & draw.mode) pipes[p].draw(draw, session);
+        }
       }
 
       this._completeShadowUpdate(light);

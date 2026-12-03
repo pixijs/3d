@@ -225,7 +225,9 @@ export abstract class ShadowRenderPassBase<
     const pipes = view3d._pipes;
     let hasCasters = false;
 
-    for (let i = 0; i < pipes.length && !hasCasters; i++) hasCasters = pipes[i].hasDraws(this.bit);
+    for (let i = 0; i < pipes.length && !hasCasters; i++) {
+      hasCasters = (pipes[i].modes & this._draw.mode) !== 0 && pipes[i].hasDraws(this.bit);
+    }
 
     this._hasCastersValue = hasCasters;
 
@@ -396,7 +398,9 @@ export abstract class ShadowRenderPassBase<
     const pipes = view3d._pipes;
     let count = 0;
 
-    for (let i = 0; i < pipes.length; i++) count += pipes[i].renderableCount(this.bit);
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].modes & this._draw.mode) count += pipes[i].renderableCount(this.bit);
+    }
 
     return count;
   }
@@ -409,7 +413,9 @@ export abstract class ShadowRenderPassBase<
     const box = this._sceneCasterBounds.makeEmpty();
     const pipes = view3d._pipes;
 
-    for (let i = 0; i < pipes.length; i++) pipes[i].renderableBounds(this.bit, box);
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].modes & this._draw.mode) pipes[i].renderableBounds(this.bit, box);
+    }
 
     return box;
   }

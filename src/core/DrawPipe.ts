@@ -48,6 +48,9 @@ export function releasePipeDraw(draw: PipeDraw): void {
  * @internal
  */
 export interface DrawPipe {
+  /** The `DrawModeBit`s the pipe draws, ORed; a pass skips a pipe that lacks its mode */
+  readonly modes: number;
+
   /** Uploads and rebuilds what changed since last frame; nothing is bound yet */
   update(session: RenderSession): void;
 

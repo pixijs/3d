@@ -131,7 +131,9 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     const draw = fillForwardDraw(this._forwardDraw, desc, session);
     const pipes = session.view3d._pipes;
 
-    for (let i = 0; i < pipes.length; i++) pipes[i].draw(draw, session);
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].modes & draw.mode) pipes[i].draw(draw, session);
+    }
     releasePipeDraw(draw);
   }
 
@@ -139,7 +141,9 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     const draw = fillForwardDraw(this._forwardDraw, desc, session);
     const pipes = session.view3d._pipes;
 
-    for (let i = 0; i < pipes.length; i++) pipes[i].prepare(draw, session);
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].modes & draw.mode) pipes[i].prepare(draw, session);
+    }
     releasePipeDraw(draw);
   }
 

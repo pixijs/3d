@@ -1,3 +1,4 @@
+import { DrawModeBit } from '../DrawPipe';
 import type { PassBuilder } from '../render-graph/PassBuilder';
 import { CullResults } from './CullResults';
 import type { RenderForwardDescriptor } from './RenderForwardDescriptor';
@@ -82,7 +83,7 @@ export class ForwardRenderPass extends RenderPass {
   public override condition(session: RenderSession): boolean {
     const pipes = session.view3d._pipes;
     for (let i = 0; i < pipes.length; i++) {
-      if (pipes[i].hasDraws(this.bit)) return true;
+      if (pipes[i].modes & DrawModeBit.SHADED && pipes[i].hasDraws(this.bit)) return true;
     }
     return false;
   }
