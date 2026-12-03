@@ -7,7 +7,8 @@ import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
 import { EMPTY_BUFFER_RESOURCE } from '../buffers/emptyBufferResource';
 import { cpuSubmissionLimit, resolveCullProducer, transformFrustumToBatch } from '../cull';
 import { DrawModeBit } from '../DrawPipe';
-import type { DrawPipe, PipeDraw } from '../DrawPipe';
+import type { PipeDraw } from '../DrawPipe';
+import { MeshPipeBase } from '../MeshPipeBase';
 import type { CullResult } from '../render-passes/CullResult';
 import type { RenderSession } from '../render-passes/RenderSession';
 import { calculateTransparentDistances } from '../render-passes/transparent/transparentSortUtils';
@@ -19,12 +20,11 @@ import type { View3DPipeGpu } from './View3DPipeGpu';
  * Draws a view's mesh batches on WebGPU
  * @internal
  */
-export class MeshPipeGpu implements DrawPipe {
-  private readonly _view3d: View3D;
+export class MeshPipeGpu extends MeshPipeBase {
   private readonly _viewPipe: View3DPipeGpu;
 
   constructor(view3d: View3D, viewPipe: View3DPipeGpu) {
-    this._view3d = view3d;
+    super(view3d);
     this._viewPipe = viewPipe;
   }
 

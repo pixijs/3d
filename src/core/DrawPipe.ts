@@ -1,4 +1,5 @@
 import type { Frustum } from '../math/misc/Frustum';
+import type { Box } from '../math/shapes/Box';
 import type { CameraData } from './CameraData';
 import type { CullResults } from './render-passes/CullResults';
 import type { RenderSession } from './render-passes/RenderSession';
@@ -50,9 +51,26 @@ export interface DrawPipe {
   /** Uploads and rebuilds what changed since last frame; nothing is bound yet */
   update(session: RenderSession): void;
 
+  /** Whether anything is in the pass, hidden or not; cheap, since every pass asks every frame */
+  hasDraws(passBit: number): boolean;
+
   /** Work that must finish before a target is bound, such as a cull compute; may do nothing */
   prepare(draw: PipeDraw, session: RenderSession): void;
 
   /** Draws into the bound target; must not bind a target or end the GPU pass */
   draw(draw: PipeDraw, session: RenderSession): void;
+
+  /**
+   * How many renderables the pipe draws in the pass, among what is visible
+   *
+   * TODO: goes with shadow auto-fit, its one caller, https://github.com/pixijs/3d/issues/90
+   */
+  renderableCount(passBit: number): number;
+
+  /**
+   * Grows `out` to hold what the pipe draws in the pass, in world space; may walk every renderable
+   *
+   * TODO: goes with shadow auto-fit, its one caller, https://github.com/pixijs/3d/issues/90
+   */
+  renderableBounds(passBit: number, out: Box): void;
 }

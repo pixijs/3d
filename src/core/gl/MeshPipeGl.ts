@@ -3,7 +3,8 @@ import type { BindGroup } from 'pixi.js';
 import { updateView3DMeshes } from '../../scene/utils/updateView3DScene';
 import type { View3D } from '../../scene/View3D';
 import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
-import type { DrawPipe, PipeDraw } from '../DrawPipe';
+import type { PipeDraw } from '../DrawPipe';
+import { MeshPipeBase } from '../MeshPipeBase';
 import type { DrawList } from '../render-passes/DrawList';
 import type { RenderSession } from '../render-passes/RenderSession';
 import {
@@ -18,12 +19,11 @@ import type { View3DPipeGl } from './View3DPipeGl';
  * Draws a view's mesh batches on WebGL
  * @internal
  */
-export class MeshPipeGl implements DrawPipe {
-  private readonly _view3d: View3D;
+export class MeshPipeGl extends MeshPipeBase {
   private readonly _viewPipe: View3DPipeGl;
 
   constructor(view3d: View3D, viewPipe: View3DPipeGl) {
-    this._view3d = view3d;
+    super(view3d);
     this._viewPipe = viewPipe;
   }
 

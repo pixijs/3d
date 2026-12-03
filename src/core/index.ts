@@ -42,6 +42,7 @@ export * from './ibl/generateIblSpecialCubemap';
 export * from './LightDataList';
 export * from './lightLimits';
 export * from './LightTiles';
+export * from './MeshPipeBase';
 export * from './prepareCamera';
 export * from './render-graph/assertColorAttachmentLimits';
 export * from './render-graph/frameToPhysicalViewport';

@@ -2,7 +2,6 @@ import type { RenderTarget, TextureSource } from 'pixi.js';
 
 import { Matrix4 } from '../../../math/matrix/Matrix4';
 import { Box } from '../../../math/shapes/Box';
-import { Sphere } from '../../../math/shapes/Sphere';
 import { Vector3 } from '../../../math/vector/Vector3';
 import type { Light, ShadowData } from '../../../scene/lights/Light';
 import type { SpotLight } from '../../../scene/lights/SpotLight';
@@ -38,8 +37,6 @@ import type { CascadeSlot, ShadowQuality } from './shadowPassUtils';
 const tempEyeMatrix = new Matrix4();
 const tempEye = new Vector3();
 
-const _scratchSphere = new Sphere();
-const _scratchBox = new Box();
 const _scratchVec = new Vector3();
 
 const DEFAULT_SHADOW_BIAS = 0.001;
@@ -225,12 +222,10 @@ export abstract class ShadowRenderPassBase<
     if (this._hasCastersFrame === this._frameCount) return this._hasCastersValue;
     this._hasCastersFrame = this._frameCount;
 
-    const batches = view3d._meshBatches;
+    const pipes = view3d._pipes;
     let hasCasters = false;
 
-    for (let i = 0; i < batches.length && !hasCasters; i++) {
-      hasCasters = (batches[i].drawLists[this.bit]?.view.count ?? 0) > 0;
-    }
+    for (let i = 0; i < pipes.length && !hasCasters; i++) hasCasters = pipes[i].hasDraws(this.bit);
 
     this._hasCastersValue = hasCasters;
 
@@ -398,50 +393,23 @@ export abstract class ShadowRenderPassBase<
   }
 
   private _countSceneCasters(view3d: View3D): number {
+    const pipes = view3d._pipes;
     let count = 0;
-    const batches = view3d._meshBatches;
 
-    for (let b = 0; b < batches.length; b++) {
-      const batch = batches[b];
-      if (!batch.renderData._worldVisible) continue;
-      const pd = batch.drawLists[this.bit];
-      if (pd) count += pd.view.count;
-    }
+    for (let i = 0; i < pipes.length; i++) count += pipes[i].renderableCount(this.bit);
 
     return count;
   }
 
-  /**
-   * World-space box around every visible shadow caster, gathered once per frame; the scene batch,
-   * always first, holds world-space spheres, and a {@link BatchedMesh3D}'s are batch-local
-   */
+  /** World-space box around every visible shadow caster, gathered once per frame */
   private _ensureSceneCasterBounds(view3d: View3D): Box {
     if (this._sceneBoundsFrame === this._frameCount) return this._sceneCasterBounds;
     this._sceneBoundsFrame = this._frameCount;
 
     const box = this._sceneCasterBounds.makeEmpty();
-    const batches = view3d._meshBatches;
+    const pipes = view3d._pipes;
 
-    for (let b = 0; b < batches.length; b++) {
-      const batch = batches[b];
-      if (!batch.renderData._worldVisible) continue;
-      const list = batch.drawLists[this.bit];
-      if (!list || list.view.count === 0) continue;
-
-      const batchMatrix = b === 0 ? null : batch.renderData.worldTransform;
-      const items = list.view.items;
-      const renderableIndices = list.view.renderableIndices;
-
-      for (let i = 0; i < list.view.count; i++) {
-        const item = items[renderableIndices[i]];
-        if (item._worldVisible === 0) continue;
-        const sphere = item.boundingSphere;
-        if (sphere.radius < 0) continue;
-
-        const world = batchMatrix ? sphere.applyMatrix4(batchMatrix, _scratchSphere) : sphere;
-        box.union(world.getBounds(_scratchBox));
-      }
-    }
+    for (let i = 0; i < pipes.length; i++) pipes[i].renderableBounds(this.bit, box);
 
     return box;
   }

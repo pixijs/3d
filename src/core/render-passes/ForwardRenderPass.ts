@@ -80,10 +80,9 @@ export class ForwardRenderPass extends RenderPass {
    * @returns Whether the pass should run this frame
    */
   public override condition(session: RenderSession): boolean {
-    const batches = session.view3d._meshBatches;
-    for (let i = 0; i < batches.length; i++) {
-      const pd = batches[i].drawLists[this.bit];
-      if (pd && pd.view.count > 0) return true;
+    const pipes = session.view3d._pipes;
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].hasDraws(this.bit)) return true;
     }
     return false;
   }
