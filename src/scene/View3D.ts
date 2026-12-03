@@ -1759,20 +1759,20 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   }
 
   /**
-   * Rebuilds every batch's draw commands next frame; keep it for what the whole view binds, such as a
+   * Rebuilds every pipe's draw data next frame; keep it for what the whole view binds, such as a
    * shared store reallocating
    * @internal
    */
   public _invalidateDrawCaches(): void {
-    for (let b = 0; b < this._meshBatches.length; b++) this._meshBatches[b].invalidateDrawCaches();
+    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].invalidateDrawCaches();
   }
 
   /**
-   * Re-records every batch's WebGPU bundles next frame, keeping the draw commands
+   * Re-records what every pipe replays next frame, keeping the draw data
    * @internal
    */
   public _invalidateBundleCaches(): void {
-    for (let b = 0; b < this._meshBatches.length; b++) this._meshBatches[b].invalidateBundleCaches();
+    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].invalidateBundleCaches();
   }
 
   /**
@@ -1981,7 +1981,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public override unload(): void {
     if (this.destroyed) return;
 
-    for (let i = 0; i < this._meshBatches.length; i++) this._meshBatches[i].unload();
+    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].unload();
 
     for (let i = 0; i < this.lights.length; i++) {
       const light = this.lights[i];

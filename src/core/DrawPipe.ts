@@ -73,4 +73,13 @@ export interface DrawPipe {
    * TODO: goes with shadow auto-fit, its one caller, https://github.com/pixijs/3d/issues/90
    */
   renderableBounds(passBit: number, out: Box): void;
+
+  /** Rebuilds every pass's draw data next frame, since something it bakes was reallocated */
+  invalidateDrawCaches(): void;
+
+  /** Re-records what replays and keeps the draw data; one pass's, or every pass's with no bit */
+  invalidateBundleCaches(passBit?: number): void;
+
+  /** Frees GPU memory and recorded draws, keeps CPU data; the next `update` rebuilds */
+  unload(): void;
 }

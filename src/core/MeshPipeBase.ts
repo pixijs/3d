@@ -74,4 +74,29 @@ export abstract class MeshPipeBase implements DrawPipe {
       }
     }
   }
+
+  public invalidateDrawCaches(): void {
+    const batches = this._view3d._meshBatches;
+
+    for (let b = 0; b < batches.length; b++) batches[b].invalidateDrawCaches();
+  }
+
+  public invalidateBundleCaches(passBit?: number): void {
+    const batches = this._view3d._meshBatches;
+
+    for (let b = 0; b < batches.length; b++) {
+      if (passBit === undefined) {
+        batches[b].invalidateBundleCaches();
+        continue;
+      }
+      const list = batches[b].drawLists[passBit];
+      if (list) list.gpuData.bundleDirtyId++;
+    }
+  }
+
+  public unload(): void {
+    const batches = this._view3d._meshBatches;
+
+    for (let b = 0; b < batches.length; b++) batches[b].unload();
+  }
 }
