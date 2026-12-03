@@ -100,7 +100,7 @@ export abstract class ShadowRenderPassBase<
   /** Kept so `unload`, which runs outside a frame, can unbind the map it frees */
   private _view3d: View3D | null = null;
 
-  /** Refilled per cascade so a frame allocates none, and released after so the pass pins no light */
+  /** Refilled per cascade, so a frame allocates none */
   protected readonly _draw: PipeDraw = {
     passBit: this.bit,
     mode: DrawModeBit.DEPTH,

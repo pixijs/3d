@@ -2,7 +2,6 @@ import type { WebGPURenderer } from 'pixi.js';
 
 import { stateFor3D } from '../../materials/BaseMaterial3D';
 import type { ShadowData } from '../../scene/lights/Light';
-import { releasePipeDraw } from '../DrawPipe';
 import type { DepthHandle } from '../render-graph/ResourceHandle';
 import { CullResults } from '../render-passes/CullResults';
 import { RenderPassBit } from '../render-passes/RenderPass';
@@ -85,8 +84,6 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
         for (let p = 0; p < pipes.length; p++) pipes[p].prepare(draw, session);
       }
     }
-
-    releasePipeDraw(draw);
   }
 
   /**
@@ -142,6 +139,5 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
     group.setResourceUnwatched(this.renderTarget.depthStencilTexture!, shadowMapIndex);
 
     session.activeTarget = null;
-    releasePipeDraw(draw);
   }
 }

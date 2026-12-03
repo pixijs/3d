@@ -2,7 +2,6 @@ import type { WebGLRenderer } from 'pixi.js';
 
 import { stateFor3D } from '../../materials/BaseMaterial3D';
 import type { ShadowData } from '../../scene/lights/Light';
-import { releasePipeDraw } from '../DrawPipe';
 import type { DepthHandle } from '../render-graph/ResourceHandle';
 import { RenderPassBit } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
@@ -81,6 +80,5 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, Shado
     renderer.colorMask.setMask(0b1111);
 
     session.activeTarget = null;
-    releasePipeDraw(draw);
   }
 }

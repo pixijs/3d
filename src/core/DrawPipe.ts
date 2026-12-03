@@ -34,7 +34,7 @@ export interface PipeDraw {
 }
 
 /**
- * Drops what `draw` holds of the frame, so the caller that keeps it pins no camera, pass or light
+ * Drops what `draw` holds of the frame, so a view pipe, which outlives its views, pins no camera or pass
  * @internal
  */
 export function releasePipeDraw(draw: PipeDraw): void {
