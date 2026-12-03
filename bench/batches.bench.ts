@@ -14,7 +14,9 @@
  *
  * `b1024-shadows` also puts every box in the shadow pass and has the sun cast four cascades. The batches spin, so
  * every cascade is redrawn every frame, and each batch draws five times a frame: once in the opaque pass and once in
- * each cascade. It is the scene a change to per-batch or per-draw code is measured on.
+ * each cascade. It is the scene a change to per-batch or per-draw code is measured on. `b256-shadows` and
+ * `b64-shadows` are the same scene at fewer batches, for a backend whose GPU can't draw 1024 batches five times a
+ * frame fast enough to fill a measuring window.
  */
 
 import { BatchedMesh3D, Matrix4, RenderPassBit } from '@pixi/3d';
@@ -32,6 +34,8 @@ frame('batches', {
     'b256-moving': { count: 256, moving: true, shadows: false },
     'b1024-moving': { count: 1024, moving: true, shadows: false },
     'b1024-shadows': { count: 1024, moving: false, shadows: true },
+    'b256-shadows': { count: 256, moving: false, shadows: true },
+    'b64-shadows': { count: 64, moving: false, shadows: true },
   },
   primary: 'cpu.render',
   gate: 'strict',
