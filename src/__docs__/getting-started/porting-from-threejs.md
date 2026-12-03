@@ -26,7 +26,7 @@ Each line compiles after a plain rename and still changes what you see. The firs
 - A HemisphereLight becomes the view's environment, a {@link Hemisphere}. Three.js divides its intensity by π and the view doesn't, so pass `intensity: i / Math.PI`. Directional, point, spot and ambient intensities port unchanged.
 - Lights have no target. Directional and spot lights shine along their local -Z axis, so call {@link Container3D#lookAt | lookAt} after placing one, and again after every move ([Lights](../../scene/__docs__/lights.md#aiming-lights-and-making-them-follow)). An unrotated {@link DirectionalLight} shines sideways, not down.
 - Meshes and models cast and receive shadows {@link Mesh3D#castShadow | by default}. Set `castShadow: false` on floors and terrain, which otherwise also stretch the sun's shadow box.
-- {@link LightShadow#bias | shadow.bias} has the opposite sign, so negate a Three.js value or keep the default. `shadow.mapSize` becomes the view's `shadowQuality`, and the shadow camera's box becomes {@link LightShadow#bounds | shadow.bounds}, which is in world space.
+- {@link LightShadow#bias | shadow.bias} has the opposite sign, so negate a Three.js value or keep the default. On a spot light it scales with distance rather than distance squared, so keep the default there. `shadow.mapSize` becomes the view's `shadowQuality`, and the shadow camera's box becomes {@link LightShadow#bounds | shadow.bounds}, which is in world space.
 
 **Time**
 

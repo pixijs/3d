@@ -157,6 +157,9 @@ export function createShadowRenderTarget(quality: ShadowQuality, layers: number)
 /**
  * A spot light's shadow view and projection: twice its cone angle wide, from 1 world unit to its
  * `range`, or 1000 without one (issue #473)
+ *
+ * `shadowBitGpu.ts` and `shadowBitGl.ts` divide the bias by distance, which makes it a fraction of that
+ * distance only while near is 1.
  * @internal
  */
 export function updateSpotShadowMatrices(
