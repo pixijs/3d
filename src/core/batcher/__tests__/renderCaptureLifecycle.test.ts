@@ -241,9 +241,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
             .slice(0, list.count)
             .map((cmd) => `${cmd.batchBindGroup!._keyLow}:${cmd.batchBindGroup!._keyHigh}`);
         const keys = keysOf();
-        expect(keys.length, 'WebGPU draws the run direct, a command per material; WebGL merges it').toBe(
-          preference === 'webgpu' ? 2 : 1,
-        );
+        expect(keys.length, 'a run under the threshold draws direct, a command per material').toBe(2);
 
         texture.source.resize(8, 8);
         await expectCleanRender(app);
@@ -314,8 +312,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const pd = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
         const drawDirtyId = pd.drawDirtyId;
         const group = pd.commandList.commands[0].batchBindGroup!;
-        const materialGroup = () =>
-          preference === 'webgl' ? material._getMergedBindGroup() : material._getBindGroup();
+        const materialGroup = () => material._getBindGroup();
         expect(group).toBe(materialGroup());
 
         material.unload();

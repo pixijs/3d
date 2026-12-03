@@ -13,7 +13,7 @@ import { ShaderDescriptor } from '../../core/shader/ShaderDescriptor';
 import { NORMAL_MAP } from '../../core/textures/DefaultTextures';
 import type { View3D } from '../../scene/View3D';
 import { BaseMaterial3D, writeLinearRgb } from '../BaseMaterial3D';
-import type { BaseMaterial3DOptions } from '../BaseMaterial3D';
+import type { BaseMaterial3DOptions, TextureInput } from '../BaseMaterial3D';
 import { createFeaturePropsClass, readFeatureProps } from '../utils/createFeaturePropsClass';
 import type { MaterialData } from '../utils/createMaterialDataClass';
 import type { MaterialTextures } from '../utils/createMaterialTexturesClass';
@@ -66,7 +66,7 @@ export interface SpecularOptions {
    * const worn = new Material3D({ specular: { texture: wearMask } });
    * ```
    */
-  texture?: Texture;
+  texture?: TextureInput;
   /**
    * Tint in RGB and strength in alpha, the packed image; used over `texture` when both are given
    * @example
@@ -74,7 +74,7 @@ export interface SpecularOptions {
    * const packed = new Material3D({ specular: { colorTexture: specularMap } });
    * ```
    */
-  colorTexture?: Texture;
+  colorTexture?: TextureInput;
 }
 
 /**
@@ -135,7 +135,7 @@ export interface IridescenceOptions {
    * const packed = new Material3D({ iridescence: { texture: iridescenceMap } });
    * ```
    */
-  texture?: Texture;
+  texture?: TextureInput;
   /**
    * Thickness map, read from green; used only when there is no `texture`
    *
@@ -145,7 +145,7 @@ export interface IridescenceOptions {
    * const swirl = new Material3D({ iridescence: { thicknessTexture: swirlMap } });
    * ```
    */
-  thicknessTexture?: Texture;
+  thicknessTexture?: TextureInput;
 }
 
 /**
@@ -181,7 +181,7 @@ export interface TransmissionOptions {
    * const stainedGlass = new Material3D({ transmission: { texture: leadingMask } });
    * ```
    */
-  texture?: Texture;
+  texture?: TextureInput;
   /**
    * Thickness of the volume in the mesh's own units, scaled with the mesh
    *
@@ -200,7 +200,7 @@ export interface TransmissionOptions {
    * const bottle = new Material3D({ transmission: { thickness: 0.3, thicknessTexture: wallThickness } });
    * ```
    */
-  thicknessTexture?: Texture;
+  thicknessTexture?: TextureInput;
   /**
    * Distance in world units that light travels through the volume before it takes on
    * `attenuationColor`
@@ -272,7 +272,7 @@ export interface ClearcoatOptions {
    * const chipped = new Material3D({ clearcoat: { texture: chipMask } });
    * ```
    */
-  texture?: Texture;
+  texture?: TextureInput;
   /**
    * Map whose green channel scales `roughness`
    * @example
@@ -280,7 +280,7 @@ export interface ClearcoatOptions {
    * const smudged = new Material3D({ clearcoat: { roughness: 1, roughnessTexture: smudgeMap } });
    * ```
    */
-  roughnessTexture?: Texture;
+  roughnessTexture?: TextureInput;
   /**
    * Normal map for the coat alone, green up like {@link Material3DOptions#normalTexture}
    *
@@ -292,7 +292,7 @@ export interface ClearcoatOptions {
    * const dimpled = new Material3D({ clearcoat: { normalTexture: dimpleNormals } });
    * ```
    */
-  normalTexture?: Texture;
+  normalTexture?: TextureInput;
 }
 
 /**
@@ -332,7 +332,7 @@ export interface SheenOptions {
    * const fabric = new Material3D({ sheen: { texture: sheenMap } });
    * ```
    */
-  texture?: Texture;
+  texture?: TextureInput;
   /**
    * Roughness map, read from alpha; used only when there is no `texture`
    *
@@ -342,7 +342,7 @@ export interface SheenOptions {
    * const worn = new Material3D({ sheen: { roughnessTexture: wearMap } });
    * ```
    */
-  roughnessTexture?: Texture;
+  roughnessTexture?: TextureInput;
 }
 
 /**
@@ -384,7 +384,7 @@ export interface AnisotropyOptions {
    * const carbonFibre = new Material3D({ anisotropy: { texture: weaveDirections } });
    * ```
    */
-  texture?: Texture;
+  texture?: TextureInput;
 }
 
 /**
@@ -414,7 +414,7 @@ export interface Material3DOptions extends Omit<BaseMaterial3DOptions, 'descript
    * const bricks = new Material3D({ baseColorTexture: brickColour, normalTexture: brickNormals });
    * ```
    */
-  normalTexture?: Texture;
+  normalTexture?: TextureInput;
   /**
    * Strength of the normal map's bumps
    * @default 1
@@ -451,7 +451,7 @@ export interface Material3DOptions extends Omit<BaseMaterial3DOptions, 'descript
    * const rusty = new Material3D({ metallic: 1, metallicRoughnessTexture: rustMap });
    * ```
    */
-  metallicRoughnessTexture?: Texture;
+  metallicRoughnessTexture?: TextureInput;
 
   /**
    * Ambient occlusion map, read from red; it darkens ambient and environment light only
@@ -460,7 +460,7 @@ export interface Material3DOptions extends Omit<BaseMaterial3DOptions, 'descript
    * const crate = new Material3D({ baseColorTexture: crateColour, occlusionTexture: crateOcclusion });
    * ```
    */
-  occlusionTexture?: Texture;
+  occlusionTexture?: TextureInput;
   /**
    * Multiplier on the occlusion, see {@link Material3D#occlusionStrength}
    * @default 1
@@ -1162,7 +1162,7 @@ export class Material3D extends BaseMaterial3D<Material3DData, Material3DTexture
       this._passBit = (this._passBit & ~RenderPassBit.MATERIAL_PASS_MASK) | RenderPassBit.TRANSMISSION;
     }
 
-    const textures: Record<string, Texture | undefined> = {
+    const textures: Record<string, TextureInput | undefined> = {
       baseColor: options.baseColorTexture,
       metallicRoughness: options.metallicRoughnessTexture,
       occlusion: options.occlusionTexture,
@@ -1336,7 +1336,7 @@ export class Material3D extends BaseMaterial3D<Material3DData, Material3DTexture
    * @advanced
    */
   protected override _toOptions(): Material3DOptions {
-    const { emissive, specular, iridescence, transmission, clearcoat, sheen, anisotropy, textures } = this;
+    const { emissive, specular, iridescence, transmission, clearcoat, sheen, anisotropy } = this;
 
     return {
       ...super._toOptions(),
@@ -1345,9 +1345,9 @@ export class Material3D extends BaseMaterial3D<Material3DData, Material3DTexture
       occlusionStrength: this.occlusionStrength,
       ior: this.ior,
       normalScale: this.normalScale,
-      normalTexture: textures.normal,
-      metallicRoughnessTexture: textures.metallicRoughness,
-      occlusionTexture: textures.occlusion,
+      normalTexture: this._textureInput('normal'),
+      metallicRoughnessTexture: this._textureInput('metallicRoughness'),
+      occlusionTexture: this._textureInput('occlusion'),
       emissive: emissive && readFeatureProps(emissive),
       specular: specular && readFeatureProps(specular),
       iridescence: iridescence && readFeatureProps(iridescence),

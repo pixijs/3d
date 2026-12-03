@@ -44,7 +44,7 @@ fn sheenE(NdotV: f32, sheenRoughness: f32) -> f32 {
 
     fragment: {
       lobePreLighting: /*wgsl*/ `
-  let sheenTex = sampleSheen(input.vUV);
+  let sheenTex = sampleSheen(sheenUV);
   let sheenTexStraight = sheenTex.rgb / max(sheenTex.a, 0.001);
   let sheenTexColor = pow(sheenTexStraight, vec3<f32>(2.2));
   let sheenColor = material.sheenParams.rgb * sheenTexColor;
@@ -101,7 +101,7 @@ float sheenE(float NdotV, float sheenRoughness) {
 }
 `,
       lobePreLighting: /*glsl*/ `
-  vec4 sheenTex = sampleSheen(vUV);
+  vec4 sheenTex = sampleSheen(sheenUV);
   vec3 sheenTexStraight = sheenTex.rgb / max(sheenTex.a, 0.001);
   vec3 sheenTexColor = pow(sheenTexStraight, vec3(2.2));
   vec3 sheenColor = material.sheenParams.rgb * sheenTexColor;

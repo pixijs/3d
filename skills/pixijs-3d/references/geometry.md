@@ -133,7 +133,7 @@ const wall = new Mesh3D({ geometry: new PlaneGeometry(), material: new Material3
 
 `new Geometry3D({ positions, normals, uvs, colors, indices })`, all flat typed arrays, vertex after vertex. Only `positions` is required.
 
-- `positions`, `normals`: `Float32Array`, 3 per vertex. `uvs`: 2 per vertex. `tangents`: 4 per vertex.
+- `positions`, `normals`: `Float32Array`, 3 per vertex. `uvs`, and `uvs1` for textures paired with `uvSet: 1` ([materials](materials.md)): 2 per vertex. `tangents`: 4 per vertex.
 - `colors`: **4 per vertex (RGBA)**, `Float32Array` or normalized `Uint8Array`/`Uint16Array`. Widen RGB yourself. They only tint when the material has `vertexColors: true`, and they are linear light, so mid values look pale: convert sRGB picks with `srgbToLinear`.
 - `indices`: `Uint16Array` or `Uint32Array`, three per triangle. Use `Uint32Array` past 65,535 vertices. Leave it out to draw vertices in order.
 - Front faces are counter-clockwise seen from the side the normals point to (the Quick Start grid: `[a, b, a + 1, a + 1, b, b + 1]` with `b` one row further along +Z faces +Y). Wrong winding makes the mesh vanish from the front; `doubleSided: true` on the material hides the mistake.

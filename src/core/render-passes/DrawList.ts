@@ -526,16 +526,12 @@ export class DrawList {
     command.geometry = geometry;
     command.shader = cache.shader;
     command.globalBindGroup = commands[0].globalBindGroup;
-    command.batchBindGroup = bindsMaterial
-      ? webgl
-        ? material._getMergedBindGroup()
-        : material._getBindGroup()
-      : undefined;
+    command.batchBindGroup = bindsMaterial ? material._getBindGroup() : undefined;
     command.state = pipelineState(cache.batchKey, cache.state);
     command.topology = cache.topology;
     command.batchKey = cache.batchKey;
     command.textureSetId = bindsMaterial ? material._textureSetId : 0;
-    command.merged = bindsMaterial && webgl;
+    command.merged = false;
     command.dead = false;
     command.leftOut = false;
 

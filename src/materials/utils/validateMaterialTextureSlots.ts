@@ -55,8 +55,8 @@ export function collectTextureNames(bits: readonly ShaderBit[]): string[] {
 }
 
 /**
- * Throws unless the shader's texture order matches the material's slots, which its bind groups bind
- * by position
+ * Throws unless the shader's texture order matches the material's slots. The material's bind groups bind by slot
+ * position, and the textures plugins index `textureUvSets` by it
  * @internal
  */
 export function validateMaterialTextureSlots(layout: MaterialLayout, material: BaseMaterial3D): void {

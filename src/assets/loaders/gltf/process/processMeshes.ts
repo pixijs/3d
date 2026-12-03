@@ -79,6 +79,11 @@ async function processPrimitive(
     options.uvs = accessorToAttribute(options.uvs, gltfRaw.accessors[uvAccessorIndex]);
   }
 
+  const uv1AccessorIndex = primitiveRaw.attributes.TEXCOORD_1;
+  if (uv1AccessorIndex !== undefined && gltfRaw.accessors) {
+    options.uvs1 = accessorToAttribute(options.uvs1, gltfRaw.accessors[uv1AccessorIndex]);
+  }
+
   const positionAccessorIndex = primitiveRaw.attributes.POSITION;
   if (positionAccessorIndex !== undefined && gltfRaw.accessors) {
     const positionAccessor = gltfRaw.accessors[positionAccessorIndex];

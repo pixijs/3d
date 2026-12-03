@@ -100,31 +100,28 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       };
     }
 
-    it.runIf(preference === 'webgpu')(
-      'draws each material of a short run once, and fuses meshes that share one',
-      async () => {
-        const { app, red, green, pd, commands, keyA, keyB } = await shortRun('batch-key-state-direct');
-        try {
-          expect(keyA, 'the batch key says nothing about the material').toBe(keyB);
-          expect(commands.length, 'one draw per material').toBe(2);
-          const counts = commands.map((_, i) => pd.drawData.drawCalls[i * 5 + 1]).sort((a, b) => a - b);
-          expect(counts, 'the two red meshes share a draw').toEqual([1, 2]);
-          expect(new Set(commands.map((cmd) => cmd.batchBindGroup)).size, 'each draw binds its own material').toBe(2);
-          expect(commands.map((cmd) => cmd.batchBindGroup)).toContain(red._getBindGroup());
-          expect(
-            commands.map((cmd) => [cmd.batchKey, cmd.merged, cmd.batchBindGroup]),
-            "each command records its kind: the batch key and its one material's own group",
-          ).toEqual(
-            expect.arrayContaining([
-              [keyA, false, red._getBindGroup()],
-              [keyA, false, green._getBindGroup()],
-            ]),
-          );
-        } finally {
-          app.destroy();
-        }
-      },
-    );
+    it('draws each material of a short run once, and fuses meshes that share one', async () => {
+      const { app, red, green, pd, commands, keyA, keyB } = await shortRun('batch-key-state-direct');
+      try {
+        expect(keyA, 'the batch key says nothing about the material').toBe(keyB);
+        expect(commands.length, 'one draw per material').toBe(2);
+        const counts = commands.map((_, i) => pd.drawData.drawCalls[i * 5 + 1]).sort((a, b) => a - b);
+        expect(counts, 'the two red meshes share a draw').toEqual([1, 2]);
+        expect(new Set(commands.map((cmd) => cmd.batchBindGroup)).size, 'each draw binds its own material').toBe(2);
+        expect(commands.map((cmd) => cmd.batchBindGroup)).toContain(red._getBindGroup());
+        expect(
+          commands.map((cmd) => [cmd.batchKey, cmd.merged, cmd.batchBindGroup]),
+          "each command records its kind: the batch key and its one material's own group",
+        ).toEqual(
+          expect.arrayContaining([
+            [keyA, false, red._getBindGroup()],
+            [keyA, false, green._getBindGroup()],
+          ]),
+        );
+      } finally {
+        app.destroy();
+      }
+    });
 
     it('the shadow pass binds no material: one draw across both materials, nothing at group 2', async () => {
       const app = await getApp<Renderer>({
