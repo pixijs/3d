@@ -66,6 +66,10 @@ const MATERIAL_PLUGINS: Record<MaterialShaderForm, ShaderCompilerPlugin[]> = {
 /**
  * `normalScale` gives a rotation-and-scale matrix's inverse transpose in three dots; `modelMatrix3` follows
  * `vertexBeforeTransform`, which may replace `modelMatrix`; `outputs.color` is premultiplied for pixi's `normal` blend
+ *
+ * Bits read these by name, so another pipe's vertex stage keeps them: the locals `position`, `normal`, `tangent`, `uv`,
+ * `modelMatrix`, `modelMatrix3`, `worldPosition`, `worldNormal` and `clipPosition` (`gl_Position` in GLSL), and the
+ * varyings `vPosition`, `vNormal`, `vUV` and `vMaterialIndex`. `inst`, `renderable` and `vid` serve the mesh pipe's bits.
  */
 const gpuTemplate = /*wgsl*/ `
 
