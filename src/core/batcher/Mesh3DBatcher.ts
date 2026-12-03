@@ -36,6 +36,7 @@ const noAlloc = {
  *
  * A run is a stretch of rows with one batch key and one texture set. In a run that binds its material it
  * records a command per change of material, and draws merged once it needs more than `MERGE_THRESHOLD`.
+ * `Mesh3DBatcherGl.build` walks runs the same way; change both together.
  * @internal
  */
 export class Mesh3DBatcher {

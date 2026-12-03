@@ -1,5 +1,6 @@
 import { collectTextureNames } from '../../../materials/utils/validateMaterialTextureSlots';
 import { materialBindingsBit } from '../../shader/bits/materialBindingsBit';
+import type { MaterialShaderForm } from '../../shader/bits/materialBindingsBit';
 import { capitalize } from '../../shader/codegen/parseBindingType';
 import type { ShaderCompilerPlugin } from '../../shader/ShaderCompilerPlugin';
 
@@ -17,11 +18,11 @@ function textureGetters(funcName: string, index: number, isFragment: boolean): s
  * A template with no `vUV` or `vUV1` varying, such as a pass's own, gets no `<name>UV` line that would read it
  * @internal
  */
-export function createTexturesPluginGl(): ShaderCompilerPlugin {
+export function createTexturesPluginGl(form: MaterialShaderForm): ShaderCompilerPlugin {
   return {
     collectData(context) {
       if (!context.bits.some((b) => b.name.startsWith('materialBindings:'))) {
-        context.bits.unshift(materialBindingsBit(context.bits, 'merged'));
+        context.bits.unshift(materialBindingsBit(context.bits, form));
       }
     },
 

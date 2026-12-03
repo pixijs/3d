@@ -2,9 +2,9 @@
 
 One scene node that draws up to 100,000 clay shapes in a few dozen draw calls. A `BatchedMesh3D` holds a fixed number
 of slots, each a geometry, a material, a matrix and the passes that draw it, with no scene node per shape. Slots that
-share a geometry and a shader draw as one instanced draw, so on WebGL a rope of seven shapes in eight clay colours
-round the floor costs 14 draws, seven in each of two passes, at any size. WebGPU's opaque pass binds each colour on its
-own, so it draws each shape once per colour, 56 draws, and its shadow pass seven, 63 in all. A band runs round the
+share a geometry and a material draw as one instanced draw. A rope of seven shapes in eight clay colours round the
+floor costs 56 draws in the opaque pass, one per shape and colour, and seven in the shadow pass, which binds no
+colours: 63 in all, at any size. A band runs round the
 ring, lifting the slots it passes, by writing their matrices straight into the batch's buffer.
 
 ![A ring of 100,000 tiny clay shapes in pinks, purples and blues lying round the light checker floor, one stretch on its left, near the front, lifted into a hump; a small box on the ring's front right is joined by a leader to an inset titled up close in the bottom right, where cubes, spheres, tori and the other clay shapes show one by one; the pane shows size 100,000, visible share 1.00, draws 63, and an every slot folder with shapes 7, colours 8 and passes OPAQUE | SHADOW](reference.png)
@@ -39,9 +39,9 @@ ring, lifting the slots it passes, by writing their matrices straight into the b
 
 - Drag to orbit.
 - Pane: `size` builds the batch again at 1,000 to 100,000 slots; `visible share` hides a share of the slots; the
-  read-only `draws` counts the main view's draws: one per shape in each pass on WebGL, and on WebGPU one per shape and
-  colour in the opaque pass. The `every slot` folder sets every slot's `shapes` and `colours` (how many of each are in
-  use) and `passes` (`OPAQUE | SHADOW`, `OPAQUE` or `SHADOW`).
+  read-only `draws` counts the draws the main view's passes hold: one per shape and colour in the opaque pass, and one
+  per shape in the shadow pass. The `every slot` folder sets every slot's `shapes` and `colours` (how many of each are
+  in use) and `passes` (`OPAQUE | SHADOW`, `OPAQUE` or `SHADOW`).
 - The band runs round the ring on its own; it's the per-frame matrix write the lesson shows.
 
 ## Files

@@ -66,7 +66,7 @@ export function createMembershipPairs(stage: PixiStage, options: PairOptions): F
   stage.view.passes = customPasses;
   const bits = customPasses.length ? customPasses.map((pass) => pass.bit) : [RenderPassBit.OPAQUE];
   const material = new Material3D({ baseColor: 0x62b9dc, roughness: 0.8 });
-  // Different identities force different geometry commands, even on WebGL's merged-material path.
+  // Different identities force different geometry commands.
   const geometries = Array.from({ length: kinds + (anchorKind ? 1 : 0) }, () => new CubeGeometry());
   const batch = objects ? null : new BatchedMesh3D({ size: capacity, cull });
   const meshes: Mesh3D[] = [];
