@@ -30,6 +30,8 @@ function pcfBody(taps: readonly ShadowTap[]): string {
 /**
  * Reads `uShadowData` as `ShadowDataList` lays it out. `calculateShadow` takes two floats, not the
  * `Light` struct, which an Adreno 8xx phone in Chrome misread when passed by value, drawing black.
+ * The bias is divided by `w`, 1 in a directional box and the distance for a spot, whose near plane of 1
+ * (`updateSpotShadowMatrices`) makes it the fraction of the distance that `LightShadow.bias` states.
  */
 function createShadowBitGpu(filter: ShadowFilter): ShaderBit {
   return {
@@ -68,7 +70,7 @@ function createShadowBitGpu(filter: ShadowFilter): ShaderBit {
         return 1.0;
       }
 
-      let d = proj.z - sp.x;
+      let d = proj.z - sp.x / lsp.w;
 
 ${pcfBody(SHADOW_TAPS[filter])}
     }
