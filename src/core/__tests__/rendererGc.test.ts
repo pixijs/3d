@@ -4,6 +4,7 @@ import type { Application, ApplicationOptions, Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import type { DrawCommandList } from '~/core/batcher/DrawCommandList';
+import type { PipeDraw } from '~/core/DrawPipe';
 import type { View3DPipeGl } from '~/core/gl/View3DPipeGl';
 import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
@@ -61,8 +62,8 @@ function solidCubeTexture(r: number, g: number, b: number): CubeTexture {
   });
 }
 
-interface ForwardOptionsProbe {
-  _forwardOptions: { session: unknown; camera: unknown; cullResults?: unknown };
+interface ForwardDrawProbe {
+  _forwardDraw: PipeDraw;
 }
 
 interface BindOptionsProbe {
@@ -613,14 +614,13 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       });
     });
 
-    it('keeps no session, camera or target in its reused draw and bind options once a frame has drawn', async () => {
+    it('keeps no camera, cull state or target in its reused draw and bind options once a frame has drawn', async () => {
       await withApp('gc-reused-options', (app) => {
         const { view3d } = buildScene(app);
-        const forward = (app.renderer.renderPipes as unknown as Record<string, ForwardOptionsProbe>).view3d
-          ._forwardOptions;
-        expect(forward.session).toBeNull();
-        expect(forward.camera).toBeNull();
-        expect(forward.cullResults ?? null).toBeNull();
+        const forward = (app.renderer.renderPipes as unknown as Record<string, ForwardDrawProbe>).view3d._forwardDraw;
+        expect(forward.cameraData).toBeNull();
+        expect(forward.cullFrustum).toBeNull();
+        expect(forward.cullResults).toBeNull();
 
         const bind = (view3d._graph as unknown as BindOptionsProbe)._bindOptions;
         expect(bind.target).toBeNull();

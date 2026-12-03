@@ -15,12 +15,11 @@ import type { View3D } from '../View3D';
 import { updateView3DTransforms } from './updateView3DTransforms';
 
 /**
- * Per-frame scene update. Bones and morphs settle before the batch walks, since store rows copy their offsets, and
- * `Mesh3DBatch.applyEdits` runs last, once every joining item has its keys
+ * Settles the transforms and the view camera, ahead of the pipes' own updates
  * @returns `false` when the view camera is fully off-screen, and the caller draws nothing
  * @internal
  */
-export function updateView3DScene(view3d: View3D, pipe: View3DPipeGpu | View3DPipeGl, session: RenderSession): boolean {
+export function updateView3DScene(view3d: View3D, session: RenderSession): boolean {
   updateView3DTransforms(view3d);
   validateCamera(view3d);
 
@@ -30,6 +29,15 @@ export function updateView3DScene(view3d: View3D, pipe: View3DPipeGpu | View3DPi
 
   view3d._syncShadowSampling();
 
+  return true;
+}
+
+/**
+ * The mesh pipe's half of the frame's update. Bones and morphs settle before the batch walks, since store rows copy
+ * their offsets, and `Mesh3DBatch.applyEdits` runs last, once every joining item has its keys
+ * @internal
+ */
+export function updateView3DMeshes(view3d: View3D, pipe: View3DPipeGpu | View3DPipeGl): void {
   refillBonePit(view3d);
   pipe._morphStoreBuffer.sync(view3d._morphedMeshes.items);
 
@@ -41,8 +49,6 @@ export function updateView3DScene(view3d: View3D, pipe: View3DPipeGpu | View3DPi
 
   const batches = view3d._meshBatches;
   for (let b = 0; b < batches.length; b++) batches[b].applyEdits();
-
-  return true;
 }
 
 /**

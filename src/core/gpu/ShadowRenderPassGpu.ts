@@ -11,7 +11,7 @@ import { cascadeCountFor, castsShadowThisFrame } from '../render-passes/shadow/s
 import { ShadowRenderPassBase } from '../render-passes/shadow/ShadowRenderPassBase';
 import { DEPTH_EMPTY } from '../textures/DefaultTextures';
 import { produceCpuCompaction, produceVisibilityCompaction } from './cull';
-import { bindBatchStorage } from './renderForwardBatchesGpu';
+import { bindBatchStorage } from './MeshPipeGpu';
 import { getGlobalGpuData } from './shader/globalBitGpu';
 import type { View3DPipeGpu } from './View3DPipeGpu';
 

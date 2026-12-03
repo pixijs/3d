@@ -12,30 +12,27 @@ import type {
 
 import { GeometryAtlasPool } from '../../geometry/GeometryAtlasPool';
 import { writeLinearRgb } from '../../materials/BaseMaterial3D';
-import type { Vector3 } from '../../math/vector/Vector3';
 import { updateView3DScene } from '../../scene/utils/updateView3DScene';
 import type { ToneMapping, View3D } from '../../scene/View3D';
-import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
-import type { Mesh3DData } from '../batcher/Mesh3DData';
-import type { SortedMesh3DView } from '../batcher/SortedMesh3DView';
 import { GeometryDataStoreBuffer } from '../buffers/GeometryDataStoreBuffer';
 import { MaterialDataStoreBuffer } from '../buffers/MaterialDataStoreBuffer';
 import { MorphStoreBuffer } from '../buffers/MorphStoreBuffer';
 import { detectSharedCacheInvalidation } from '../detectSharedCacheInvalidation';
+import { DrawModeBit, releasePipeDraw } from '../DrawPipe';
+import type { PipeDraw } from '../DrawPipe';
 import { fullscreenTriangleGeometry } from '../fullscreenTriangleGeometry';
 import { generateBrdfLut } from '../ibl/generateBrdfLut';
 import { generateIblSpecialCubemap } from '../ibl/generateIblSpecialCubemap';
 import type { DrawTarget } from '../render-graph/RenderGraph';
 import type { ColorHandle, DepthHandle } from '../render-graph/ResourceHandle';
 import { ColorOutputDraw } from '../render-passes/output/ColorOutputDraw';
-import { cachesDrawWork } from '../render-passes/RenderForwardDescriptor';
+import { fillForwardDraw } from '../render-passes/RenderForwardDescriptor';
 import type { RenderForwardDescriptor } from '../render-passes/RenderForwardDescriptor';
 import type { ReadonlyRect, RenderSession } from '../render-passes/RenderSession';
-import { calculateTransparentDistances } from '../render-passes/transparent/transparentSortUtils';
 import { CUBETEXTURE_EMPTY } from '../textures/DefaultTextures';
 import { View3DGCRegistry } from '../View3DGCRegistry';
 import type { View3DPipe } from '../View3DPipe';
-import { computeForwardBatchesGpu, prepareForwardBatchesGpu, renderForwardBatchesGpu } from './renderForwardBatchesGpu';
+import { MeshPipeGpu } from './MeshPipeGpu';
 import { getGlobalGpuData } from './shader/globalBitGpu';
 import { ShadowRenderPassGpu } from './ShadowRenderPassGpu';
 
@@ -45,8 +42,6 @@ const scratchFogColor = new Color();
 /** Refilled per copy, since pixi clamps the rect in place */
 const scratchCopyRegion = new Rectangle();
 const scratchCopyDest = { x: 0, y: 0 };
-
-type ForwardOptionsGpu = Parameters<typeof renderForwardBatchesGpu>[0];
 
 /** @internal */
 export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
@@ -74,24 +69,16 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
   /** `RenderSession.viewport` for every view, since views render one at a time */
   private readonly _viewport = new Rectangle();
 
-  /** Bound once, so a frame allocates no closure */
-  private readonly _sortForwardByDistance = (
-    renderables: SortedMesh3DView<Mesh3DData>,
-    batch: Mesh3DBatch,
-    cameraPosition: Vector3,
-  ): void => {
-    calculateTransparentDistances(renderables, batch.storeBuffer.data, cameraPosition);
-  };
-
-  /** Refilled per call so a pass allocates none, and cleared after so the pipe holds no frame's objects */
-  private readonly _forwardOptions: ForwardOptionsGpu = {
-    pipe: this,
-    bit: 0,
+  /** Refilled per call so a pass allocates none, and released after so the pipe holds no frame's objects */
+  private readonly _forwardDraw: PipeDraw = {
+    passBit: 0,
+    mode: DrawModeBit.SHADED,
+    cameraData: null!,
+    cullFrustum: null!,
     cullResults: null!,
-    camera: null,
-    session: null!,
-    useBundles: false,
-    sortBatch: undefined,
+    cullIndex: 0,
+    sort: 'key',
+    cache: false,
   };
 
   /** Made in `contextChange`, since its alignment comes from device limits that don't exist yet here */
@@ -136,39 +123,24 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     return new ShadowRenderPassGpu({ renderer: this.renderer, shadowMapHandle: options.shadowMapHandle });
   }
 
+  public createMeshPipe(view3d: View3D): MeshPipeGpu {
+    return new MeshPipeGpu(view3d, this);
+  }
+
   public renderForward(desc: RenderForwardDescriptor, session: RenderSession): void {
-    renderForwardBatchesGpu(this._fillForwardOptions(desc, session, desc.sort === 'distance'));
-    this._releaseForwardOptions();
+    const draw = fillForwardDraw(this._forwardDraw, desc, session);
+    const pipes = session.view3d._pipes;
+
+    for (let i = 0; i < pipes.length; i++) pipes[i].draw(draw, session);
+    releasePipeDraw(draw);
   }
 
   public prepareForward(desc: RenderForwardDescriptor, session: RenderSession): void {
-    if (!cachesDrawWork(desc)) return;
+    const draw = fillForwardDraw(this._forwardDraw, desc, session);
+    const pipes = session.view3d._pipes;
 
-    const options = this._fillForwardOptions(desc, session, false);
-    prepareForwardBatchesGpu(options);
-    computeForwardBatchesGpu(options);
-    this._releaseForwardOptions();
-  }
-
-  private _fillForwardOptions(
-    desc: RenderForwardDescriptor,
-    session: RenderSession,
-    sortByDistance: boolean,
-  ): ForwardOptionsGpu {
-    const options = this._forwardOptions;
-    options.useBundles = cachesDrawWork(desc);
-    options.bit = desc.bit;
-    options.cullResults = desc.cullResults;
-    options.camera = desc.camera;
-    options.session = session;
-    options.sortBatch = sortByDistance ? this._sortForwardByDistance : undefined;
-    return options;
-  }
-
-  private _releaseForwardOptions(): void {
-    this._forwardOptions.cullResults = null!;
-    this._forwardOptions.camera = null;
-    this._forwardOptions.session = null!;
+    for (let i = 0; i < pipes.length; i++) pipes[i].prepare(draw, session);
+    releasePipeDraw(draw);
   }
 
   public renderGeometry(geometry: Geometry, shader: Shader, state: State): void {
@@ -302,8 +274,8 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
   public updateRenderable() {}
 
   /**
-   * Re-records the bundles when the environment cube changes, and re-binds the stores every frame, after
-   * the scene update may have grown them. A view with no meshes draws nothing, background included.
+   * Re-records the bundles when the environment cube changes, and re-binds the material store every frame,
+   * after the pipes' update may have grown it. A view with no meshes draws nothing, background included.
    */
   public execute(view3d: View3D) {
     if (!view3d.isRenderable) return;
@@ -345,12 +317,12 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
       renderer: this.renderer,
     };
 
-    if (!updateView3DScene(view3d, this, renderSession)) return;
+    if (!updateView3DScene(view3d, renderSession)) return;
+
+    const pipes = view3d._pipes;
+    for (let i = 0; i < pipes.length; i++) pipes[i].update(renderSession);
 
     gpuData.globalBindGroup.setResource(this.materialStoreBuffer.texture.source, 'uMaterialStorage');
-    gpuData.pipeBindGroup.setResource(view3d._bonePit.bufferResource, 'uBonePitStorage');
-    gpuData.pipeBindGroup.setResource(this._morphStoreBuffer.bufferResource, 'uMorphStorage');
-    gpuData.pipeBindGroup.setResource(this.geometryDataStoreBuffer.bufferResource, 'uGeometryStorage');
     this.materialStoreBuffer.update();
     this.geometryDataStoreBuffer.update();
     this.atlasPool.update();

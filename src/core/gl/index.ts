@@ -18,7 +18,7 @@ export * from './codegen/materialTextureAccessPluginGl';
 export * from './codegen/wgslToGlsl';
 export * from './LightingSystemGl';
 export * from './Mesh3DBatcherGl';
-export * from './renderForwardBatchesGl';
+export * from './MeshPipeGl';
 export * from './shader/globalBitGl';
 export * from './shader/MaterialSystemGl';
 export * from './shader/meshPipeBitGl';

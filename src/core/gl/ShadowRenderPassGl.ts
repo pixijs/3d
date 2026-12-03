@@ -7,7 +7,7 @@ import { RenderPassBit } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
 import { cascadeCountFor, castsShadowThisFrame } from '../render-passes/shadow/shadowPassUtils';
 import { ShadowRenderPassBase } from '../render-passes/shadow/ShadowRenderPassBase';
-import { bindBatchStorage } from './renderForwardBatchesGl';
+import { bindBatchStorage } from './MeshPipeGl';
 import { getGlobalGlData } from './shader/globalBitGl';
 import type { View3DPipeGl } from './View3DPipeGl';
 

@@ -15,6 +15,7 @@ import type { Scene3DSource } from '../assets/Scene3DSource';
 import { Mesh3DBatch } from '../core/batcher/Mesh3DBatch';
 import type { Mesh3DData } from '../core/batcher/Mesh3DData';
 import { BonePit } from '../core/buffers/BonePit';
+import type { DrawPipe } from '../core/DrawPipe';
 import { LightDataList } from '../core/LightDataList';
 import { MAX_LIGHTS } from '../core/lightLimits';
 import type { RenderGraph } from '../core/render-graph/RenderGraph';
@@ -736,6 +737,13 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    * @internal
    */
   public _meshBatchesDirtyId = 0;
+
+  /**
+   * The view's draw sources, for the renderer it draws with: `_ensureInitialized` makes them and `unload`
+   * drops them, since the next render may be another renderer's
+   * @internal
+   */
+  public readonly _pipes: DrawPipe[] = [];
 
   /**
    * The pass that owns each draw-list bit
@@ -1904,6 +1912,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       }
     } else {
       this._graphGlobalData = globalData;
+      if (this._pipes.length === 0) this._pipes.push(renderer.renderPipes.view3d.createMeshPipe(this));
 
       const graphOptions: DefaultGraph3DOptions = {
         composite,
@@ -1984,6 +1993,8 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     this._bonePit.unload();
 
     if (this._passesInitialized) this._teardownGraph();
+
+    this._pipes.length = 0;
 
     super.unload();
   }

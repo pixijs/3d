@@ -32,6 +32,7 @@ export * from './buffers/RenderInstanceTexture';
 export * from './CameraData';
 export * from './cull';
 export * from './detectSharedCacheInvalidation';
+export * from './DrawPipe';
 export * from './fullscreenTriangleGeometry';
 export * from './GlobalUniformGroup';
 export * from './ibl/brdfLutGlslTemplate';
