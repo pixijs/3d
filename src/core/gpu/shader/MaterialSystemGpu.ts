@@ -36,7 +36,6 @@ import { getUvsBit } from '../../shader/bits/uvsBit';
 import { vertexColorBit } from '../../shader/bits/vertexColorBit';
 import { readsInstanceData } from '../../shader/codegen/instanceAccess';
 import { materialStructPackPlugin } from '../../shader/codegen/materialStructPackPlugin';
-import { bindingFields, bindingType, isStorageType } from '../../shader/codegen/parseBindingType';
 import { declaredOverrides } from '../../shader/collectOverrideDefs';
 import { isBitInLevel } from '../../shader/ShaderBit';
 import type { ShaderBit } from '../../shader/ShaderBit';
@@ -173,42 +172,23 @@ const BUDGETED_STAGES = [
   [ShaderStage.FRAGMENT, 'fragment'],
 ] as const;
 
-/** The storage buffers `bits` declare in the groups `template` binds, each once */
-function storageBindingNames(bits: readonly ShaderBit[], template: ShaderBitTemplate): string[] {
-  const groups = resolveBindGroups(template);
-  const names: string[] = [];
-
-  for (const bit of bits) {
-    if (!bit.bindings) continue;
-    for (const [groupName, group] of Object.entries(bit.bindings)) {
-      if (!group || !groups.some((bound) => bound.name === groupName)) continue;
-      for (const { name, spec } of bindingFields(group, groupName)) {
-        if (isStorageType(bindingType(spec)) && !names.includes(name)) names.push(name);
-      }
-    }
-  }
-
-  return names;
-}
-
 /**
  * Throws before WebGPU sees the layout, since its own failure stops the whole canvas with an error
  * that names no material; every binding counts in each stage it's visible to, read or not
  * @param layout - The compiled shader's bind group layout, its entries by group index
- * @param template - The template the shader compiled from
+ * @param materialGroup - Index of the `batch` group, or -1 for a template without one
  * @param limits - The device's limits
  * @param mesh - The mesh whose material the error names
  * @param bits - The compiled shader's bits
  */
 function assertStageBindingBudget(
   layout: GPUBindGroupLayoutEntry[][],
-  template: ShaderBitTemplate,
+  materialGroup: number,
   limits: GPUSupportedLimits,
   mesh: Mesh3DData,
   bits: readonly ShaderBit[],
 ): void {
   const { maxSamplersPerShaderStage, maxSampledTexturesPerShaderStage, maxStorageBuffersPerShaderStage } = limits;
-  const materialGroup = resolveBindGroups(template).findIndex((group) => group.name === 'batch');
 
   for (const [stage, stageName] of BUDGETED_STAGES) {
     let textures = 0;
@@ -238,9 +218,8 @@ function assertStageBindingBudget(
       throw new Error(
         `[MaterialSystemGpu] ${mesh.material.constructor.name}'s shader binds ${storageBuffers} storage buffers in ` +
           `the ${stageName} stage, but this device allows ${maxStorageBuffersPerShaderStage} ` +
-          `(maxStorageBuffersPerShaderStage). The shader's storage buffers: ` +
-          `${storageBindingNames(bits, template).join(', ')}. Remove one, or tag one that a single stage reads ` +
-          "with that stage's `visibility`.",
+          '(maxStorageBuffersPerShaderStage). Remove a storage binding from its bits, or tag one that a single ' +
+          "stage reads with that stage's `visibility`.",
       );
     }
 
@@ -377,7 +356,13 @@ export class MaterialSystemGpu {
       });
 
       assertBindGroups(gpu.bits, descriptor.template!);
-      assertStageBindingBudget(gpu.gpuLayout, descriptor.template!, this._renderer.gpu.device.limits, mesh, gpu.bits);
+      assertStageBindingBudget(
+        gpu.gpuLayout,
+        resolveBindGroups(descriptor.template!).findIndex((group) => group.name === 'batch'),
+        this._renderer.gpu.device.limits,
+        mesh,
+        gpu.bits,
+      );
 
       if (readsMaterial) {
         const layout = getMaterialLayout(gpu.bits);

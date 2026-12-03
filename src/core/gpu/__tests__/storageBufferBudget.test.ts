@@ -93,8 +93,6 @@ describe('WebGPU storage buffer budget', () => {
         'maxStorageBuffersPerShaderStage',
         `${limit + 1} storage buffers in the vertex stage`,
         `allows ${limit}`,
-        'uRenderableStorage',
-        `uBudget${room}`,
       ]) {
         expect(message).toContain(part);
       }
