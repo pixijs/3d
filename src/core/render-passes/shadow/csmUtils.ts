@@ -1,6 +1,7 @@
 import { Matrix4 } from '../../../math/matrix/Matrix4';
 import { Box } from '../../../math/shapes/Box';
 import type { Camera3D } from '../../../scene/cameras/Camera3D';
+import type { ShadowFilter } from './shadowPassUtils';
 
 /**
  * Most cascades a directional light can have, which `LightShadow.cascades` in `Light.ts` states
@@ -9,10 +10,11 @@ import type { Camera3D } from '../../../scene/cameras/Camera3D';
 export const MAX_CASCADES = 4;
 
 /**
- * Fraction of each cascade's depth range spent fading into the next; both shadow bits read it
+ * Fraction of each cascade's depth range spent fading into the next, by filter; both shadow bits read it. `'hard'`
+ * switches at the split, since two cascades put one edge up to half the coarser texel apart and a fade draws both
  * @internal
  */
-export const CASCADE_BLEND_FRACTION = 0.1;
+export const CASCADE_BLEND_FRACTION: Record<ShadowFilter, number> = { hard: 0, pcf: 0.1, 'pcf-high': 0.1 };
 
 const _invViewProj = new Matrix4();
 const _lightSpaceFromClip = new Matrix4();
