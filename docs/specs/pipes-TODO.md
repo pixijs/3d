@@ -1,10 +1,10 @@
 # Pipes: to do
 
-**Status, 3 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file, on top of `d1339561`. Done: both "Before" items and steps 1 to 3. Next: Mat decides how to split step 4, and Dennis's PRs move onto the refactor once Mat has reviewed them. What is not closed is under "Open".
+**Status, 3 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. The last code commit is `d1339561`. Done: both "Before" items and steps 1 to 3. Next: step 4a, then 4b and 4c. Dennis's PRs wait until after 4c. What is not closed is under "Open".
 
 Read this file first at the start of a step. Update it in the same commit as each change. A tick means done and committed on this branch.
 
-The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned parent commit. Steps 1 to 3 each pass the gate below. Step 4 is outside it.
+The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned parent commit. Steps 1 to 3 each pass the gate below. Each part of step 4 says how much of it applies.
 
 ## Where each step is
 
@@ -32,7 +32,7 @@ The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned
    - Step 2: the mesh half of the scene update stays in `updateView3DScene.ts` as `updateView3DMeshes`, which the pipes' `update` calls.
    - Step 2: a view destroys its pipes in `unload`, since it can render on another renderer afterwards.
    - Step 3: a pass skips a pipe for `hasDraws`, `renderableCount` and `renderableBounds` as well as for `prepare` and `draw`.
-8. **Found in step 3, not in the step 4 plan yet.** `anisotropyBit` and `tangentNormalMappingBit` read `aTangent.w` from the mesh's vertex input, not from a local, so a second pipe's vertex stage has to supply it under that name.
+   - Its steps list has step 4 as one step and moves Dennis's PRs onto the refactor after step 3. This file has the order Mat set on 3 December: 4a, 4b, 4c, then Dennis's PRs.
 
 ## Before
 
@@ -94,28 +94,47 @@ The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned
 
 About twenty cases flicker on the parent itself, most of them glTF scenes. A step passes those when its image is one the parent also makes.
 
-## After step 3
+## Step 4: a second pipe
 
-Dennis's PRs move onto the refactor. No step above waits for them.
+Each part is one PR. In every scene without grass, the mesh pipe's pixels, shader sources and draw submissions still match their parent.
+
+### 4a: a pipe from outside
+
+No visual change, so it passes the gate of steps 1 to 3.
+
+- [ ] Make `DrawPipe` public, with the types its methods take
+- [ ] Make the view's pipe list public as `view3d.pipes`, so code outside the engine can add a pipe
+- [ ] Revisit the "no meshes" early return in both `execute` methods
+
+### 4b: split the engine template
+
+Keep the gate of steps 1 to 3 if it can hold: every mesh shader source matches its parent byte for byte.
+
+- [ ] Split the engine template into a pipe's vertex half and a shared fragment half
+- [ ] `anisotropyBit` and `tangentNormalMappingBit` read `aTangent.w` from the mesh's vertex input, not from a local. Decide what a second pipe's vertex half supplies there
+
+### 4c: GrassPipe
+
+Outside the no-change gate, since it adds something to draw.
+
+- [ ] GrassPipe, GPU-driven with indirect draws
+- [ ] Gap 1, cull state per pipe
+
+### Listed until a pipe needs them
+
+- [ ] Gap 2, occlusion culling for meshlets, with last frame's depth pyramid as an input and two-phase culling
+- [ ] Gap 3, one transparent queue across pipes, once a second pipe draws blended surfaces
+- [ ] Settle #90, whether every pipe has to answer `renderableCount` and renderableBounds
+
+## After 4c
+
+Dennis's PRs wait until 4c is done, then move onto the refactor. No step above waits for them.
 
 - [ ] Mat reviews #50 to #54
 - [ ] Port #50 onto the mesh pipe: its previous-store buffer and WebGL texture in the `pipe` group, its previous-rows switch in the mesh pipe's `update`
 - [ ] Port #51 on top of #50
 - [ ] Rebase #52, #53 and #54
 - [ ] Check the storage budget test still passes, now at 7 of 8
-
-## Step 4: a second pipe
-
-Outside the no-change gate. In every scene without grass, the mesh pipe's pixels, shader sources and draw submissions still match their parent.
-
-- [ ] GrassPipe, GPU-driven with indirect draws
-- [ ] Split the engine template into a pipe's vertex half and a shared fragment half
-- [ ] Make `DrawPipe` and `view3d.pipes` public
-- [ ] Revisit the "no meshes" early return in both `execute` methods
-- [ ] Gap 1, cull state per pipe. Solve it only when a pipe needs it. Grass meets it first
-- [ ] Gap 2, occlusion culling for meshlets, with last frame's depth pyramid as an input and two-phase culling. Solve it only when a pipe needs it
-- [ ] Gap 3, one transparent queue across pipes. Solve it only when a second pipe draws blended surfaces
-- [ ] Settle #90, whether every pipe has to answer `renderableCount` and renderableBounds
 
 ## Later
 
