@@ -13,7 +13,11 @@ export class CullResults {
   private readonly _byBatch: Record<number, (CullResult | undefined)[]> = Object.create(null);
   private _lastMeshBatchesDirtyId = -1;
 
+  /** One past the highest index {@link ensure} has minted, so a {@link trim} that removes nothing costs one compare */
+  private _indexCount = 0;
+
   public ensure(batch: Mesh3DBatch, index = 0): CullResult {
+    if (index >= this._indexCount) this._indexCount = index + 1;
     const results = (this._byBatch[batch.uid] ??= []);
     return (results[index] ??= BigPool.get(CullResult));
   }
@@ -23,13 +27,19 @@ export class CullResults {
     return this._byBatch[batch.uid]?.[index];
   }
 
-  public remove(batch: Mesh3DBatch, index: number): void {
-    const results = this._byBatch[batch.uid];
-    const result = results?.[index];
-    if (!results || !result) return;
-    BigPool.return(result);
-    results[index] = undefined;
-    while (results.length > 0 && !results[results.length - 1]) results.pop();
+  /** Pools every batch's results from `count` up, for an owner that keeps fewer now, as a light with fewer cascades */
+  public trim(count: number): void {
+    if (this._indexCount <= count) return;
+    this._indexCount = count;
+
+    for (const key in this._byBatch) {
+      const results = this._byBatch[key];
+      for (let i = count; i < results.length; i++) {
+        const result = results[i];
+        if (result) BigPool.return(result);
+      }
+      if (results.length > count) results.length = count;
+    }
   }
 
   /** Sweeps only when `View3D._meshBatchesDirtyId` has moved, so a steady frame costs one compare */

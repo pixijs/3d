@@ -7,7 +7,6 @@ import type { DepthHandle } from '../render-graph/ResourceHandle';
 import { CullResults } from '../render-passes/CullResults';
 import { RenderPassBit } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
-import { MAX_CASCADES } from '../render-passes/shadow/csmUtils';
 import { cascadeCountFor, castsShadowThisFrame } from '../render-passes/shadow/shadowPassUtils';
 import { ShadowRenderPassBase } from '../render-passes/shadow/ShadowRenderPassBase';
 import { DEPTH_EMPTY } from '../textures/DefaultTextures';
@@ -112,6 +111,8 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
       const results = (data.cullResults ??= new CullResults());
       const cpuSubmission = cpuSubmissionLimit('shadow');
 
+      results.trim(cascadeCount);
+
       for (let c = 0; c < cascadeCount; c++) {
         const slot = cascades?.[c];
         if (!slot || !slot.needsRender) continue;
@@ -123,7 +124,6 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
           const list = batch.drawLists[this.bit];
           if (!list || list.view.count === 0) continue;
 
-          if (c === 0) for (let s = cascadeCount; s < MAX_CASCADES; s++) results.remove(batch, s);
           const direct = list.view.count <= cpuSubmission;
           const result = results.ensure(batch, c);
           result.sync(list, direct);

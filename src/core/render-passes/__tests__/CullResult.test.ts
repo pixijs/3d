@@ -69,7 +69,7 @@ describe('CullResult', () => {
     results.release();
   });
 
-  it('removes results for detached batches, once per batch-list change, and single results by index', () => {
+  it('removes results for detached batches, once per batch-list change, and results past a count', () => {
     const results = new CullResults();
     const kept = batch(1);
     const gone = batch(2);
@@ -93,13 +93,13 @@ describe('CullResult', () => {
 
     results.ensure(kept, 1);
     results.ensure(kept, 2);
-    results.remove(kept, 2);
-    results.remove(kept, 3);
+    results.trim(3);
+    expect(results.get(kept, 2), 'nothing sits at 3 or above, so the trim removes nothing').toBeDefined();
+    results.trim(1);
     expect(results.get(kept, 2)).toBeUndefined();
-    expect(results.get(kept, 1), 'removing a missing index is a no-op, and the others stay').toBeDefined();
-    results.remove(kept, 1);
     expect(results.get(kept, 1)).toBeUndefined();
     expect(results.get(kept)).toBe(r1);
+    expect(results.ensure(kept, 1), 'a trimmed index mints again').toBeDefined();
 
     results.release();
     expect(results.get(kept)).toBeUndefined();
