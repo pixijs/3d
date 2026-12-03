@@ -25,7 +25,6 @@ The capture harness for the shader, draw and pixel comparisons is in the folder 
 2. **Step 2's WebGL2 reading is loose.** Three runs on a busy machine: 16 blocks said neutral (+1.5%, from -1.9% to +6.7%), 8 blocks could not tell, and 12 blocks said slower (+10.7%, at 25% resolution). The gate wants no "slower" and no "could not tell", so it needs one rerun on a quiet machine.
 3. **The WebGPU perf gate can't run as written.** `b1024-shadows` takes about 530 ms of GPU time a frame on WebGPU, on the parent too, and the bench aborts. Steps 1 and 2 measured `transparency blend` there, which Mat agreed for step 2. `pipes.md` still names `b1024-shadows` on both backends. The Chrome indirect-draw fix is not approved and not done.
 4. **CI has not run on any step.** Nothing is pushed. The spec wants one PR per step, and all three sit in order on this one branch. When step 1 becomes a PR, `a43c0a4a` squashes into `c81096cb`.
-5. **`pipes.html` is behind `pipes.md`.** Its steps strip still shows step 4 as one step and Dennis's PRs after step 3. `pipes.md` has 4a to 4e and Dennis's PRs after 4c.
 
 ## Before
 

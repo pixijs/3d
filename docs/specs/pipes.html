@@ -476,7 +476,8 @@
       <h2>4. Step plan</h2>
       <p>
         One PR per step, each compared with its pinned parent commit. A scene with every reader of the pipe group lands
-        first, with its references. Dennis's #50 to #54 wait for the refactor and move onto it after step 3.
+        first, with its references. Step 4 adds a second pipe in five parts, 4a to 4e. Dennis's #50 to #54 wait for the
+        refactor and move onto it after 4c.
       </p>
       <div class="steps">
         <div class="card">
@@ -507,7 +508,30 @@
           </ul>
         </div>
         <div class="card later">
-          <b>After step 3</b>Dennis's PRs, once Mat has reviewed them
+          <b>4a. A pipe from outside</b>Held to the no-change gate
+          <ul>
+            <li>Public DrawPipe, with the types its methods take</li>
+            <li>A public pipe list on the view</li>
+            <li>The "no meshes" early return, revisited</li>
+          </ul>
+        </div>
+        <div class="card later">
+          <b>4b. Split the engine template</b>Keeps the no-change gate if it can
+          <ul>
+            <li>A {{vertexSource}} hole in the template</li>
+            <li>A mesh vertex bit fills it, one per backend. Skinning and morph require it</li>
+            <li>A second pipe fills it with its own vertex code</li>
+          </ul>
+        </div>
+        <div class="card later">
+          <b>4c. Grass pipe</b>Outside the no-change gate
+          <ul>
+            <li>GPU-driven, indirect, no meshes</li>
+            <li>Cull state per pipe, the first known gap</li>
+          </ul>
+        </div>
+        <div class="card later">
+          <b>After 4c</b>Dennis's PRs, once Mat has reviewed them
           <ul>
             <li>Port #50, then #51, onto the mesh pipe by hand</li>
             <li>Previous-store buffer in the pipe group, previous-rows switch in the pipe's update</li>
@@ -515,16 +539,33 @@
           </ul>
         </div>
         <div class="card later">
-          <b>4. A second pipe</b>Outside the no-change gate
+          <b>4d. Guide for pipe authors</b>Docs only
           <ul>
-            <li>Grass first: GPU-driven, indirect, no meshes</li>
-            <li>Template split, public DrawPipe, the "no meshes" early return</li>
-            <li>Three known gaps, each solved when a pipe needs it</li>
+            <li>Pipes, bits and the render graph, in <code>src/__docs__/concepts</code></li>
+            <li>Grass as the worked example</li>
+            <li>Points at the benchy skill for the pixel and perf checks</li>
+          </ul>
+        </div>
+        <div class="card later">
+          <b>4e. Minimal compute hook</b>The smallest public change
+          <ul>
+            <li>A pipe runs its own compute pass each frame, before the render submit</li>
+            <li>Only a doc and an example, if the device already allows it safely</li>
+          </ul>
+        </div>
+        <div class="card later">
+          <b>Not scheduled</b>Listed until a pipe needs them
+          <ul>
+            <li>Occlusion culling for meshlets, the second known gap</li>
+            <li>
+              One transparent queue across pipes, the third. Until then, transparent draws sort only inside each pipe
+            </li>
+            <li>Follow-ups: a formal compute system on 4e's hook, and shared GPU culling as one user of it</li>
           </ul>
         </div>
       </div>
       <div class="card gate">
-        <b>Gate for steps 1 to 3</b>
+        <b>Gate for steps 1 to 3 and 4a</b>
         <ul>
           <li>CI passes its 302 WebGPU and 282 WebGL cases, with no reference image changed</li>
           <li>Same-machine RGBA bytes and image sizes match the parent, for every case</li>
