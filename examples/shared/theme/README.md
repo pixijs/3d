@@ -313,13 +313,12 @@ app.ticker.add(() => {
 });
 ```
 
-Draw calls: an arrow 2, axes 7 on WebGPU and 3 on WebGL, an angle 3 (2 without the wedge, one less without the head),
-a box 1 (2 with a fill), a dot 1 (2 with the rim), a ghost 1 per mesh it copies. WebGL draws every part on the same
-kit geometry in one call whatever its colour, so axes are 3 there and two arrows in different colours still 2. WebGPU
-draws such a run once per colour, and as one only past 16. A hidden part still costs WebGPU an empty draw, so a box
-is 2 there with or without a fill. Colour, opacity, muted and x-ray changes swap cached materials or write the
-helper's own in place, and add none to a helper on its own; on WebGPU, a new colour on one of several helpers that
-share a geometry adds one. Draw what the lesson is about, not every node.
+Draw calls: an arrow 2, axes 7, an angle 3 (2 without the wedge, one less without the head), a box 1 (2 with a fill), a
+dot 1 (2 with the rim), a ghost 1 per mesh it copies. Parts on the same kit geometry draw once per colour, so two arrows
+in different colours are 4; past 16 draws, they draw as one. A hidden part still costs WebGPU an empty draw, so a box is
+2 there with or without a fill. Colour, opacity, muted and x-ray changes swap cached materials or write the helper's own
+in place, and add none to a helper on its own; a new colour on one of several helpers that share a geometry can add one.
+Draw what the lesson is about, not every node.
 
 ### Building your own
 
@@ -752,12 +751,12 @@ app.ticker.add((ticker) => {
 ```
 
 Every bone of every SkeletonHelper is one mesh on one shared geometry, and an x-ray helper draws in the transparent
-pass, sorted back to front. WebGL breaks its draws only where the pipeline or geometry changes, so there every rig in a
-view with the same `xray` setting, ink, accent and highlights alike, draws in one call. WebGPU also draws once per
-change of material along that order, and merges the run into one draw only past 16: rigs in one colour and opacity
-are one draw there too, and so were three fox rigs, 81 bones in ink, accent and purple at two opacities, but one fox
-with three highlights is 6. Rigs with `xray` on and off whose bones overlap in depth split that pass at each switch
-(three foxes measured 31 draws on WebGL and 31 to 43 on WebGPU), so give every rig in a view the same `xray`. Where the bones run is worked out once, from
+pass, sorted back to front. A draw ends where the pipeline, geometry or material changes along that order. A run of one
+pipeline and geometry that would need more than 16 draws is one draw instead. Rigs in one colour and opacity with the
+same `xray` are one draw. Measured on WebGPU, three fox rigs, 81 bones in ink, accent and purple at two opacities, were
+one draw too, but one fox with three highlights was 6. Rigs with `xray` on and off whose bones overlap in depth split
+that pass at each switch (three foxes measured 31 to 43 draws on WebGPU), so give every rig in a view the same `xray`.
+Where the bones run is worked out once, from
 the rest pose, by the functions in `skeletonBones.ts`, which an example never calls.
 
 ## overlay.ts
@@ -1035,13 +1034,13 @@ DOM, so it shows before the renderer exists.
 ## Draw calls
 
 Draw what the lesson is about, not every node: each 3D helper is a draw or a few, and a phone holds 60 fps on a
-handful. What each costs, as `RenderGraphDebugger` counts it, on both renderers unless the row says otherwise. WebGPU
-keeps an empty draw for a hidden part, such as a fill at 0 or a light's ring that's off, and draws parts that share a
-geometry once per colour until they pass 16; WebGL skips the first and draws the second in one call.
+handful. What each costs, as `RenderGraphDebugger` counts it, on both renderers unless the row says otherwise. Parts
+that share a geometry draw once per colour, or as one draw past 16. WebGPU keeps an empty draw for a hidden part, such
+as a fill at 0 or a light's ring that's off; WebGL skips it when it draws.
 
 | Visual                                                               | Draws                                                                               |
 | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `ArrowHelper`, `AxesHelper`                                          | 2, and 7 (3 on WebGL)                                                               |
+| `ArrowHelper`, `AxesHelper`                                          | 2, and 7                                                                            |
 | `AngleHelper`                                                        | 3; one less without the wedge, one less without a head                              |
 | `BoxHelper`, `DotHelper`                                             | 1 each; 2 with a fill or a rim (WebGPU counts a box's fill even at 0)               |
 | `GhostHelper`                                                        | 1 per mesh it copies                                                                |
@@ -1051,17 +1050,16 @@ geometry once per colour until they pass 16; WebGL skips the first and draws the
 | `SphereHelper`                                                       | 1 with a `camera`, 2 without; one more for a fill, which WebGPU counts even at 0    |
 | `FrustumHelper`                                                      | 1; 2 with a fill                                                                    |
 | `LightHelper`                                                        | 1 for a directional or spot light, up to 3 for a point (always 3 on WebGPU)         |
-| `SkeletonHelper`                                                     | 1 for every rig in the view on the same `xray`; on WebGPU up to 16 once colours mix |
+| `SkeletonHelper`                                                     | 1 for every rig in one colour and opacity on the same `xray`; more once colours mix |
 | Labels, `ScreenLines`, `Panel`                                       | usually none of their own                                                           |
 | `InsetView`                                                          | about 3 for its rounded clip, plus its picture                                      |
 
 Changing a helper's colour, opacity, `muted` or `xray` swaps a cached material or writes the helper's own in place,
-and adds none to a helper on its own; on WebGPU, a new colour on one of several helpers that share a geometry adds
+and adds none to a helper on its own; a new colour on one of several helpers that share a geometry can add
 one. The 2D overlays are sprites, Graphics, meshes and `BitmapText`, which pixi batches with each other: the tags,
 marks and cards usually draw together in one call after the view. An inset's clip is a stencil mask, about three draws (writing it, the picture and overlay inside it, clearing it). A same-scene inset
 adds a sky draw and the scene's opaque and transparent draws again from its camera, at the picture's size; measured on
-WebGL over a 3-cube view, a same-scene inset adds 7 draws and each inset-only helper part 1 more, an own-scene inset
-holding one cube adds 5, and a texture card 4.
+WebGL, each inset-only helper part adds 1 more draw, an own-scene inset holding one cube 5, and a texture card 4.
 
 ## Releasing
 
