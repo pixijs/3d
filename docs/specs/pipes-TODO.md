@@ -15,7 +15,9 @@ The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned
 | 2      | `5a4aa901` to `4e42c9b3`, eight commits | `a43c0a4a`    |
 | 3      | `f2d005b5` to `d1339561`, three commits | `4e42c9b3`    |
 
-`c1836c86`, between step 1's two commits, only adds bench variants.
+`c1836c86`, between step 1's two commits, only adds the `b256-shadows` and `b64-shadows` bench variants. Neither gives a clean reading on WebGPU. Mat keeps it for now, as of 3 December.
+
+The capture harness for the shader, draw and pixel comparisons is in the folder .pipes-proof at the root of this worktree: its patch, its tools, its README and each step's captures. Git does not track it. The main checkout's .git/info/exclude lists it, so it is on this machine only. 4b and 4c use it to show the mesh pipe unchanged.
 
 ## Open
 
@@ -23,16 +25,7 @@ The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned
 2. **Step 2's WebGL2 reading is loose.** Three runs on a busy machine: 16 blocks said neutral (+1.5%, from -1.9% to +6.7%), 8 blocks could not tell, and 12 blocks said slower (+10.7%, at 25% resolution). The gate wants no "slower" and no "could not tell", so it needs one rerun on a quiet machine.
 3. **The WebGPU perf gate can't run as written.** `b1024-shadows` takes about 530 ms of GPU time a frame on WebGPU, on the parent too, and the bench aborts. Steps 1 and 2 measured `transparency blend` there, which Mat agreed for step 2. `pipes.md` still names `b1024-shadows` on both backends. The Chrome indirect-draw fix is not approved and not done.
 4. **CI has not run on any step.** Nothing is pushed. The spec wants one PR per step, and all three sit in order on this one branch. When step 1 becomes a PR, `a43c0a4a` squashes into `c81096cb`.
-5. **Keep or drop `c1836c86`.** It adds the `b256-shadows` and `b64-shadows` bench variants. Neither gives a clean reading on WebGPU.
-6. **The capture harness is not in the repo.** The shader, draw and pixel comparisons run from `/tmp/claude-501/pipes-proof` (`harness.patch` and its tools folder), which a restart clears. Step 4 needs it again to show the mesh pipe unchanged.
-7. **Where the code has moved past the text of `pipes.md`.** The spec is not edited yet.
-   - Section 3's list of vertex locals lacks `modelMatrix3`, which two bits read. The list beside the template has it.
-   - Step 1: `portalBit.test.ts` needs no `'pipe'`, since it compiles without the mesh path.
-   - Step 2: `CullResults` did change. `trim(count)` replaces `remove(batch, index)`.
-   - Step 2: the mesh half of the scene update stays in `updateView3DScene.ts` as `updateView3DMeshes`, which the pipes' `update` calls.
-   - Step 2: a view destroys its pipes in `unload`, since it can render on another renderer afterwards.
-   - Step 3: a pass skips a pipe for `hasDraws`, `renderableCount` and `renderableBounds` as well as for `prepare` and `draw`.
-   - Its steps list has step 4 as one step and moves Dennis's PRs onto the refactor after step 3. This file has the order Mat set on 3 December: 4a, 4b, 4c, then Dennis's PRs.
+5. **`pipes.html` is behind `pipes.md`.** Its steps strip still shows step 4 as one step and Dennis's PRs after step 3. `pipes.md` has 4a to 4e and Dennis's PRs after 4c.
 
 ## Before
 
