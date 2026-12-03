@@ -1,8 +1,8 @@
 # UV transform
 
 Moving a texture across a surface with a material's UV transform: scrolling, tiling and atlas frames.
-`material.uvTransform` is a pixi `Matrix` that remaps the mesh's UVs before any texture is read, like a window onto the
-texture: `scale(4, 1)` makes the window four pictures wide, and a `translate` written each tick slides it. A clay
+`material.uvTransform` is a pixi `Matrix` that remaps the mesh's `uvs` before any texture reads them, like a window onto
+the texture: `scale(4, 1)` makes the window four pictures wide, and a `translate` written each tick slides it. A clay
 conveyor belt shows four copies of a chevron tile scrolling left between its `u 0` and `u 1` ends, and the screen above
 it plays a bouncing ball, because a spritesheet frame given as the base colour texture sets the transform by itself.
 

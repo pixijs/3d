@@ -61,6 +61,19 @@ export interface Geometry3DOptions {
    */
   uvs?: Float32Array | Attribute;
   /**
+   * A second set of texture coordinates, read as `aUV1`, two floats per vertex
+   *
+   * A material samples it for the textures paired with set 1 (see {@link TextureWithUvSet}). The glTF
+   * loader fills it from `TEXCOORD_1`, where exporters put lightmap and baked occlusion UVs. Integer
+   * coordinates need a normalized format such as `unorm16x2`, not `uint16x2`, as
+   * {@link BaseMaterial3D#uvTransform} doesn't scale this set.
+   * @example
+   * ```ts
+   * const geometry = new Geometry3D({ positions, uvs, uvs1: lightmapUvs });
+   * ```
+   */
+  uvs1?: Float32Array | Attribute;
+  /**
    * Vertex normals, three floats per vertex
    *
    * Without them the geometry shades as if every normal were `(0, 0, 1)`, which suits unlit
@@ -225,7 +238,7 @@ export interface Geometry3DOptions {
    * A prebuilt attribute map, keyed by shader attribute name
    *
    * Use it to supply your own buffers or interleaved layout. The names the other options fill are
-   * `aPosition`, `aUV`, `aNormal`, `aTangent`, `aJoints`, `aWeights`, `aColor` and `aColor1`.
+   * `aPosition`, `aUV`, `aUV1`, `aNormal`, `aTangent`, `aJoints`, `aWeights`, `aColor` and `aColor1`.
    *
    * With a map, the per-attribute options build nothing, so pass `bounds3D` too: a geometry with
    * empty bounds is never culled, and picking never hits it.
@@ -590,7 +603,7 @@ export class Geometry3D extends Geometry {
    */
   constructor(options: Geometry3DOptions) {
     options = { ...Geometry3D.defaultOptions, ...options };
-    const { positions, uvs, normals, tangents, joints, weights, colors, colors1 } = options;
+    const { positions, uvs, uvs1, normals, tangents, joints, weights, colors, colors1 } = options;
 
     const shrinkToFit = options.shrinkBuffersToFit;
 
@@ -628,6 +641,7 @@ export class Geometry3D extends Geometry {
 
       addAttribute(positions, 'aPosition', 3);
       addAttribute(uvs, 'aUV', 2);
+      addAttribute(uvs1, 'aUV1', 2);
       addAttribute(normals, 'aNormal', 3, 'norm', options.quantizeNormals ?? true);
       addAttribute(tangents, 'aTangent', 4, 'norm', options.quantizeTangents ?? true);
       addAttribute(joints, 'aJoints', 4, 'int');

@@ -190,6 +190,7 @@ export function interleaveData(options: Geometry3DOptions, shrinkToFit?: boolean
 
   add(options.positions, 'aPosition', 3);
   add(options.uvs, 'aUV', 2);
+  add(options.uvs1, 'aUV1', 2);
   add(options.normals, 'aNormal', 3, 'norm', options.quantizeNormals ?? true);
   add(options.tangents, 'aTangent', 4, 'norm', options.quantizeTangents ?? true);
   add(options.joints, 'aJoints', 4, 'int');

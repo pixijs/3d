@@ -31,7 +31,7 @@ import { noShadowBit } from '../../shader/bits/noShadowBit';
 import { getPositionBit } from '../../shader/bits/positionBit';
 import { tangentNormalMappingBit } from '../../shader/bits/tangentNormalMappingBit';
 import { srgbEncodeBit } from '../../shader/bits/tonemapping/srgbEncodeBit';
-import { getUvsBit } from '../../shader/bits/uvsBit';
+import { getUvs1Bit, getUvsBit } from '../../shader/bits/uvsBit';
 import { vertexColorBit } from '../../shader/bits/vertexColorBit';
 import { readsInstanceData } from '../../shader/codegen/instanceAccess';
 import { materialStructPackPlugin } from '../../shader/codegen/materialStructPackPlugin';
@@ -221,9 +221,11 @@ export class MaterialSystemGl {
     const materialLayoutBit = mesh.material._materialLayoutBit;
     const readingBit = firstBitReadingMaterial(bits);
     const readsMaterial = readingBit >= 0;
+    let readsUv1 = false;
     for (let i = 0; i < bits.length; i++) {
       if (i === readingBit) finalBits.push(materialLayoutBit);
       finalBits.push(bits[i]);
+      readsUv1 ||= bits[i].interStage?.vUV1 !== undefined;
     }
     key += descriptor.keyGl;
 
@@ -252,6 +254,9 @@ export class MaterialSystemGl {
       key += `|inst:${batch.instanceStoreBuffer.layout.key}`;
     }
 
+    const textureUvSets = readsMaterial && readsUv1 ? mesh.material._textureUvSets : undefined;
+    if (textureUvSets) key += `|uvSets:${textureUvSets.join('')}`;
+
     if (readsMaterial) key += `|${materialLayoutBit.name}|${form}`;
 
     let entry = this._shaderCache.get(key);
@@ -261,7 +266,7 @@ export class MaterialSystemGl {
         bits: finalBits,
         template: descriptor.template!,
         extraPlugins: readsMaterial ? MATERIAL_PLUGINS[form] : undefined,
-        instanceLayout: batch.instanceStoreBuffer?.layout,
+        inputs: { instanceLayout: batch.instanceStoreBuffer?.layout, textureUvSets },
         ...glslOptions,
         overrides: descriptor.overrides,
         outputLocations: descriptor.outputLocations,
@@ -393,12 +398,16 @@ export class MaterialSystemGl {
     const templateBitCount = bitsGl.length;
 
     if (geo.attributes.aNormal) bitsGl.push(normalBit);
-    if (geo.attributes.aUV) bitsGl.push(getUvsBit(geo.attributes.aUV.format!));
+    const { aUV, aUV1 } = geo.attributes;
+    const uvSets = material._textureUvSets;
+    if (aUV) bitsGl.push(getUvsBit(aUV.format!));
+    if (aUV1 && uvSets.includes(1)) bitsGl.push(getUvs1Bit(aUV1.format!));
     if (material.doubleSided) bitsGl.push(doubleSidedNormalBit);
     if (material.flatShading) bitsGl.push(flatShadingBit);
 
     const normalTexture = material.textures.normal;
-    if (normalTexture && normalTexture !== NORMAL_MAP && geo.attributes.aUV) {
+    const normalHasUvs = !!aUV || (!!aUV1 && uvSets[material._slotByName.normal] === 1);
+    if (normalTexture && normalTexture !== NORMAL_MAP && normalHasUvs) {
       bitsGl.push(geo.attributes.aTangent ? tangentNormalMappingBit : normalMappingBit);
     }
 
