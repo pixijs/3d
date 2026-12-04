@@ -53,7 +53,6 @@ interface ModelBuild {
    * since it holds the bind shape matrix in place of the node's pose
    */
   detachedSkinnedNodes: Map<number, number>;
-  castShadow?: boolean;
   receiveShadow?: boolean;
 }
 
@@ -347,7 +346,7 @@ export class Model3D extends Container3D {
 
     const descriptor = source._descriptor;
     const skeletons = this.skeletons;
-    const build: ModelBuild = { nodeMap: {}, detachedSkinnedNodes: new Map(), castShadow, receiveShadow };
+    const build: ModelBuild = { nodeMap: {}, detachedSkinnedNodes: new Map(), receiveShadow };
     const { nodeMap, detachedSkinnedNodes } = build;
 
     if (descriptor.skins) {
@@ -513,7 +512,7 @@ export class Model3D extends Container3D {
         geometry,
         material: this.materials[index],
         skeleton,
-        castShadow: build.castShadow,
+        castShadow: this._castShadow,
         receiveShadow: build.receiveShadow,
         weights,
       });
