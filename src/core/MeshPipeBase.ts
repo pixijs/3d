@@ -29,8 +29,6 @@ export abstract class MeshPipeBase implements DrawPipe {
 
   public abstract update(session: RenderSession): void;
 
-  public abstract prepare(draw: PipeDraw, session: RenderSession): void;
-
   public abstract draw(draw: PipeDraw, session: RenderSession): void;
 
   public hasDraws(passBit: number): boolean {

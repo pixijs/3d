@@ -40,9 +40,6 @@ export class MeshPipeGl extends MeshPipeBase {
     pipeBindGroup.setResource(viewPipe.geometryDataStoreBuffer.texture.source, 'uGeometryTexture');
   }
 
-  /** WebGL builds and culls a batch as it draws it */
-  public prepare(): void {}
-
   /** Binds each batch's store textures from `.texture.source` every frame, which picks up a texture that growth replaced */
   public draw(draw: PipeDraw, session: RenderSession): void {
     const view3d = this._view3d;

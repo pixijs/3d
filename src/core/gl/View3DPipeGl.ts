@@ -238,7 +238,7 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
     glData.globalUniformGroup.uniforms.uEnvironmentMaxMipLevel = environmentSource.mipLevelCount - 1;
 
     const lights = view3d.lights;
-    if (view3d._meshSlots.count === 0 && view3d._meshBatches.length === 1) return;
+    if (view3d._meshSlots.count === 0 && view3d._meshBatches.length === 1 && view3d._pipes.length === 1) return;
 
     const renderSession: RenderSession = {
       view3d: view3d,
@@ -257,7 +257,7 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
     if (!updateView3DScene(view3d, renderSession)) return;
 
     const pipes = view3d._pipes;
-    for (let i = 0; i < pipes.length; i++) pipes[i].update(renderSession);
+    for (let i = 0; i < pipes.length; i++) pipes[i].update?.(renderSession);
 
     this.atlasPool.update();
     this.materialStoreBuffer.update();

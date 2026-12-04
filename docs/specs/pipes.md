@@ -193,7 +193,7 @@ Changes:
 - The render graph's loop over `_meshBatches` becomes `invalidateBundleCaches(pass.bit)` on each pipe.
 - Scene membership stays on `View3D`: `_sceneBatch`, `_meshBatches`, `_meshSlots`, `_skinnedMeshes`, `_morphedMeshes`, `_bonePit`. The mesh pipe reads them. `Mesh3DBatch`, `DrawList`, `DrawCommandList` and both batchers keep their code. `CullResults` changes in one place: `trim(count)` replaces `remove(batch, index)`.
 
-`view3d._pipes` stays `@internal` in this step. A public list needs a public `DrawPipe` with docs and an example. That is 4a.
+`view3d._pipes` stays `@internal`, in this step and after it. 4a makes `DrawPipe` public, with docs and an example, and lets a view take pipes through an option.
 
 ## 3. Modes
 
@@ -272,7 +272,7 @@ Steps 1 to 3 leave one pipe behind an interface that only that pipe has tested. 
 
 It lands in five parts, each its own PR. In every scene without grass, the mesh pipe's pixels, shader sources and draw submissions still match their parent.
 
-- **4a, a pipe from outside.** `DrawPipe` becomes public with the types its methods take, the view's pipe list becomes public, and the "no meshes" early return in both `execute` methods is revisited. Nothing changes on screen, so it is held to the no-change proof.
+- **4a, a pipe from outside.** `DrawPipe` becomes public with the types its methods take, a view takes pipes through its `pipes` option, fixed at construction, and the "no meshes" early return in both `execute` methods is revisited. Nothing changes on screen, so it is held to the no-change proof.
 - **4b, split the engine template.** The template gains a {{vertexSource}} hole, and a mesh vertex bit, one per backend, fills it with the vertex code the template holds today. A second pipe fills the hole with its own. The skinning and morph bits require the mesh's bit. It keeps the no-change proof if it can: every mesh shader source matches its parent byte for byte.
 - **4c, the grass pipe.** GPU-driven, with indirect draws. It brings gap 1 below, cull state per pipe. It is outside the no-change proof, since it adds something to draw.
 - **4d, a guide for pipe authors.** In `src/__docs__/concepts`, on pipes, bits and the render graph, with grass as the worked example. It points at the benchy skill for the pixel check and the perf check.
@@ -289,7 +289,7 @@ One more thing to settle, once a pipe needs it. `renderableCount` and renderable
 Already waiting for the second pipe elsewhere in this spec:
 
 - Splitting the engine template into a pipe's vertex half and a shared fragment half. Section 3. It is 4b.
-- Making `DrawPipe` and the view's pipe list public. Section 2. It is 4a.
+- Making `DrawPipe` public and letting a view take pipes from outside. Section 2. It is 4a.
 - The "no meshes" early return in both `execute` methods. Section 2. It is 4a.
 
 ## Proof that nothing changed

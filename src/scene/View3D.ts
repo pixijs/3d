@@ -18,6 +18,7 @@ import { BonePit } from '../core/buffers/BonePit';
 import type { DrawPipe } from '../core/DrawPipe';
 import { LightDataList } from '../core/LightDataList';
 import { MAX_LIGHTS } from '../core/lightLimits';
+import type { MeshPipeBase } from '../core/MeshPipeBase';
 import type { RenderGraph } from '../core/render-graph/RenderGraph';
 import { RenderPassBit } from '../core/render-passes/RenderPass';
 import type { RenderPass } from '../core/render-passes/RenderPass';
@@ -416,6 +417,21 @@ export interface View3DOptions<TRoot extends Container3D = Container3D>
    */
   passes?: readonly Pass3D[];
   /**
+   * Draw pipes for this view, which draw beside its meshes
+   *
+   * Each {@link DrawPipe} draws in the view's passes, after the meshes and in array order. The list
+   * is fixed once the view is made; a pipe with nothing to draw says so through its `hasDraws`. A
+   * view with pipes draws even when it has no meshes.
+   *
+   * The pipes stay yours: the view calls their `unload` from its own and never destroys them.
+   * @example
+   * ```ts
+   * const view = new View3D({ pipes: [new MyGrassPipe()] });
+   * ```
+   * @advanced
+   */
+  pipes?: readonly DrawPipe[];
+  /**
    * Builds the render graph for this view
    *
    * Runs on the first render and again each time the view rebuilds its graph, such as after
@@ -739,11 +755,18 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public _meshBatchesDirtyId = 0;
 
   /**
-   * The view's draw sources, for the renderer it draws with: `_ensureInitialized` makes them and `unload`
-   * drops them, since the next render may be another renderer's
+   * Every pipe the view draws with: `_meshPipe` first, once it exists, then the `pipes` option's
    * @internal
    */
   public readonly _pipes: DrawPipe[] = [];
+
+  /**
+   * The view's own pipe for its meshes, which `_ensureInitialized` makes once and `unload` destroys
+   *
+   * `unload` destroys it since the next render may be another renderer's. It outlives the graph, which is rebuilt
+   * whenever passes or tone mapping change, so `_ensureInitialized` makes it only when there is none.
+   */
+  private _meshPipe: MeshPipeBase | null = null;
 
   /**
    * The pass that owns each draw-list bit
@@ -849,6 +872,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       resolution,
       graph,
       passes,
+      pipes,
       parent,
       autoResize,
       ...rest
@@ -866,6 +890,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     this.resolution = resolution ?? 'inherit';
     this._buildGraph = graph;
     if (passes) this._passes = passes.slice();
+    if (pipes) this._pipes.push(...pipes);
 
     if (fog) this.fog = fog;
 
@@ -1764,7 +1789,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    * @internal
    */
   public _invalidateDrawCaches(): void {
-    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].invalidateDrawCaches();
+    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].invalidateDrawCaches?.();
   }
 
   /**
@@ -1772,7 +1797,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    * @internal
    */
   public _invalidateBundleCaches(): void {
-    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].invalidateBundleCaches();
+    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].invalidateBundleCaches?.();
   }
 
   /**
@@ -1912,7 +1937,10 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       }
     } else {
       this._graphGlobalData = globalData;
-      if (this._pipes.length === 0) this._pipes.push(renderer.renderPipes.view3d.createMeshPipe(this));
+      if (!this._meshPipe) {
+        this._meshPipe = renderer.renderPipes.view3d.createMeshPipe(this);
+        this._pipes.unshift(this._meshPipe);
+      }
 
       const graphOptions: DefaultGraph3DOptions = {
         composite,
@@ -1981,7 +2009,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public override unload(): void {
     if (this.destroyed) return;
 
-    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].unload();
+    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].unload?.();
 
     for (let i = 0; i < this.lights.length; i++) {
       const light = this.lights[i];
@@ -1994,8 +2022,11 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
     if (this._passesInitialized) this._teardownGraph();
 
-    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].destroy();
-    this._pipes.length = 0;
+    if (this._meshPipe) {
+      this._meshPipe.destroy();
+      this._meshPipe = null;
+      this._pipes.shift();
+    }
 
     super.unload();
   }

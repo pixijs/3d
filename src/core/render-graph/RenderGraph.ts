@@ -1028,7 +1028,7 @@ export class RenderGraph {
           lastSampleSourceUids[j] = sourceUid;
           if (renderer.type === RendererType.WEBGPU && pass.bit !== undefined) {
             const pipes = session.view3d._pipes;
-            for (let p = 0; p < pipes.length; p++) pipes[p].invalidateBundleCaches(pass.bit);
+            for (let p = 0; p < pipes.length; p++) pipes[p].invalidateBundleCaches?.(pass.bit);
           }
         }
       }

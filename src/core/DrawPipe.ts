@@ -5,31 +5,50 @@ import type { CullResults } from './render-passes/CullResults';
 import type { RenderSession } from './render-passes/RenderSession';
 
 /**
- * One bit per mode, as `RenderPassBit` has one per pass
- * @internal
+ * What a pass draws into, as bit flags
+ *
+ * A {@link DrawPipe} ORs the ones it draws into its {@link DrawPipe#modes | modes}, and each
+ * {@link PipeDraw} carries the one its pass wants.
+ * @category rendering
+ * @advanced
  */
-export const DrawModeBit = { DEPTH: 1 << 0, SHADED: 1 << 1 } as const;
+export const DrawModeBit = {
+  /** Depth only, as a shadow map takes */
+  DEPTH: 1 << 0,
+  /** Colour and depth, as a forward pass such as the opaque or the transparent one takes */
+  SHADED: 1 << 1,
+} as const;
 
 /**
- * What one draw of one pass from one camera needs; the caller makes one and refills it per call
- * @internal
+ * One draw of one pass from one camera, as a {@link DrawPipe} receives it
+ *
+ * The pass keeps one object and refills it for every call, so read it during the call and keep
+ * nothing from it.
+ * @category rendering
+ * @advanced
  */
 export interface PipeDraw {
-  /** Picks each pipe's draw data for the pass */
+  /** The pass's bit, such as {@link RenderPassBit.OPAQUE} */
   passBit: number;
-  /** One `DrawModeBit`: `DEPTH` for a shadow map, `SHADED` for a forward pass */
+  /** One {@link DrawModeBit}: `DEPTH` for a shadow map, `SHADED` for a forward pass */
   mode: number;
-  /** A camera's or a shadow cascade's; its bind group goes at group 1 */
+  /** The camera to draw from; for a shadow map, one cascade of the light */
   cameraData: CameraData;
-  /** The camera's `cullFrustum`, which a user may have replaced, or the cascade's own */
+  /** What to cull against: the camera's {@link Camera3D#cullFrustum | cullFrustum}, or the cascade's own */
   cullFrustum: Frustum;
-  /** The caller's cull state, kept across frames: a forward pass's or a light's. WebGL ignores it */
+  /**
+   * The caller's cull state, kept across frames: a forward pass's or a light's. WebGL ignores it
+   * @internal
+   */
   cullResults: CullResults;
-  /** Which of the caller's results this draw uses: the cascade, else 0 */
+  /**
+   * Which of the caller's results this draw uses: the cascade, else 0
+   * @internal
+   */
   cullIndex: number;
-  /** `'distance'` sorts back to front from `cameraData.position` every frame */
+  /** `'distance'` asks for back to front from the camera, as a blended pass needs; `'key'` leaves the order to the pipe */
   sort: 'key' | 'distance';
-  /** Whether the pipe may keep draw work between frames */
+  /** Whether the pass redraws the same things most frames, so the pipe may keep draw work between them */
   cache: boolean;
 }
 
@@ -44,47 +63,120 @@ export function releasePipeDraw(draw: PipeDraw): void {
 }
 
 /**
- * One source of draws in a view
- * @internal
+ * One source of draws in a {@link View3D}, beside its meshes
+ *
+ * Pass one to a view through its {@link View3DOptions#pipes | pipes} option. It draws in the
+ * view's own passes, into the targets they bind: each forward pass and each shadow cascade calls
+ * {@link DrawPipe#prepare | prepare} and then {@link DrawPipe#draw | draw} on every pipe whose
+ * {@link DrawPipe#modes | modes} has the pass's mode. The view's meshes draw first, through a pipe
+ * of the engine's own.
+ *
+ * A pipe brings its own geometry and shaders, and draws with pixi's `renderer.encoder`. Only
+ * `modes`, `hasDraws`, `draw` and the two `renderable` methods are required.
+ * @example
+ * ```ts
+ * class MyPipe implements DrawPipe {
+ *   public readonly modes = DrawModeBit.SHADED;
+ *
+ *   public hasDraws(passBit: number): boolean {
+ *     return passBit === RenderPassBit.OPAQUE;
+ *   }
+ *
+ *   public draw(draw: PipeDraw, session: RenderSession): void {
+ *     if (draw.passBit !== RenderPassBit.OPAQUE) return;
+ *
+ *     myUniforms.uniforms.uViewProjection.set(draw.cameraData.viewProjection.elements);
+ *     const renderer = session.renderer as WebGLRenderer | WebGPURenderer;
+ *     renderer.encoder.draw({ geometry: myGeometry, shader: myShader, state: myState });
+ *   }
+ *
+ *   public renderableCount(): number {
+ *     return 0;
+ *   }
+ *
+ *   public renderableBounds(): void {}
+ * }
+ *
+ * const view = new View3D({ pipes: [new MyPipe()] });
+ * ```
+ * @category rendering
+ * @advanced
  */
 export interface DrawPipe {
-  /** The `DrawModeBit`s the pipe draws, ORed; a pass skips a pipe that lacks its mode */
+  /** The {@link DrawModeBit}s the pipe draws, ORed; a pass skips a pipe that lacks its mode */
   readonly modes: number;
 
-  /** Uploads and rebuilds what changed since last frame; nothing is bound yet */
-  update(session: RenderSession): void;
+  /**
+   * Called once a frame before any pass runs, to upload or rebuild what changed; nothing is bound yet
+   * @param {RenderSession} session - The frame being drawn.
+   */
+  update?(session: RenderSession): void;
 
-  /** Whether anything is in the pass, hidden or not; cheap, since every pass asks every frame */
+  /**
+   * Whether the pipe has anything in a pass, hidden or not
+   *
+   * A pass that no pipe has anything in doesn't run. Every pass asks every frame, so keep it cheap.
+   * @param {number} passBit - The pass's bit, such as {@link RenderPassBit.OPAQUE} or {@link RenderPassBit.SHADOW}.
+   */
   hasDraws(passBit: number): boolean;
 
-  /** Work that must finish before a target is bound, such as a cull compute; may do nothing */
-  prepare(draw: PipeDraw, session: RenderSession): void;
+  /**
+   * Called before the pass's target is bound, for work that can't run inside a render pass, such
+   * as a compute pass
+   * @param {PipeDraw} draw - What the pass is about to draw.
+   * @param {RenderSession} session - The frame being drawn.
+   */
+  prepare?(draw: PipeDraw, session: RenderSession): void;
 
-  /** Draws into the bound target; must not bind a target or end the GPU pass */
+  /**
+   * Draws into the target the pass has bound
+   *
+   * Every pass of a mode the pipe has calls it, whatever {@link DrawPipe#hasDraws | hasDraws}
+   * answered, so check `draw.passBit`. It must not bind another target or end the GPU pass.
+   * @param {PipeDraw} draw - The pass, its camera and how to draw.
+   * @param {RenderSession} session - The frame being drawn.
+   */
   draw(draw: PipeDraw, session: RenderSession): void;
 
   /**
-   * How many renderables the pipe draws in the pass, among what is visible
+   * How many things the pipe draws in a pass, among what is visible
+   *
+   * Only a directional light's shadow fit asks, with {@link RenderPassBit.SHADOW}. A pipe that
+   * casts no shadows returns 0.
    *
    * TODO: goes with shadow auto-fit, its one caller, https://github.com/pixijs/3d/issues/90
+   * @param {number} passBit - The pass's bit.
    */
   renderableCount(passBit: number): number;
 
   /**
-   * Grows `out` to hold what the pipe draws in the pass, in world space; may walk every renderable
+   * Grows a box to hold what the pipe draws in a pass, in world space
+   *
+   * Only a directional light's shadow fit asks, with {@link RenderPassBit.SHADOW}, so its shadow
+   * map covers the pipe's casters. A pipe that casts no shadows does nothing.
    *
    * TODO: goes with shadow auto-fit, its one caller, https://github.com/pixijs/3d/issues/90
+   * @param {number} passBit - The pass's bit.
+   * @param {Box} out - The box to grow.
    */
   renderableBounds(passBit: number, out: Box): void;
 
-  /** Rebuilds every pass's draw data next frame, since something it bakes was reallocated */
-  invalidateDrawCaches(): void;
+  /**
+   * Called when something the engine shares with every draw was re-created, such as a store
+   * that grew; a pipe that bakes engine resources into draw data it keeps rebuilds that data
+   */
+  invalidateDrawCaches?(): void;
 
-  /** Re-records what replays and keeps the draw data; one pass's, or every pass's with no bit */
-  invalidateBundleCaches(passBit?: number): void;
+  /**
+   * Called when what a pass binds changed, such as the environment or a texture the pass samples;
+   * a pipe that records draws to replay records them again
+   * @param {number} [passBit] - The one pass to record again; every pass when left out.
+   */
+  invalidateBundleCaches?(passBit?: number): void;
 
-  /** Frees GPU memory and recorded draws, keeps CPU data; the next `update` rebuilds */
-  unload(): void;
-
-  destroy(): void;
+  /**
+   * Frees the pipe's GPU memory and keeps its CPU data, so the next frame rebuilds; the view
+   * calls it from its own {@link View3D#unload | unload}
+   */
+  unload?(): void;
 }

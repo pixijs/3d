@@ -1,6 +1,6 @@
 # Pipes: to do
 
-**Status, 3 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. The last code commit is `d1339561`. Done: both "Before" items and steps 1 to 3. Next: step 4a, which Mat reviews before 4b starts, then 4b to 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
+**Status, 4 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. Done: both "Before" items, steps 1 to 3, and 4a's first commit, which Mat passed on 4 December. Next: 4a's second commit, which makes the camera's bind group public, then 4b, then 4c to 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
 
 Read this file first at the start of a step. Update it in the same commit as each change. A tick means done and committed on this branch.
 
@@ -14,6 +14,7 @@ The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned
 | 1      | `c81096cb`, `a43c0a4a`                  | `e2341644`    |
 | 2      | `5a4aa901` to `4e42c9b3`, eight commits | `a43c0a4a`    |
 | 3      | `f2d005b5` to `d1339561`, three commits | `4e42c9b3`    |
+| 4a     | the commit that adds this row           | `d1339561`    |
 
 `c1836c86`, between step 1's two commits, only adds the `b256-shadows` and `b64-shadows` bench variants. Neither gives a clean reading on WebGPU. Mat keeps it for now, as of 3 December.
 
@@ -23,8 +24,9 @@ The capture harness for the shader, draw and pixel comparisons is in the folder 
 
 1. **Step 3's WebGPU reading is loose.** `transparency blend` against `4e42c9b3` could not tell in two runs on a busy machine: -1.17% (from -6.7% to +4.4%) at 8 blocks, and +0.66% (from -3.3% to +5.9%) at 16. WebGL2 `b1024-shadows` passed: -0.63% (from -33% to +0.5%), neutral. It needs one rerun on a quiet machine.
 2. **Step 2's WebGL2 reading is loose.** Three runs on a busy machine: 16 blocks said neutral (+1.5%, from -1.9% to +6.7%), 8 blocks could not tell, and 12 blocks said slower (+10.7%, at 25% resolution). The gate wants no "slower" and no "could not tell", so it needs one rerun on a quiet machine.
-3. **The WebGPU perf gate can't run as written.** `b1024-shadows` takes about 530 ms of GPU time a frame on WebGPU, on the parent too, and the bench aborts. Steps 1 and 2 measured `transparency blend` there, which Mat agreed for step 2. `pipes.md` still names `b1024-shadows` on both backends. The Chrome indirect-draw fix is not approved and not done.
-4. **CI has not run on any step.** Nothing is pushed. The spec wants one PR per step, and all three sit in order on this one branch. When step 1 becomes a PR, `a43c0a4a` squashes into `c81096cb`.
+3. **4a's WebGL2 reading is loose.** `b1024-shadows` against `d1339561` could not tell: +0.41% (from -9.9% to +9.7%), on a busy machine. WebGPU passed. Both readings predate the review changes of 4 December. It needs one rerun of both on a quiet machine.
+4. **The WebGPU perf gate can't run as written.** `b1024-shadows` takes about 530 ms of GPU time a frame on WebGPU, on the parent too, and the bench aborts. Steps 1 and 2 measured `transparency blend` there, which Mat agreed for step 2. `pipes.md` still names `b1024-shadows` on both backends. The Chrome indirect-draw fix is not approved and not done.
+5. **CI has not run on any step.** Nothing is pushed. The spec wants one PR per step, and all three sit in order on this one branch. When step 1 becomes a PR, `a43c0a4a` squashes into `c81096cb`.
 
 ## Before
 
@@ -92,18 +94,55 @@ Each part is one PR. In every scene without grass, the mesh pipe's pixels, shade
 
 ### 4a: a pipe from outside
 
-No visual change, so it passes the gate of steps 1 to 3.
+No visual change, so it passes the gate of steps 1 to 3. Mat reviewed it on 4 December and said to commit it without the example. It is two commits: a pipe from outside, then the camera's bind group.
 
-- [ ] Make `DrawPipe` public, with the types its methods take
-- [ ] Make the view's pipe list public as `view3d.pipes`, so code outside the engine can add a pipe
-- [ ] Revisit the "no meshes" early return in both `execute` methods
+- [x] Make `DrawPipe` public, with the types its methods take: `PipeDraw`, `DrawModeBit` and `CameraData`
+- [x] Let code outside the engine give a view its pipes: the `pipes` option of `View3D`
+- [x] Revisit the "no meshes" early return in both `execute` methods: it now returns only when the mesh pipe is the view's only pipe
+- [x] Tests: `src/scene/__tests__/view3DPipes.test.ts` draws a triangle from an added pipe in a view with no meshes, through unload too, on both backends
+- [ ] Make `CameraData.bindGroup` public, with its fields in order, and say in the docs that every pipe gets it. A pipe that binds it draws each camera of a frame from that camera, on WebGPU too
+- [ ] Type `RenderSession.renderer` as `WebGLRenderer | WebGPURenderer`, so a pipe reaches `encoder.draw` with no cast
+
+What 4a decided, for the review:
+
+- Pipes are fixed at construction, as `graph` is: `new View3D({ pipes })`, with no setter and no public list. Mat agreed this in review on 4 December. A pipe with nothing to draw says so through `hasDraws`, and it reads its view from `session.view3d`.
+- The view keeps one list, `view3d._pipes`: its mesh pipe first, then the option's pipes. Mat asked for one list in the same review. `View3D._ensureInitialized` puts the mesh pipe first and `View3D.unload` takes it out. `View3D.unload` calls `unload` on a pipe from the option and keeps it, and destroys only the mesh pipe.
+- Only `modes`, `hasDraws`, `draw`, `renderableCount` and `renderableBounds` are required. `update`, `prepare`, `invalidateDrawCaches`, `invalidateBundleCaches` and `unload` are optional, and `destroy` left the interface.
+- `renderableCount` and `renderableBounds` stay required and keep their pointer to #90.
+- `CameraData` shows `position`, `view`, `projection` and `viewProjection`. Its bind group goes public in 4a's second commit, and the rest stays internal.
+- `PipeDraw` hides `cullResults` and `cullIndex`, the mesh pipe's cull state, until gap 1.
+- A pipe draws with pixi's own `renderer.encoder` and its own shader. It can't use the engine's materials or lighting until 4b.
+- No guide yet. That is 4d.
+
+The example, `examples/shaders_custom-pipe`, is written and not committed. Mat said on 4 December to commit 4a without it. It waits for 4b's first piece, so it reads the camera from the engine's own block and teaches no copied matrix. It then goes in its own commit. Its pipe draws a grid of lines under a clay cube, which hides the lines behind it. It is the first use of 4a from outside `src`, and `npm run test:example-shots -- shaders_custom-pipe` passes on WebGPU and WebGL.
+
+Rough edges the example showed. None is fixed:
+
+- Reaching `encoder.draw` takes a cast, since `session.renderer` is typed as pixi's `Renderer`. Typing it as `WebGLRenderer | WebGPURenderer`, as the `graph` option does, would remove it.
+- A pipe with no shadows still writes `renderableCount` and `renderableBounds`. That is #90.
+- The pass check is written twice, in `hasDraws` and in `draw`, since every forward pass calls `draw` whatever `hasDraws` answered.
+- One camera only on WebGPU. A pipe that keeps the camera matrix in its own uniform group draws every camera of a frame with the last matrix written, since the frame's draws run after its last uniform write. Measured on 4 December: a second camera's pass drew with the main camera's matrix on WebGPU and was right on WebGL. The camera's own bind group is the fix, and 4a's second commit makes it public. A pipe with `DrawModeBit.DEPTH` meets this at once, since four cascades are four cameras.
+- A pipe can't tell what colour space its pass wants. Measured on 4 December: a pipe's 0.5 grey lands as 128 in a plain view and as 186 once the view has a `'beforeToneMapping'` effect, on both backends.
+- A pipe gets no fog, lighting or tone mapping, and writes its shader twice, in GLSL and WGSL. That is 4b.
+
+Gate for 4a, against `d1339561`:
+
+- `npm test`: pass, 3691 tests. Its first run lost 11 tests when the GPU process died under another workspace's test run. The test stage passed when run again on its own
+- Shader sources: 5283 of 5283 identical
+- Draw submissions: 3687 of 3687 identical
+- Pixels: match. 573 of 586 images are the same in every run. Nine flicker on the parent. Four glTF scenes on WebGPU differed in the full run: three made an image an earlier tree also makes, and `gltf-clear-coat-test`, 7 pixels off by 1, made the parent's image in three reruns of three
+- The captures above are from the committed tree, taken on 4 December after the review changes. Both perf readings predate those changes, which only changed how the view fills its list of pipes
+- Perf, WebGPU `transparency blend`: neutral, -0.20% (from -0.9% to +0.6%)
+- Perf, WebGL2 `b1024-shadows`: could not tell, +0.41% (from -9.9% to +9.7%), on a busy machine
 
 ### 4b: split the engine template
 
-Starts only after Mat has reviewed 4a. Keep the gate of steps 1 to 3 if it can hold: every mesh shader source matches its parent byte for byte.
+Mat passed 4a on 4 December, so 4b starts once 4a's second commit is in. Keep the gate of steps 1 to 3 if it can hold: every mesh shader source matches its parent byte for byte.
 
+- [ ] First piece, in the order Mat set on 4 December: a pipe compiles a template of its own through the engine's compiler, with `cameraBit` and the global bit included, so its shader reads the camera's block and declares none of it
 - [ ] Split the engine template into a pipe's vertex half and a shared fragment half. Mat agreed option A on 3 December: a {{vertexSource}} hole in the template, filled by a meshVertexBit, one per backend. The skinning and morph bits require it
 - [ ] `anisotropyBit` and `tangentNormalMappingBit` read `aTangent.w` from the mesh's vertex input, not from a local. Decide what a second pipe's vertex half supplies there
+- [ ] Say what colour space a pipe's fragment code writes, with and without a `'beforeToneMapping'` effect. See the rough edges under 4a
 
 ### 4c: GrassPipe
 

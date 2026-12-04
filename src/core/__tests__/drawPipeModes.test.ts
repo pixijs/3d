@@ -30,7 +30,6 @@ function recordingPipe(modes: number): RecordingPipe {
     modes,
     drawnModes,
     passesThatCalled,
-    update: () => {},
     hasDraws: (passBit) => {
       passesThatCalled.add(passBit);
       return false;
@@ -44,10 +43,6 @@ function recordingPipe(modes: number): RecordingPipe {
     renderableBounds: (passBit) => {
       passesThatCalled.add(passBit);
     },
-    invalidateDrawCaches: () => {},
-    invalidateBundleCaches: () => {},
-    unload: () => {},
-    destroy: () => {},
   };
 }
 
@@ -60,7 +55,15 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       });
 
       try {
-        const view3d = new View3D({ width: SIZE, height: SIZE, shadowQuality: 'low' });
+        const both = recordingPipe(DrawModeBit.DEPTH | DrawModeBit.SHADED);
+        const shadedOnly = recordingPipe(DrawModeBit.SHADED);
+        const depthOnly = recordingPipe(DrawModeBit.DEPTH);
+        const view3d = new View3D({
+          width: SIZE,
+          height: SIZE,
+          shadowQuality: 'low',
+          pipes: [both, shadedOnly, depthOnly],
+        });
         const sun = new DirectionalLight({ castShadow: true });
         sun.rotation.set(-1, 0.5, 0);
         view3d.root.addChild(
@@ -70,13 +73,6 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         view3d.camera.position.set(0, 2, 5);
         view3d.camera.lookAt({ x: 0, y: 0, z: 0 });
         app.stage.addChild(view3d);
-        app.render();
-
-        const both = recordingPipe(DrawModeBit.DEPTH | DrawModeBit.SHADED);
-        const shadedOnly = recordingPipe(DrawModeBit.SHADED);
-        const depthOnly = recordingPipe(DrawModeBit.DEPTH);
-        view3d._pipes.unshift(both, shadedOnly, depthOnly);
-        sun.refreshShadows();
         app.render();
 
         expect(both.drawnModes, 'the frame drew a shadow map and a forward pass').toEqual(

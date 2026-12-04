@@ -142,7 +142,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     const pipes = session.view3d._pipes;
 
     for (let i = 0; i < pipes.length; i++) {
-      if (pipes[i].modes & draw.mode) pipes[i].prepare(draw, session);
+      if (pipes[i].modes & draw.mode) pipes[i].prepare?.(draw, session);
     }
     releasePipeDraw(draw);
   }
@@ -279,7 +279,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
 
   /**
    * Re-records the bundles when the environment cube changes, and re-binds the material store every frame,
-   * after the pipes' update may have grown it. A view with no meshes draws nothing, background included.
+   * after the pipes' update may have grown it. A view with no meshes and no pipe but its mesh pipe draws nothing, background included.
    */
   public execute(view3d: View3D) {
     if (!view3d.isRenderable) return;
@@ -306,7 +306,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     }
 
     const lights = view3d.lights;
-    if (view3d._meshSlots.count === 0 && view3d._meshBatches.length === 1) return;
+    if (view3d._meshSlots.count === 0 && view3d._meshBatches.length === 1 && view3d._pipes.length === 1) return;
 
     const renderSession: RenderSession = {
       view3d,
@@ -324,7 +324,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     if (!updateView3DScene(view3d, renderSession)) return;
 
     const pipes = view3d._pipes;
-    for (let i = 0; i < pipes.length; i++) pipes[i].update(renderSession);
+    for (let i = 0; i < pipes.length; i++) pipes[i].update?.(renderSession);
 
     gpuData.globalBindGroup.setResource(this.materialStoreBuffer.texture.source, 'uMaterialStorage');
     this.materialStoreBuffer.update();
