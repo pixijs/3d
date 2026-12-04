@@ -4,10 +4,12 @@ import { AnimationPlayer } from '../animation/AnimationPlayer';
 import type { AnimationTarget } from '../animation/AnimationPlayer';
 import type { Scene3DNode } from '../assets/Scene3DDescriptor';
 import { Scene3DSource } from '../assets/Scene3DSource';
+import { RenderPassBit } from '../core/render-passes/RenderPass';
 import type { Geometry3D } from '../geometry/Geometry3D';
 import type { BaseMaterial3D } from '../materials/BaseMaterial3D';
 import { Matrix4 } from '../math/matrix/Matrix4';
 import { Quaternion } from '../math/rotation/Quaternion';
+import { Box } from '../math/shapes/Box';
 import { Vector3 } from '../math/vector/Vector3';
 import type { Destroy3DOptions } from '../utils/Destroy3DOptions';
 import { BatchedMesh3D } from './BatchedMesh3D';
@@ -24,6 +26,7 @@ const _matrix = new Matrix4();
 const _position = new Vector3();
 const _quaternion = new Quaternion();
 const _scale = new Vector3();
+const _box = new Box();
 
 /** Skips a nested `Model3D`, whose own `unload` already freed its materials during the walk */
 function collectMaterials(node: Container3D, out: Set<BaseMaterial3D>): void {
@@ -50,7 +53,6 @@ interface ModelBuild {
    * since it holds the bind shape matrix in place of the node's pose
    */
   detachedSkinnedNodes: Map<number, number>;
-  castShadow?: boolean;
   receiveShadow?: boolean;
 }
 
@@ -75,9 +77,20 @@ export type MaterialOverrides =
   | ((material: BaseMaterial3D) => BaseMaterial3D);
 
 interface BuiltMesh {
-  mesh: Mesh3D;
+  /** A mesh, or a batch whose slots `first` to `first + count - 1` draw one primitive's instances */
+  mesh: Mesh3D | BatchedMesh3D;
   /** Index into {@link Scene3DSource#materials} of the material it draws when nothing replaces it */
   index: number;
+  first?: number;
+  count?: number;
+}
+
+/** Matches the passes `Mesh3D.renderPassMask` gives a mesh drawing `material` */
+function slotPasses(material: BaseMaterial3D, castShadow: boolean): number {
+  const passes = material._passBit & RenderPassBit.MATERIAL_PASS_MASK;
+  const casts = castShadow && !(passes & (RenderPassBit.TRANSPARENT | RenderPassBit.TRANSMISSION));
+
+  return casts ? passes | RenderPassBit.SHADOW : passes;
 }
 
 /**
@@ -296,6 +309,9 @@ export class Model3D extends Container3D {
 
   private readonly _builtMeshes: BuiltMesh[] = [];
 
+  /** Batch slots don't keep it, so `materials` needs it to set their passes */
+  private readonly _castShadow: boolean;
+
   /** What `materials` resolved to, one per source index; unset while the model draws the source's */
   private _materials?: BaseMaterial3D[];
 
@@ -325,11 +341,12 @@ export class Model3D extends Container3D {
     super({ label: 'Model3D', ...rest });
 
     this.source = source;
+    this._castShadow = castShadow !== false;
     if (materials) this._materials = applyMaterialOverrides(source.materials, materials);
 
     const descriptor = source._descriptor;
     const skeletons = this.skeletons;
-    const build: ModelBuild = { nodeMap: {}, detachedSkinnedNodes: new Map(), castShadow, receiveShadow };
+    const build: ModelBuild = { nodeMap: {}, detachedSkinnedNodes: new Map(), receiveShadow };
     const { nodeMap, detachedSkinnedNodes } = build;
 
     if (descriptor.skins) {
@@ -446,6 +463,36 @@ export class Model3D extends Container3D {
     if (!primitives) return new Container3D();
 
     const materialIndices = nodeData.materials || [];
+    const instances = nodeData.instances;
+
+    if (instances) {
+      const node = new Container3D();
+      const count = instances.length / 16;
+      const bounds = new Box();
+      const batch = new BatchedMesh3D({ size: count * primitives.length, boundsVolume: bounds, parent: node });
+
+      primitives.forEach((geometry, p) => {
+        const index = materialIndices[p];
+        const material = this.materials[index];
+        const passes = slotPasses(material, this._castShadow);
+        const first = p * count;
+
+        for (let i = 0; i < count; i++) {
+          _matrix.fromArray(instances, i * 16);
+          batch.setGeometryAt(first + i, geometry);
+          batch.setMaterialAt(first + i, material);
+          batch.setMatrixAt(first + i, _matrix);
+          batch.setPassesAt(first + i, passes);
+          batch.items[first + i].receiveShadow = build.receiveShadow !== false;
+          bounds.union(geometry.bounds3D.applyMatrix4(_matrix, _box));
+        }
+
+        this._builtMeshes.push({ mesh: batch, index, first, count });
+      });
+
+      return node;
+    }
+
     const skeleton = nodeData.skin !== undefined ? this.skeletons[nodeData.skin] : undefined;
 
     const targetCount = primitives[0]?.morphTargetCount ?? 0;
@@ -465,7 +512,7 @@ export class Model3D extends Container3D {
         geometry,
         material: this.materials[index],
         skeleton,
-        castShadow: build.castShadow,
+        castShadow: this._castShadow,
         receiveShadow: build.receiveShadow,
         weights,
       });
@@ -613,10 +660,23 @@ export class Model3D extends Container3D {
     this._materials = value && applyMaterialOverrides(this.source.materials, value);
 
     const materials = this.materials;
-    for (const { mesh, index } of this._builtMeshes) {
+    for (const { mesh, index, first = 0, count = 0 } of this._builtMeshes) {
       let node = mesh.parent;
       while (node && node !== this) node = node.parent;
-      if (node) mesh.material = materials[index];
+      if (!node) continue;
+
+      const material = materials[index];
+
+      if (mesh instanceof Mesh3D) {
+        mesh.material = material;
+        continue;
+      }
+
+      const passes = slotPasses(material, this._castShadow);
+      for (let slot = first; slot < first + count; slot++) {
+        mesh.setMaterialAt(slot, material);
+        mesh.setPassesAt(slot, passes);
+      }
     }
   }
 

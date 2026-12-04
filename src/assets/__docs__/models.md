@@ -85,6 +85,8 @@ car.logHierarchy();
 //   ...
 ```
 
+**Instanced meshes.** A node with the `EXT_mesh_gpu_instancing` extension draws its mesh many times, such as the trees of a forest. It becomes a {@link Container3D} holding one {@link BatchedMesh3D}, with a slot for each part of each copy. Each copy takes its position, rotation and scale from the file, and moving the node moves them all. Other values a file gives each copy, such as a colour, are left out. A skinned mesh ignores the extension and draws once, at its node. To change the batch, such as turning on {@link BatchedMesh3D#cull | cull} for copies spread well beyond the view, find the node by its label and take its first child. [Batched meshes](../../scene/__docs__/batched-mesh.md) covers what a batch can do.
+
 **Cameras.** The file's cameras become {@link Camera3D} nodes where the file placed them, listed in {@link Model3D#cameras | model.cameras}. [Switching cameras](../../scene/__docs__/cameras.md#switching-cameras) shows how to draw from one.
 
 **Lights.** The file's lights become {@link DirectionalLight}, {@link PointLight} and {@link SpotLight} nodes. Like lights you make, they cast no shadows until you turn on a directional or spot light's {@link Light#castShadow | castShadow}. Point lights cast none.
@@ -127,6 +129,7 @@ glTF extensions add features to the format. PixiJS 3D reads these:
 | `KHR_texture_basisu`, `EXT_texture_avif`, `EXT_texture_webp`                                                                                             | KTX2, AVIF and WebP textures                                                                       |
 | `KHR_lights_punctual`                                                                                                                                    | Directional, point and spot lights                                                                 |
 | `KHR_node_visibility`                                                                                                                                    | Nodes the file hides start hidden                                                                  |
+| `EXT_mesh_gpu_instancing`                                                                                                                                | Many copies of a mesh; see [Instanced meshes](#file-contents)                                      |
 | `KHR_draco_mesh_compression`, `EXT_meshopt_compression`, `KHR_meshopt_compression`, `KHR_mesh_quantization`                                              | Compressed geometry; see [Compressed models](./compression.md)                                     |
 
 KTX2 textures, which the GPU can keep compressed, need PixiJS's KTX2 loader. Import it once, before you load the model:
@@ -137,9 +140,8 @@ import 'pixi.js/ktx2';
 
 Without it, the {@link loadGltf | loader} uses a texture's other image if it has one. A texture with only a KTX2 image fails the load, and the error names the import.
 
-PixiJS 3D supports no other extension. You may meet these three:
+PixiJS 3D supports no other extension. You may meet these two:
 
-- `EXT_mesh_gpu_instancing` repeats a mesh. Only the original draws, at its node.
 - `KHR_materials_pbrSpecularGlossiness` is an older material model. The loader ignores it, so you lose any colours and textures kept in it.
 - `KHR_animation_pointer` lets clips animate materials, lights and cameras. A file that uses it doesn't load yet, so leave it out when you export.
 
