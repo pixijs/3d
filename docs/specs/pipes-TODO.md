@@ -1,6 +1,6 @@
 # Pipes: to do
 
-**Status, 4 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. Done: both "Before" items, steps 1 to 3, 4a, and 4b's first piece, which Mat said to commit on 4 December. Next: the split of the engine template, which is planned and waits for Mat's go, then the rest of 4b and 4c to 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
+**Status, 4 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. Done: both "Before" items, steps 1 to 3, 4a, and two pieces of 4b, its first piece and the split of the engine template, each committed on 4 December once Mat said so. Next: the call that compiles a material with a pipe's vertex bits, then the rest of 4b and 4c to 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
 
 Read this file first at the start of a step. Update it in the same commit as each change. A tick means done and committed on this branch.
 
@@ -8,14 +8,14 @@ The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned
 
 ## Where each step is
 
-| Step   | Commits                                  | Compared with |
-| ------ | ---------------------------------------- | ------------- |
-| Before | `54be3853`, `e2341644`                   | `27e48479`    |
-| 1      | `c81096cb`, `a43c0a4a`                   | `e2341644`    |
-| 2      | `5a4aa901` to `4e42c9b3`, eight commits  | `a43c0a4a`    |
-| 3      | `f2d005b5` to `d1339561`, three commits  | `4e42c9b3`    |
-| 4a     | `ad724303`, `c26e2a14`                   | `d1339561`    |
-| 4b     | first piece: the commit after `c26e2a14` | `c26e2a14`    |
+| Step   | Commits                                 | Compared with |
+| ------ | --------------------------------------- | ------------- |
+| Before | `54be3853`, `e2341644`                  | `27e48479`    |
+| 1      | `c81096cb`, `a43c0a4a`                  | `e2341644`    |
+| 2      | `5a4aa901` to `4e42c9b3`, eight commits | `a43c0a4a`    |
+| 3      | `f2d005b5` to `d1339561`, three commits | `4e42c9b3`    |
+| 4a     | `ad724303`, `c26e2a14`                  | `d1339561`    |
+| 4b     | `ec9949f5`, then the commit after it    | `c26e2a14`    |
 
 `c1836c86`, between step 1's two commits, only adds the `b256-shadows` and `b64-shadows` bench variants. Neither gives a clean reading on WebGPU. Mat keeps it for now, as of 3 December.
 
@@ -142,8 +142,8 @@ Gate for 4a, against `d1339561`:
 4b started on 4 December, after Mat passed 4a. Keep the gate of steps 1 to 3 if it can hold: every mesh shader source matches its parent byte for byte.
 
 - [x] First piece, in the order Mat set on 4 December: a pipe compiles a template of its own through the engine's compiler, with `cameraBit` and the global bit included, so its shader reads the camera's block and declares none of it
-- [ ] Split the engine template into a pipe's vertex half and a shared fragment half. Mat agreed option A on 3 December: a {{vertexSource}} hole in the template, filled by a meshVertexBit, one per backend. The skinning and morph bits require it. Planned and not started: see "The split, as planned" below
-- [ ] Give a pipe the call that compiles its vertex bit with a material, on the shared fragment half. Not designed yet
+- [x] Split the engine template into a pipe's vertex half and a shared fragment half. Mat agreed option A on 3 December: a `{{vertexSource}}` hole in the template, filled by a mesh vertex bit, one per backend. The skinning and morph bits require it. See "The split, as committed" below
+- [ ] Give a pipe the call that compiles its vertex bit with a material, on the shared fragment half. Not designed yet. The plan's pick is one method on the material system that takes a material, the pass and the pipe's vertex bits
 - [ ] `anisotropyBit` and `tangentNormalMappingBit` read `aTangent.w` from the mesh's vertex input, not from a local. Decide what a second pipe's vertex half supplies there
 - [ ] Say what colour space a pipe's fragment code writes, with and without a `'beforeToneMapping'` effect. See the rough edges under 4a
 
@@ -171,21 +171,24 @@ Open in this piece, for Mat:
 
 - Whether a pipe should be able to leave the global group out, to get its texture slots back. Not built. `compileIsolatedShader` is the compile with neither engine group, and it could go public the day a pipe needs it.
 
-The split, as planned. No code yet, and Mat reviews the plan first. The plan page is 4b-template-split.html in the folder .pipes-proof:
+The split, as committed on 4 December, after Mat reviewed its diff. His go set four things: the split alone, with no compile call for a pipe yet; `requires` stays on the skinning and morph bits; `instanceFetchBitGl` stays as it is; the instance-data check reads the hole's code. The plan page is 4b-template-split.html in the folder .pipes-proof:
 
-- The WGSL vertex entry point leaves the template in `MaterialSystemGpu.ts` for a new mesh vertex bit in `src/core/gpu/bits`, cut out as it is. The template keeps its declarations, the hole and the fragment entry point. The GLSL vertex `main` leaves the vertex template in `MaterialSystemGl.ts` the same way, for a bit in `src/core/gl/bits`, and its hole is {{source}}.
-- A bit fills the hole from its `vertex.source`, by the rule every slot follows. `fillTemplateSlots` already fills slots inside a slot's code on the next pass, so the slots inside the mesh's vertex text get the code they get today.
-- The mesh compile, `compileShader` on each material system, adds the mesh vertex bit when the template has the hole.
-- `assertInstanceSlots` looks for the store access slot in the template text, and that slot moves into the bit. The check has to read the hole's code too.
-- On WebGL the mesh store read is already a bit, `instanceFetchBitGl`, and stays one.
-- The gate is the no-change gate, against the commit of 4b's first piece. Its capture is s4b1-a in the folder .pipes-proof.
+- The WGSL vertex entry point left the template in `MaterialSystemGpu.ts` for `meshVertexBitGpu`, cut out as it is. The template keeps its declarations, the `{{vertexSource}}` hole and the fragment entry point. The GLSL vertex `main` left the vertex template in `MaterialSystemGl.ts` the same way, for `meshVertexBitGl`, and its hole is `{{source}}`. Each bit's text, put back in its hole, gives the old template byte for byte.
+- A bit fills the hole from its `vertex.source`, by the rule every slot follows. `fillTemplateSlots` already fills slots inside a slot's code on the next pass, so no compiler code changed.
+- The mesh compile, `compileShader` on each material system, adds the mesh vertex bit when the template has the hole. A template with a vertex stage of its own, as the test copies have, compiles as before. The shader cache key already holds the template's identity, so it did not change.
+- The skinning and morph bits of both backends require the mesh vertex bit, since they read names only that vertex stage declares.
+- `assertInstanceSlots` looks for the vertex store access slot in the template's vertex text and in each bit's `vertex.source`.
+- On WebGL the mesh store read is still `instanceFetchBitGl`.
+- A second pipe can't use the hole yet. Nothing public compiles a material's fragment half with a pipe's vertex bit. That is the next item.
 
-Open in the plan, for Mat:
+Gate for the split, against `ec9949f5`:
 
-- Whether the split step also gives a pipe its compile call. The plan says no: the split alone, then the call as its own piece.
-- The call's shape. The plan's pick is one method on the material system that takes a material, the pass and the pipe's vertex bits.
-- `requires` on the skinning and morph bits has one effect: a pass's own mesh template that copies the vertex stage gets an unused slot warning when it draws a skinned or morphed mesh. No engine code or test does that. The plan keeps `requires`.
-- Whether `instanceFetchBitGl` folds into the WebGL mesh vertex bit. The plan leaves it.
+- Each bit's text, put back in its hole, gives the parent's template byte for byte, on both backends
+- `npm test`: all five stages pass, run one by one, 3695 tests
+- Shader sources: 5286 of 5286 identical, with the same 3695 keys on both sides
+- Draw submissions: 3695 of 3695 identical, none left out
+- Pixels: match. 571 of 586 images are the same in every run of both trees, and 14 flicker on the parent. Three glTF scenes on WebGPU differed in the full run, and each made an earlier tree's image when run again: `gltf-chronograph-watch` and `gltf-carbon-frame-bike` in three reruns of three, `gltf-iridescence-metallic-spheres` in two of three
+- Perf: not run. The shaders and the draws are the same bytes. The new work is at shader compile only: one more bit in the list and one more pass of slot filling
 
 ### 4c: GrassPipe
 

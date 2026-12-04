@@ -1,5 +1,6 @@
 import { glTexelAddress } from '../../buffers/dataTextureLayout';
 import type { ShaderBit } from '../../shader/ShaderBit';
+import { meshVertexBitGl } from './meshVertexBitGl';
 
 /**
  * The GLSL twin of `createMorphTargetBitGpu`. Reads `morphData` (weight offset, geometry row) from
@@ -10,6 +11,7 @@ function createMorphTargetBitGl(hasNormals: boolean): ShaderBit {
 
   return {
     name: hasNormals ? 'morphTargetNormalGl' : 'morphTargetGl',
+    requires: [meshVertexBitGl],
     bindings: {
       pipe: {
         uMorphTexture: 'texture_2d<f32>',

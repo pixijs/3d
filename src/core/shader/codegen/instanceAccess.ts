@@ -99,26 +99,34 @@ export function resolveInstanceAccess(
   collectStageReads(bits, platform, 'vertex', declared, loaded);
 
   const access: InstanceAccess = { layout, loaded, varyings: [...fragment] };
-  assertInstanceSlots(template, platform, access);
+  assertInstanceSlots(bits, template, platform, access);
 
   return access;
 }
 
 /**
  * Without this check, a missing slot drops the access code and the compile fails at the first
- * `instance.<field>` with no hint why
+ * `instance.<field>` with no hint why. The vertex slot may sit in a bit's `vertex.source`, which fills the
+ * template's vertex stage
  */
-function assertInstanceSlots(template: ShaderBitTemplate, platform: 'gl' | 'gpu', access: InstanceAccess): void {
+function assertInstanceSlots(
+  bits: readonly ShaderBit[],
+  template: ShaderBitTemplate,
+  platform: 'gl' | 'gpu',
+  access: InstanceAccess,
+): void {
   const fragmentReads = access.varyings.length > 0;
+  let vertex = (platform === 'gpu' ? template.gpu : template.gl?.vertex) ?? '';
   let missing: string | null = null;
 
+  for (const bit of bits) vertex += bit[platform]?.vertex?.source ?? '';
+
   if (platform === 'gpu') {
-    const source = template.gpu ?? '';
-    if (!source.includes('{{vertexStoreAccess}}')) missing = '{{vertexStoreAccess}}';
-    else if (fragmentReads && !source.includes('{{fragmentStoreAccess}}')) missing = '{{fragmentStoreAccess}}';
-  } else if (!template.gl?.vertex.includes('{{storeAccess}}')) {
+    if (!vertex.includes('{{vertexStoreAccess}}')) missing = '{{vertexStoreAccess}}';
+    else if (fragmentReads && !template.gpu!.includes('{{fragmentStoreAccess}}')) missing = '{{fragmentStoreAccess}}';
+  } else if (!vertex.includes('{{storeAccess}}')) {
     missing = '{{storeAccess}} in its vertex source';
-  } else if (fragmentReads && !template.gl.fragment.includes('{{storeAccess}}')) {
+  } else if (fragmentReads && !template.gl!.fragment.includes('{{storeAccess}}')) {
     missing = '{{storeAccess}} in its fragment source';
   }
 

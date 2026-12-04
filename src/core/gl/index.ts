@@ -1,4 +1,5 @@
 // Auto-generated code, do not edit manually
+export * from './bits/meshVertexBitGl';
 export * from './bits/morphTargetBitGl';
 export * from './bits/shadowBitGl';
 export * from './bits/skinningBitGl';

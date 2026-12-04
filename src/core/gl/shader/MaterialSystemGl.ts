@@ -41,6 +41,7 @@ import type { ShaderBitTemplate } from '../../shader/ShaderBitTemplate';
 import type { ShaderCompilerPlugin } from '../../shader/ShaderCompilerPlugin';
 import { ShaderDescriptor } from '../../shader/ShaderDescriptor';
 import { NORMAL_MAP } from '../../textures/DefaultTextures';
+import { meshVertexBitGl } from '../bits/meshVertexBitGl';
 import { morphTargetBitGl, morphTargetNormalBitGl } from '../bits/morphTargetBitGl';
 import { shadowBitsGl } from '../bits/shadowBitGl';
 import { skinningBitGl } from '../bits/skinningBitGl';
@@ -63,47 +64,15 @@ const MATERIAL_PLUGINS: ShaderCompilerPlugin[] = [
 ];
 
 /**
- * Mirrors the WGSL template in `MaterialSystemGpu`, so bits see the same locals in the same slots. The world normal
- * divides by each column's squared length, exact for rotation and scale and cheaper than an inverse.
+ * `{{source}}` takes a pipe's vertex stage, as `{{vertexSource}}` does in the WGSL template in `MaterialSystemGpu`;
+ * `meshVertexBitGl` fills it for meshes
  */
 const glVertexTemplate = `#version 300 es
 
 {{header}}
 {{textureGetters}}
 
-void main() {
-  mat4 modelMatrix;
-
-  vec4 position;
-  vec3 normal = vec3(0.0, 0.0, 1.0);
-  vec3 tangent = vec3(0.0);
-  vec2 uv = vec2(0.0);
-
-  {{input}}
-
-  {{storeAccess}}
-
-  {{beforeTransform}}
-
-  vec4 worldPosition = modelMatrix * position;
-  mat3 modelMatrix3 = mat3(modelMatrix);
-
-  vec3 normalScale = 1.0 / vec3(
-    dot(modelMatrix3[0], modelMatrix3[0]),
-    dot(modelMatrix3[1], modelMatrix3[1]),
-    dot(modelMatrix3[2], modelMatrix3[2])
-  );
-  vec3 worldNormal = modelMatrix3 * (normal * normalScale);
-  gl_Position = uViewProjectionMatrix * worldPosition;
-
-  {{afterTransform}}
-
-  {{end}}
-
-  vPosition = worldPosition.xyz;
-  vNormal   = worldNormal;
-  vUV       = uv;
-}`;
+{{source}}`;
 
 /**
  * Mirrors the WGSL template in `MaterialSystemGpu`, premultiplying the output for pixi's `'normal'` blend. The
@@ -225,6 +194,7 @@ export class MaterialSystemGl {
     glslOptions: CompileGlslSourceOptions = { useLocations: false },
   ): { shader: Shader; bindsMaterial: boolean } {
     const finalBits: ShaderBit[] = [meshPipeBitGl];
+    if (descriptor.template!.gl!.vertex.includes('{{source}}')) finalBits.push(meshVertexBitGl);
     let key = '';
     if (descriptor.includeGlobal ?? true) {
       finalBits.push(globalBitGl);

@@ -1,15 +1,17 @@
 import { GeometryDataStruct } from '../../shader/bits/shaderStructs';
 import type { ShaderBit } from '../../shader/ShaderBit';
+import { meshVertexBitGpu } from './meshVertexBitGpu';
 
 /**
- * WebGPU twin of `morphTargetBitGl`, reading `uMorphStorage` as `MorphStoreBuffer` lays it out. The
- * template must declare `@builtin(vertex_index) vid`. The `weight != 0` branch is uniform per instance, so it stays.
+ * WebGPU twin of `morphTargetBitGl`, reading `uMorphStorage` as `MorphStoreBuffer` lays it out. `vid` and
+ * `renderable` come from `meshVertexBitGpu`. The `weight != 0` branch is uniform per instance, so it stays.
  */
 function createMorphTargetBitGpu(hasNormals: boolean): ShaderBit {
   const stride = hasNormals ? 8 : 4;
 
   return {
     name: hasNormals ? 'morphTargetNormal' : 'morphTarget',
+    requires: [meshVertexBitGpu],
     structs: {
       GeometryData: GeometryDataStruct,
     },
