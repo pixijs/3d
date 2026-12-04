@@ -1,25 +1,38 @@
 import { getApp, renderFrame } from '@test-utils';
-import { Geometry, Shader, State, UniformGroup } from 'pixi.js';
-import type { Renderer, WebGLRenderer, WebGPURenderer } from 'pixi.js';
+import { Geometry, RenderTexture, Shader, State } from 'pixi.js';
+import type { Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { DrawModeBit } from '~/core/DrawPipe';
 import type { DrawPipe, PipeDraw } from '~/core/DrawPipe';
+import type { RenderGraph } from '~/core/render-graph/RenderGraph';
+import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { RenderSession } from '~/core/render-passes/RenderSession';
+import { Pass3D } from '~/post-processing/Pass3D';
+import type { PassContext, SceneStage } from '~/post-processing/Pass3D';
+import { Camera3D } from '~/scene/cameras/Camera3D';
 import { View3D } from '~/scene/View3D';
 
 const SIZE = 64;
 const CENTER = ((SIZE / 2) * SIZE + SIZE / 2) * 4;
 const MAGENTA = [255, 0, 255, 255];
 
+class FeedPass extends Pass3D {
+  public readonly stage: SceneStage = 'beforeOpaque';
+
+  constructor(private readonly _camera: Camera3D) {
+    super();
+  }
+
+  public build(graph: RenderGraph, ctx: PassContext): void {
+    graph.addPass(new ForwardRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera }));
+  }
+}
+
 class MagentaTrianglePipe implements DrawPipe {
   public readonly modes = DrawModeBit.SHADED;
   public unloads = 0;
-
-  private readonly _uniforms = new UniformGroup({
-    uViewProjection: { value: new Float32Array(16), type: 'mat4x4<f32>' },
-  });
 
   private readonly _geometry = new Geometry({
     attributes: { aPosition: { buffer: [-2, -2, 0, 2, -2, 0, 0, 2, 0], format: 'float32x3' } },
@@ -29,9 +42,9 @@ class MagentaTrianglePipe implements DrawPipe {
     gl: {
       vertex: /* glsl */ `#version 300 es
         in vec3 aPosition;
-        uniform mat4 uViewProjection;
+        uniform mat4 uViewProjectionMatrix;
         void main() {
-          gl_Position = uViewProjection * vec4(aPosition, 1.0);
+          gl_Position = uViewProjectionMatrix * vec4(aPosition, 1.0);
         }`,
       fragment: /* glsl */ `#version 300 es
         precision mediump float;
@@ -44,10 +57,15 @@ class MagentaTrianglePipe implements DrawPipe {
       vertex: {
         entryPoint: 'mainVertex',
         source: /* wgsl */ `
-          struct PipeUniforms { uViewProjection: mat4x4<f32> }
-          @group(0) @binding(0) var<uniform> pipeUniforms: PipeUniforms;
+          struct Camera {
+            uCameraPosition: vec3<f32>,
+            uViewMatrix: mat4x4<f32>,
+            uProjectionMatrix: mat4x4<f32>,
+            uViewProjectionMatrix: mat4x4<f32>,
+          }
+          @group(0) @binding(0) var<uniform> camera: Camera;
           @vertex fn mainVertex(@location(0) aPosition: vec3<f32>) -> @builtin(position) vec4<f32> {
-            return pipeUniforms.uViewProjection * vec4<f32>(aPosition, 1.0);
+            return camera.uViewProjectionMatrix * vec4<f32>(aPosition, 1.0);
           }`,
       },
       fragment: {
@@ -58,7 +76,7 @@ class MagentaTrianglePipe implements DrawPipe {
           }`,
       },
     },
-    resources: { pipeUniforms: this._uniforms },
+    resources: {},
   });
 
   private readonly _state = new State();
@@ -75,12 +93,8 @@ class MagentaTrianglePipe implements DrawPipe {
   public draw(draw: PipeDraw, session: RenderSession): void {
     if (draw.passBit !== RenderPassBit.OPAQUE) return;
 
-    this._uniforms.uniforms.uViewProjection.set(draw.cameraData.viewProjection.elements);
-    (session.renderer as WebGLRenderer | WebGPURenderer).encoder.draw({
-      geometry: this._geometry,
-      shader: this._shader,
-      state: this._state,
-    });
+    this._shader.groups[0] = draw.cameraData.bindGroup;
+    session.renderer.encoder.draw({ geometry: this._geometry, shader: this._shader, state: this._state });
   }
 
   public renderableCount(): number {
@@ -139,6 +153,42 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect([...pixels.subarray(CENTER, CENTER + 4)]).toEqual(MAGENTA);
 
         view3d.destroy({ children: true });
+      } finally {
+        app.destroy();
+      }
+    });
+
+    it('draws each camera of a frame from that camera', async () => {
+      const app = await getApp<Renderer>({
+        id: `view3d-pipes-cameras-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE },
+      });
+
+      try {
+        const feed = RenderTexture.create({ width: SIZE, height: SIZE });
+        const feedCamera = new Camera3D({ renderTexture: feed });
+        feedCamera.position.set(0, 0, -5);
+
+        const view3d = new View3D({
+          width: SIZE,
+          height: SIZE,
+          passes: [new FeedPass(feedCamera)],
+          pipes: [new MagentaTrianglePipe()],
+        });
+        view3d.camera.position.set(0, 0, 5);
+        view3d.root.addChild(feedCamera);
+        app.stage.addChild(view3d);
+
+        const pixels = await renderFrame(app);
+        const feedPixels = app.renderer.extract.pixels({ target: feed }).pixels;
+
+        expect([...pixels.subarray(CENTER, CENTER + 4)], 'the view camera faces the triangle').toEqual(MAGENTA);
+        expect([...feedPixels.subarray(CENTER, CENTER + 4)], 'the feed camera faces away from it').toEqual([
+          0, 0, 0, 0,
+        ]);
+
+        view3d.destroy({ children: true });
+        feed.destroy(true);
       } finally {
         app.destroy();
       }

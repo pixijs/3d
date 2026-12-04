@@ -286,7 +286,7 @@ export class FullscreenPass extends RenderPass {
     const texelLanes = this._fxhUniforms.uniforms.uFxTexel as Float32Array;
     texelLanes[0] = 1 / session.activeViewport.width;
     texelLanes[1] = 1 / session.activeViewport.height;
-    const frontFaceInverted = (session.renderer as WebGLRenderer | WebGPURenderer).renderTarget.isFrontFaceInverted();
+    const frontFaceInverted = session.renderer.renderTarget.isFrontFaceInverted();
     texelLanes[2] = (this._isWebGL ? 0 : 1) ^ (frontFaceInverted !== session.defaultFrontFaceInverted ? 1 : 0);
     texelLanes[3] = session.activeViewport.width / session.viewport.width;
 

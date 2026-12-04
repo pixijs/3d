@@ -32,7 +32,12 @@ export interface PipeDraw {
   passBit: number;
   /** One {@link DrawModeBit}: `DEPTH` for a shadow map, `SHADED` for a forward pass */
   mode: number;
-  /** The camera to draw from; for a shadow map, one cascade of the light */
+  /**
+   * The camera to draw from; for a shadow map, one cascade of the light
+   *
+   * Every pipe gets it, in every pass. Its {@link CameraData#bindGroup | bindGroup} is the same
+   * camera as a shader binds it.
+   */
   cameraData: CameraData;
   /** What to cull against: the camera's {@link Camera3D#cullFrustum | cullFrustum}, or the cascade's own */
   cullFrustum: Frustum;
@@ -73,6 +78,11 @@ export function releasePipeDraw(draw: PipeDraw): void {
  *
  * A pipe brings its own geometry and shaders, and draws with pixi's `renderer.encoder`. Only
  * `modes`, `hasDraws`, `draw` and the two `renderable` methods are required.
+ *
+ * Every call brings the pass's camera, as {@link PipeDraw#cameraData}. Bind its
+ * {@link CameraData#bindGroup | bindGroup} in your shader rather than copying a matrix into
+ * uniforms of your own. On WebGPU a frame's draws all run after its last uniform write, so a
+ * copied matrix draws every camera, and every shadow cascade, from the last one written.
  * @example
  * ```ts
  * class MyPipe implements DrawPipe {
@@ -85,9 +95,8 @@ export function releasePipeDraw(draw: PipeDraw): void {
  *   public draw(draw: PipeDraw, session: RenderSession): void {
  *     if (draw.passBit !== RenderPassBit.OPAQUE) return;
  *
- *     myUniforms.uniforms.uViewProjection.set(draw.cameraData.viewProjection.elements);
- *     const renderer = session.renderer as WebGLRenderer | WebGPURenderer;
- *     renderer.encoder.draw({ geometry: myGeometry, shader: myShader, state: myState });
+ *     myShader.groups[0] = draw.cameraData.bindGroup;
+ *     session.renderer.encoder.draw({ geometry: myGeometry, shader: myShader, state: myState });
  *   }
  *
  *   public renderableCount(): number {

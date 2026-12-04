@@ -7,8 +7,6 @@ import type {
   RenderTarget,
   RgbaArray,
   TEXTURE_FORMATS,
-  WebGLRenderer,
-  WebGPURenderer,
   TextureSource,
 } from 'pixi.js';
 
@@ -946,7 +944,7 @@ export class RenderGraph {
   public execute(session: RenderSession): void {
     this._maybeResetRenderTargetCache(session);
     this._prepareDefaultTarget(session);
-    const renderer = session.renderer as WebGLRenderer | WebGPURenderer;
+    const renderer = session.renderer;
     const pipe = renderer.renderPipes.view3d;
 
     const savedBind = (this._savedBind = renderer.renderTarget.getBindState(this._savedBind));
@@ -1235,7 +1233,7 @@ export class RenderGraph {
 
   /** Runs before the frame takes any pooled texture, so a view over the limit throws holding nothing */
   private _assertAttachmentLimits(session: RenderSession): void {
-    const renderer = session.renderer as WebGLRenderer | WebGPURenderer;
+    const renderer = session.renderer;
     for (let i = 0; i < this._passes.length; i++) {
       const ap = this._passes[i];
       if (ap.colorHandles.length < 2) continue;

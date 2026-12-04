@@ -1,6 +1,6 @@
 # Pipes: to do
 
-**Status, 4 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. Done: both "Before" items, steps 1 to 3, and 4a's first commit, which Mat passed on 4 December. Next: 4a's second commit, which makes the camera's bind group public, then 4b, then 4c to 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
+**Status, 4 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. Done: both "Before" items, steps 1 to 3 and 4a, which Mat passed on 4 December. Next: 4b, starting with its first piece, then 4c to 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
 
 Read this file first at the start of a step. Update it in the same commit as each change. A tick means done and committed on this branch.
 
@@ -14,7 +14,7 @@ The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned
 | 1      | `c81096cb`, `a43c0a4a`                  | `e2341644`    |
 | 2      | `5a4aa901` to `4e42c9b3`, eight commits | `a43c0a4a`    |
 | 3      | `f2d005b5` to `d1339561`, three commits | `4e42c9b3`    |
-| 4a     | the commit that adds this row           | `d1339561`    |
+| 4a     | `ad724303`, then the commit after it    | `d1339561`    |
 
 `c1836c86`, between step 1's two commits, only adds the `b256-shadows` and `b64-shadows` bench variants. Neither gives a clean reading on WebGPU. Mat keeps it for now, as of 3 December.
 
@@ -100,8 +100,8 @@ No visual change, so it passes the gate of steps 1 to 3. Mat reviewed it on 4 De
 - [x] Let code outside the engine give a view its pipes: the `pipes` option of `View3D`
 - [x] Revisit the "no meshes" early return in both `execute` methods: it now returns only when the mesh pipe is the view's only pipe
 - [x] Tests: `src/scene/__tests__/view3DPipes.test.ts` draws a triangle from an added pipe in a view with no meshes, through unload too, on both backends
-- [ ] Make `CameraData.bindGroup` public, with its fields in order, and say in the docs that every pipe gets it. A pipe that binds it draws each camera of a frame from that camera, on WebGPU too
-- [ ] Type `RenderSession.renderer` as `WebGLRenderer | WebGPURenderer`, so a pipe reaches `encoder.draw` with no cast
+- [x] Make `CameraData.bindGroup` public, with its first four fields in order, and say in the docs of `PipeDraw` and `DrawPipe` that every pipe gets it. `view3DPipes.test.ts` binds it and draws two cameras in one frame, each from its own camera, on both backends
+- [x] Type `RenderSession.renderer` as `WebGLRenderer | WebGPURenderer`, so a pipe reaches `encoder.draw` with no cast
 
 What 4a decided, for the review:
 
@@ -109,19 +109,19 @@ What 4a decided, for the review:
 - The view keeps one list, `view3d._pipes`: its mesh pipe first, then the option's pipes. Mat asked for one list in the same review. `View3D._ensureInitialized` puts the mesh pipe first and `View3D.unload` takes it out. `View3D.unload` calls `unload` on a pipe from the option and keeps it, and destroys only the mesh pipe.
 - Only `modes`, `hasDraws`, `draw`, `renderableCount` and `renderableBounds` are required. `update`, `prepare`, `invalidateDrawCaches`, `invalidateBundleCaches` and `unload` are optional, and `destroy` left the interface.
 - `renderableCount` and `renderableBounds` stay required and keep their pointer to #90.
-- `CameraData` shows `position`, `view`, `projection` and `viewProjection`. Its bind group goes public in 4a's second commit, and the rest stays internal.
+- `CameraData` shows `position`, `view`, `projection`, `viewProjection` and `bindGroup`. The rest stays internal. The docs list the block's first four fields, the ones a pipe reads; the six after them are for the engine's own shaders.
 - `PipeDraw` hides `cullResults` and `cullIndex`, the mesh pipe's cull state, until gap 1.
 - A pipe draws with pixi's own `renderer.encoder` and its own shader. It can't use the engine's materials or lighting until 4b.
 - No guide yet. That is 4d.
 
 The example, `examples/shaders_custom-pipe`, is written and not committed. Mat said on 4 December to commit 4a without it. It waits for 4b's first piece, so it reads the camera from the engine's own block and teaches no copied matrix. It then goes in its own commit. Its pipe draws a grid of lines under a clay cube, which hides the lines behind it. It is the first use of 4a from outside `src`, and `npm run test:example-shots -- shaders_custom-pipe` passes on WebGPU and WebGL.
 
-Rough edges the example showed. None is fixed:
+Rough edges the example showed. 4a's second commit fixed the first two, and the rest are open:
 
-- Reaching `encoder.draw` takes a cast, since `session.renderer` is typed as pixi's `Renderer`. Typing it as `WebGLRenderer | WebGPURenderer`, as the `graph` option does, would remove it.
+- Fixed: reaching `encoder.draw` took a cast, since `session.renderer` was typed as pixi's `Renderer`.
+- Fixed: one camera only on WebGPU. A pipe that keeps the camera matrix in its own uniform group draws every camera of a frame with the last matrix written, since the frame's draws run after its last uniform write. Measured on 4 December: a second camera's pass drew with the main camera's matrix on WebGPU and was right on WebGL. The camera's own bind group is the fix, and it is public now. A pipe with `DrawModeBit.DEPTH` meets this at once, since four cascades are four cameras.
 - A pipe with no shadows still writes `renderableCount` and `renderableBounds`. That is #90.
 - The pass check is written twice, in `hasDraws` and in `draw`, since every forward pass calls `draw` whatever `hasDraws` answered.
-- One camera only on WebGPU. A pipe that keeps the camera matrix in its own uniform group draws every camera of a frame with the last matrix written, since the frame's draws run after its last uniform write. Measured on 4 December: a second camera's pass drew with the main camera's matrix on WebGPU and was right on WebGL. The camera's own bind group is the fix, and 4a's second commit makes it public. A pipe with `DrawModeBit.DEPTH` meets this at once, since four cascades are four cameras.
 - A pipe can't tell what colour space its pass wants. Measured on 4 December: a pipe's 0.5 grey lands as 128 in a plain view and as 186 once the view has a `'beforeToneMapping'` effect, on both backends.
 - A pipe gets no fog, lighting or tone mapping, and writes its shader twice, in GLSL and WGSL. That is 4b.
 
@@ -134,6 +134,7 @@ Gate for 4a, against `d1339561`:
 - The captures above are from the committed tree, taken on 4 December after the review changes. Both perf readings predate those changes, which only changed how the view fills its list of pipes
 - Perf, WebGPU `transparency blend`: neutral, -0.20% (from -0.9% to +0.6%)
 - Perf, WebGL2 `b1024-shadows`: could not tell, +0.41% (from -9.9% to +9.7%), on a busy machine
+- The second commit's source diff is casts, type imports and comments, so no captures were retaken for it. `npm test` passes with 3693 tests, two more for the two-camera test. Two of its three full runs lost one test to the 15 second limit on a busy machine: the 72-frame WebGPU case in `drawListMembership.test.ts`, which takes half a second alone
 
 ### 4b: split the engine template
 

@@ -70,7 +70,34 @@ export class CameraData {
    * @internal
    */
   public readonly uniformGroup: UniformGroup;
-  /** @internal */
+  /**
+   * The camera as a shader binds it: one uniform block, filled before the pass draws
+   *
+   * Set it as one of your shader's bind groups before each draw, and every pass draws from its own
+   * camera. The block starts with these fields, in this order:
+   *
+   * - `uCameraPosition`, a `vec3<f32>`: {@link CameraData#position | position}
+   * - `uViewMatrix`, a `mat4x4<f32>`: {@link CameraData#view | view}
+   * - `uProjectionMatrix`, a `mat4x4<f32>`: {@link CameraData#projection | projection}
+   * - `uViewProjectionMatrix`, a `mat4x4<f32>`: {@link CameraData#viewProjection | viewProjection}
+   *
+   * A WGSL struct declares them in that order, as far as the last one it reads. GLSL declares only
+   * the uniforms it reads, by name. The fields after these four are for the engine's own shaders.
+   * @example
+   * ```ts
+   * const source = `
+   *   struct Camera {
+   *     uCameraPosition: vec3<f32>,
+   *     uViewMatrix: mat4x4<f32>,
+   *     uProjectionMatrix: mat4x4<f32>,
+   *     uViewProjectionMatrix: mat4x4<f32>,
+   *   }
+   *   @group(0) @binding(0) var<uniform> camera: Camera;
+   * `;
+   *
+   * myShader.groups[0] = draw.cameraData.bindGroup;
+   * ```
+   */
   public readonly bindGroup: BindGroup;
   /** The eye, in world space */
   public readonly position = new Vector3();
