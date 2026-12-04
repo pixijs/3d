@@ -19,7 +19,7 @@ describe('GLTF KHR_node_visibility', () => {
     } as unknown as GltfFormat;
 
     const descriptor: Scene3DDescriptor = {};
-    processNodes(gltf, descriptor);
+    processNodes(gltf, [], descriptor);
 
     expect(descriptor.nodes).toHaveLength(2);
     expect(descriptor.nodes![0].visible).toBeUndefined();
@@ -38,7 +38,7 @@ describe('GLTF KHR_node_visibility', () => {
     } as unknown as GltfFormat;
 
     const descriptor: Scene3DDescriptor = {};
-    processNodes(gltf, descriptor);
+    processNodes(gltf, [], descriptor);
 
     expect(descriptor.nodes![0].visible).toBeUndefined();
   });
