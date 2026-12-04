@@ -1,6 +1,6 @@
 # Pipes: to do
 
-**Status, 4 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. Done: both "Before" items, steps 1 to 3 and 4a, which Mat passed on 4 December. Next: 4b, starting with its first piece, then 4c to 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
+**Status, 4 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. Done: both "Before" items, steps 1 to 3, 4a, and 4b's first piece, which Mat said to commit on 4 December. Next: the split of the engine template, which is planned and waits for Mat's go, then the rest of 4b and 4c to 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
 
 Read this file first at the start of a step. Update it in the same commit as each change. A tick means done and committed on this branch.
 
@@ -8,13 +8,14 @@ The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned
 
 ## Where each step is
 
-| Step   | Commits                                 | Compared with |
-| ------ | --------------------------------------- | ------------- |
-| Before | `54be3853`, `e2341644`                  | `27e48479`    |
-| 1      | `c81096cb`, `a43c0a4a`                  | `e2341644`    |
-| 2      | `5a4aa901` to `4e42c9b3`, eight commits | `a43c0a4a`    |
-| 3      | `f2d005b5` to `d1339561`, three commits | `4e42c9b3`    |
-| 4a     | `ad724303`, then the commit after it    | `d1339561`    |
+| Step   | Commits                                  | Compared with |
+| ------ | ---------------------------------------- | ------------- |
+| Before | `54be3853`, `e2341644`                   | `27e48479`    |
+| 1      | `c81096cb`, `a43c0a4a`                   | `e2341644`    |
+| 2      | `5a4aa901` to `4e42c9b3`, eight commits  | `a43c0a4a`    |
+| 3      | `f2d005b5` to `d1339561`, three commits  | `4e42c9b3`    |
+| 4a     | `ad724303`, `c26e2a14`                   | `d1339561`    |
+| 4b     | first piece: the commit after `c26e2a14` | `c26e2a14`    |
 
 `c1836c86`, between step 1's two commits, only adds the `b256-shadows` and `b64-shadows` bench variants. Neither gives a clean reading on WebGPU. Mat keeps it for now, as of 3 December.
 
@@ -114,7 +115,7 @@ What 4a decided, for the review:
 - A pipe draws with pixi's own `renderer.encoder` and its own shader. It can't use the engine's materials or lighting until 4b.
 - No guide yet. That is 4d.
 
-The example, `examples/shaders_custom-pipe`, is written and not committed. Mat said on 4 December to commit 4a without it. It waits for 4b's first piece, so it reads the camera from the engine's own block and teaches no copied matrix. It then goes in its own commit. Its pipe draws a grid of lines under a clay cube, which hides the lines behind it. It is the first use of 4a from outside `src`, and `npm run test:example-shots -- shaders_custom-pipe` passes on WebGPU and WebGL.
+The example, shaders_custom-pipe under examples, is written and not committed. Mat said twice on 4 December to commit without it, for 4a and for 4b's first piece. It compiles its shader with that piece, so it reads the camera from the engine's own block and copies no matrix. It goes in its own commit on Mat's go. Its pipe draws a grid of lines under a clay cube, which hides the lines behind it. It is the first use of 4a from outside `src`, and `npm run test:example-shots -- shaders_custom-pipe` passes on WebGPU and WebGL.
 
 Rough edges the example showed. 4a's second commit fixed the first two, and the rest are open:
 
@@ -138,12 +139,53 @@ Gate for 4a, against `d1339561`:
 
 ### 4b: split the engine template
 
-Mat passed 4a on 4 December, so 4b starts once 4a's second commit is in. Keep the gate of steps 1 to 3 if it can hold: every mesh shader source matches its parent byte for byte.
+4b started on 4 December, after Mat passed 4a. Keep the gate of steps 1 to 3 if it can hold: every mesh shader source matches its parent byte for byte.
 
-- [ ] First piece, in the order Mat set on 4 December: a pipe compiles a template of its own through the engine's compiler, with `cameraBit` and the global bit included, so its shader reads the camera's block and declares none of it
-- [ ] Split the engine template into a pipe's vertex half and a shared fragment half. Mat agreed option A on 3 December: a {{vertexSource}} hole in the template, filled by a meshVertexBit, one per backend. The skinning and morph bits require it
+- [x] First piece, in the order Mat set on 4 December: a pipe compiles a template of its own through the engine's compiler, with `cameraBit` and the global bit included, so its shader reads the camera's block and declares none of it
+- [ ] Split the engine template into a pipe's vertex half and a shared fragment half. Mat agreed option A on 3 December: a {{vertexSource}} hole in the template, filled by a meshVertexBit, one per backend. The skinning and morph bits require it. Planned and not started: see "The split, as planned" below
+- [ ] Give a pipe the call that compiles its vertex bit with a material, on the shared fragment half. Not designed yet
 - [ ] `anisotropyBit` and `tangentNormalMappingBit` read `aTangent.w` from the mesh's vertex input, not from a local. Decide what a second pipe's vertex half supplies there
 - [ ] Say what colour space a pipe's fragment code writes, with and without a `'beforeToneMapping'` effect. See the rough edges under 4a
+
+4b's first piece, as committed:
+
+- The renderer's material system is public, tagged `@advanced`: `MaterialSystemGpu` and `MaterialSystemGl`, both reached as `renderer.material3d`. Mat asked for this on 4 December, in place of a free function. A pipe calls `session.renderer.material3d.compileViewShader(bits, template)`, the method the sky and the fullscreen effects already use. Nothing new compiles.
+- `compileViewShader` is the only public member. `batcher`, the shader cache, `computeBatchKey`, `compileShader`, `ensurePassShader`, `ensureMergedShader`, `compileIsolatedShader`, the constructor and `destroy` are `@internal`: the first six take or hold the mesh draw path's own types, no code outside the engine has a use for `compileIsolatedShader` yet, and pixi calls the last two. The docs live on `MaterialSystemGpu`, and `MaterialSystemGl` links to them.
+- The compiler always adds `cameraBit` and the global bit, as it does for the sky and the effects. A pipe has no switch for either. A pipe that wants neither still has a plain pixi shader, as 4a allows.
+- The pipe binds its groups itself before each draw: `session.globalBindGroup` at 0, its pass's `CameraData.bindGroup` at 1, then its own. The template lists `global` and `camera` first, and `assertBindGroups` names the fix when it doesn't.
+- The global group costs a pipe's shader texture slots: it declares six sampled textures and three samplers, against WebGPU's default of sixteen of each per stage.
+- The shader is for one renderer. The pipe compiles it on first draw and keeps it. Nothing caches it.
+- Test: `src/core/shader/__tests__/compileViewShader.test.ts` draws a pipe from two cameras in one frame and reads the view's exposure, through `renderer.material3d`, on both backends.
+- The uncommitted example uses it. `npm run test:example-shots -- shaders_custom-pipe` passes against the same reference image as before: 0 pixels on WebGPU, 0.19% on WebGL.
+
+Gate for 4b's first piece, against `c26e2a14`:
+
+- The four source files it changes emit the same JavaScript as their parent once comments are stripped, so no shader, draw or pixel the engine already makes can change
+- `npm test`: pass, 3695 tests, two more for the new test. Its first run died in the browser tests when another workspace started a suite of its own. Lint, types, docs and the unused check had passed, and the test stage passed when run again on its own
+- Shader sources: 5283 of 5283 identical. The two new tests add four keys
+- Draw submissions: 3690 of 3690 identical, with the one key on the noisy list left out. The two new tests add four keys
+- Pixels: match. 572 of 586 images are the same in every run, and 13 flicker on the parent. Three glTF scenes on WebGPU differed in the full run: `gltf-compare-anisotropy` made an image ten earlier captures also make, and `gltf-car-concept` and `gltf-iridescence-metallic-spheres` each made an earlier tree's image in three reruns of three
+- Perf: not run. No code that runs changed, and the machine was busy
+
+Open in this piece, for Mat:
+
+- Whether a pipe should be able to leave the global group out, to get its texture slots back. Not built. `compileIsolatedShader` is the compile with neither engine group, and it could go public the day a pipe needs it.
+
+The split, as planned. No code yet, and Mat reviews the plan first. The plan page is 4b-template-split.html in the folder .pipes-proof:
+
+- The WGSL vertex entry point leaves the template in `MaterialSystemGpu.ts` for a new mesh vertex bit in `src/core/gpu/bits`, cut out as it is. The template keeps its declarations, the hole and the fragment entry point. The GLSL vertex `main` leaves the vertex template in `MaterialSystemGl.ts` the same way, for a bit in `src/core/gl/bits`, and its hole is {{source}}.
+- A bit fills the hole from its `vertex.source`, by the rule every slot follows. `fillTemplateSlots` already fills slots inside a slot's code on the next pass, so the slots inside the mesh's vertex text get the code they get today.
+- The mesh compile, `compileShader` on each material system, adds the mesh vertex bit when the template has the hole.
+- `assertInstanceSlots` looks for the store access slot in the template text, and that slot moves into the bit. The check has to read the hole's code too.
+- On WebGL the mesh store read is already a bit, `instanceFetchBitGl`, and stays one.
+- The gate is the no-change gate, against the commit of 4b's first piece. Its capture is s4b1-a in the folder .pipes-proof.
+
+Open in the plan, for Mat:
+
+- Whether the split step also gives a pipe its compile call. The plan says no: the split alone, then the call as its own piece.
+- The call's shape. The plan's pick is one method on the material system that takes a material, the pass and the pipe's vertex bits.
+- `requires` on the skinning and morph bits has one effect: a pass's own mesh template that copies the vertex stage gets an unused slot warning when it draws a skinned or morphed mesh. No engine code or test does that. The plan keeps `requires`.
+- Whether `instanceFetchBitGl` folds into the WebGL mesh vertex bit. The plan leaves it.
 
 ### 4c: GrassPipe
 

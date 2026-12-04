@@ -513,11 +513,13 @@
             <li>Public DrawPipe, with the types its methods take</li>
             <li>A <code>pipes</code> option on the view, fixed at construction</li>
             <li>The "no meshes" early return, revisited</li>
+            <li>The camera's bind group, public, so each camera draws from its own</li>
           </ul>
         </div>
         <div class="card later">
           <b>4b. Split the engine template</b>Keeps the no-change gate if it can
           <ul>
+            <li>First, a pipe compiles its own template through the engine's compiler, camera included</li>
             <li>A {{vertexSource}} hole in the template</li>
             <li>A mesh vertex bit fills it, one per backend. Skinning and morph require it</li>
             <li>A second pipe fills it with its own vertex code</li>

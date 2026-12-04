@@ -250,7 +250,16 @@ function assertStageBindingBudget(
   }
 }
 
-/** @internal */
+/**
+ * The 3D shader compiler of a WebGPU renderer, reached as `renderer.material3d`
+ *
+ * It builds the shaders the engine draws with.
+ * {@link MaterialSystemGpu#compileViewShader | compileViewShader} is the one method to call
+ * yourself: it compiles a shader of your own that draws in a {@link View3D}, as a {@link DrawPipe}
+ * needs. A WebGL renderer has {@link MaterialSystemGl} under the same name, with the same method.
+ * @category rendering
+ * @advanced
+ */
 export class MaterialSystemGpu {
   /** @ignore */
   public static extension = {
@@ -258,16 +267,20 @@ export class MaterialSystemGpu {
     name: 'material3d',
   } as const;
 
+  /** @internal */
   public batcher = new Mesh3DBatcher(this);
 
   private _destroyed = false;
   private readonly _renderer: WebGPURenderer;
+  /** @internal */
   public _shaderCache = new Map<string, { shader: Shader; bindsMaterial: boolean }>();
 
+  /** @internal */
   constructor(renderer: WebGPURenderer) {
     this._renderer = renderer;
   }
 
+  /** @internal */
   public computeBatchKey(item: Mesh3DData, bit: number): number {
     const cache = item._passCache[bit];
     return this._renderer.pipeline.getPipelineKey(
@@ -279,12 +292,72 @@ export class MaterialSystemGpu {
     );
   }
 
+  /**
+   * Compiles a shader that draws in a {@link View3D}, from a template and bits of your own
+   *
+   * The compiler adds the engine's `global` and `camera` bind groups, so the code reads
+   * `camera.uViewProjectionMatrix` or `global.uExposure` in WGSL, and `uViewProjectionMatrix` or
+   * `uExposure` in GLSL, and declares neither. The template lists them first, as
+   * `{ name: 'global', ubo: true }` and `'camera'`, then its own groups. Before each draw, set
+   * `shader.groups[0]` to {@link RenderSession#globalBindGroup}, `shader.groups[1]` to the
+   * {@link CameraData#bindGroup | bindGroup} of the camera to draw from, and the rest to bind
+   * groups of your own; the shader is for this renderer only, so compile it once and keep it.
+   * @example
+   * ```ts
+   * const myBit: ShaderBit = {
+   *   name: 'myPipe',
+   *   attributes: { aPosition: 'float32x3' },
+   *   bindings: { mine: { uColor: 'vec3<f32>' } },
+   * };
+   *
+   * const myTemplate: ShaderBitTemplate = {
+   *   bindGroups: [{ name: 'global', ubo: true }, 'camera', 'mine'],
+   *   gpu: `
+   *     {{header}}
+   *     @vertex fn mainVertex(input: VertexInput) -> VertexOutput {
+   *       var output: VertexOutput;
+   *       output.position = camera.uViewProjectionMatrix * vec4<f32>(input.aPosition, 1.0);
+   *       return output;
+   *     }
+   *     @fragment fn mainFragment(input: FragmentInput) -> @location(0) vec4<f32> {
+   *       return vec4<f32>(mine.uColor, 1.0);
+   *     }
+   *   `,
+   *   gl: {
+   *     vertex: `#version 300 es
+   *       {{header}}
+   *       void main() {
+   *         gl_Position = uViewProjectionMatrix * vec4(aPosition, 1.0);
+   *       }
+   *     `,
+   *     fragment: `#version 300 es
+   *       {{header}}
+   *       out vec4 fragColor;
+   *       void main() {
+   *         fragColor = vec4(uColor, 1.0);
+   *       }
+   *     `,
+   *   },
+   * };
+   *
+   * const shader = session.renderer.material3d.compileViewShader([myBit], myTemplate);
+   *
+   * shader.groups[0] = session.globalBindGroup;
+   * shader.groups[1] = draw.cameraData.bindGroup;
+   * shader.groups[2] = myBindGroup;
+   * session.renderer.encoder.draw({ geometry: myGeometry, shader, state: myState });
+   * ```
+   * @param bits - The shader's bits, in the order their code fills the template's slots
+   * @param template - The shader's entry points and bind groups
+   * @returns The compiled shader, with no bind group set
+   */
   public compileViewShader(bits: ShaderBit[], template: ShaderBitTemplate): Shader {
     const gpu = compileWgslSource({ bits: [globalBitGpu, cameraBit, ...bits], template });
     assertBindGroups(gpu.bits, template);
     return Shader.from({ gpu });
   }
 
+  /** @internal */
   public compileIsolatedShader(bits: ShaderBit[], template: ShaderBitTemplate, groups: ShaderGroups): Shader {
     return Shader.from({ gpu: compileWgslSource({ bits, template }), groups });
   }
@@ -293,6 +366,7 @@ export class MaterialSystemGpu {
    * Appends the position, morph and skinning bits in that order, so skinning moves the morphed vertex,
    * and adds what it appends to the key. A shader whose bits read the material gets its layout bit.
    * The bit's name and the form join the key, so the material is checked only when the shader compiles
+   * @internal
    */
   public compileShader(
     descriptor: ShaderDescriptor,
@@ -384,6 +458,7 @@ export class MaterialSystemGpu {
   /**
    * Writes the mesh's shader, state and topology for `pass` into its pass entry, in place, since
    * other code holds the entry; it drops the merged shader, which `ensureMergedShader` rebuilds
+   * @internal
    */
   public ensurePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass, view3d: View3D): void {
     const bit = pass.bit;
@@ -442,7 +517,10 @@ export class MaterialSystemGpu {
     }
   }
 
-  /** Call after `ensurePassShader` has built the mesh's entry for `pass` this frame */
+  /**
+   * Call after `ensurePassShader` has built the mesh's entry for `pass` this frame
+   * @internal
+   */
   public ensureMergedShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass, view3d: View3D): Shader {
     const cache = mesh._passCache[pass.bit];
     if (cache.mergedShader) return cache.mergedShader;
@@ -567,6 +645,7 @@ export class MaterialSystemGpu {
   /**
    * Leaves the programs, which pixi's process-wide program cache owns; the batcher holds no GPU
    * resources, its bind groups belonging to each `DrawCommandList`
+   * @internal
    */
   public destroy(): void {
     if (this._destroyed) return;
@@ -580,7 +659,7 @@ export class MaterialSystemGpu {
 declare global {
   namespace PixiMixins {
     interface WebGPUSystems {
-      /** Compiles and caches 3D material shaders, and owns the mesh batcher */
+      /** The 3D shader compiler; see {@link MaterialSystemGpu} */
       material3d: MaterialSystemGpu;
     }
   }

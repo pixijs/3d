@@ -160,7 +160,13 @@ const template: ShaderBitTemplate = {
   },
 };
 
-/** @internal */
+/**
+ * The 3D shader compiler of a WebGL renderer, reached as `renderer.material3d`
+ *
+ * The WebGL twin of {@link MaterialSystemGpu}, with the same public method.
+ * @category rendering
+ * @advanced
+ */
 export class MaterialSystemGl {
   /** @ignore */
   public static extension = {
@@ -168,18 +174,28 @@ export class MaterialSystemGl {
     name: 'material3d',
   } as const;
 
+  /** @internal */
   public batcher = new Mesh3DBatcherGl();
 
   private _destroyed = false;
 
+  /** @internal */
   public _shaderCache = new Map<string, { shader: Shader; bindsMaterial: boolean }>();
 
+  /** @internal */
   public computeBatchKey(item: Mesh3DData, bit: number): number {
     const cache = item._passCache[bit];
 
     return packGlBatchKey(cache.shader.uid, cache.state, cache.topology);
   }
 
+  /**
+   * Compiles a shader that draws in a {@link View3D}, from a template and bits of your own, as
+   * {@link MaterialSystemGpu#compileViewShader} describes
+   * @param bits - The shader's bits, in the order their code fills the template's slots
+   * @param template - The shader's entry points and bind groups
+   * @returns The compiled shader, with no bind group set
+   */
   public compileViewShader(bits: ShaderBit[], template: ShaderBitTemplate): Shader {
     const gl = compileGlslSource({
       bits: [globalBitGl, cameraBit, ...bits],
@@ -190,6 +206,7 @@ export class MaterialSystemGl {
     return Shader.from({ gl, groups: {}, groupMap: gl.groupMap });
   }
 
+  /** @internal */
   public compileIsolatedShader(bits: ShaderBit[], template: ShaderBitTemplate, groups: ShaderGroups): Shader {
     const gl = compileGlslSource({ bits, template, useLocations: false });
     return Shader.from({ gl, groups, groupMap: gl.groupMap });
@@ -199,6 +216,7 @@ export class MaterialSystemGl {
    * Appends the mesh's position, morph and skinning bits in the order they deform the vertex, and every bit
    * added here joins the cache key. A shader whose bits read the material gets its layout bit. The bit's name
    * joins the key, so the material is checked only when the shader compiles
+   * @internal
    */
   public compileShader(
     descriptor: ShaderDescriptor,
@@ -291,6 +309,7 @@ export class MaterialSystemGl {
   /**
    * Writes the mesh's shader, state and topology for `pass` into its pass entry, in place, since
    * other code holds the entry
+   * @internal
    */
   public ensurePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass, view3d: View3D): void {
     const bit = pass.bit;
@@ -450,6 +469,7 @@ export class MaterialSystemGl {
     });
   }
 
+  /** @internal */
   public destroy(): void {
     if (this._destroyed) return;
     this._destroyed = true;
@@ -462,7 +482,7 @@ export class MaterialSystemGl {
 declare global {
   namespace PixiMixins {
     interface WebGLSystems {
-      /** The WebGL 3D material shader cache and the shared mesh batcher */
+      /** The 3D shader compiler; see {@link MaterialSystemGl} */
       material3d: MaterialSystemGl;
     }
   }
