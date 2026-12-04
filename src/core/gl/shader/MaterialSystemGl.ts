@@ -375,9 +375,9 @@ export class MaterialSystemGl {
   }
 
   /**
-   * Bits writing one slot run in list order: normal changes (flat shading, then the normal map), tint, billboard and
-   * the geometry's bits before the material's bits, `alphaOpaqueBit` after them, fog before tone mapping, and the
-   * pass's bits last. A pass's `level` then drops the bits above it, apart from the template's own. The pass's shader
+   * Bits writing one slot run in list order: normal changes (flat shading, then the normal map), tint, billboard, the
+   * geometry's bits, the material's bits, `alphaOpaqueBit`, fog, tone mapping, then the pass's output bits.
+   * A pass's `level` then drops the bits above it, apart from the template's own. The pass's shader
    * bits and the entry's `extraBits` go after, and are never dropped.
    * @returns `scratchDescriptor`, which the next call overwrites
    */

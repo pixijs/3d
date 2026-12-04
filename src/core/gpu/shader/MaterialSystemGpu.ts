@@ -455,9 +455,8 @@ export class MaterialSystemGpu {
   }
 
   /**
-   * Bits share slots and run in list order, so the order is load-bearing: normals settle before the
-   * material's bits, billboarding then the geometry's bits come before the material's, fog before tone
-   * mapping, and the pass's output bits go last.
+   * Bits share slots and run in list order, so the order is load-bearing: normals, billboard, the geometry's
+   * bits, the material's bits, fog, tone mapping, then the pass's output bits.
    * A pass's `level` then drops the bits above it, apart from the template's own. The pass's shader
    * bits and the entry's `extraBits` go after, and are never dropped
    * @returns `scratchDescriptor`, which the next call overwrites

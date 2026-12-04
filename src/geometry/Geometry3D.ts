@@ -3,7 +3,6 @@ import type { Attribute, Topology, TypedArray } from 'pixi.js';
 
 import type { GeometryDataStoreBuffer } from '../core/buffers/GeometryDataStoreBuffer';
 import type { MorphStoreBuffer } from '../core/buffers/MorphStoreBuffer';
-import { assertGeometryBit } from '../core/shader/bitRegistry';
 import type { ShaderBit } from '../core/shader/ShaderBit';
 import { Box } from '../math/shapes/Box';
 import { Sphere } from '../math/shapes/Sphere';
@@ -277,11 +276,10 @@ export interface Geometry3DOptions {
    * to its shader
    *
    * Use one for a vertex step the geometry's data needs, such as turning a ribbon to the camera or
-   * swaying grass, so any material draws the geometry right, shadow and outline included. Each bit
-   * has `level: 'shape'`, puts code only in vertex slots and `header`, and declares no `material` or
-   * `instance` bindings and no `textures`; the constructor throws, naming the bit, on one that breaks
-   * a rule. Pass a `bounds3D` that holds every place the bits move a vertex to, and expect meshes
-   * whose geometries carry different bits to draw separately.
+   * swaying grass, so any material draws the geometry right, shadow and outline included. Give each
+   * bit `level: 'shape'`, code only in vertex slots and `header`, and no `material` bindings or
+   * `textures`, since those belong to a material. Pass a `bounds3D` that holds every place the bits
+   * move a vertex to.
    * @example
    * ```ts
    * const swayBit: ShaderBit = {
@@ -490,10 +488,6 @@ export class Geometry3D extends Geometry {
 
   /**
    * The shader bits every material that draws this geometry adds; see {@link Geometry3DOptions#extraBits}
-   * @example
-   * ```ts
-   * const longer = new Geometry3D({ positions: longerPositions, extraBits: ribbon.extraBits });
-   * ```
    * @advanced
    */
   public readonly extraBits: readonly ShaderBit[];
@@ -700,8 +694,7 @@ export class Geometry3D extends Geometry {
     this._morphTargets = options.morphTargets ?? null;
     this.morphTargetCount = options.morphTargets?.length ?? 0;
     this.hasMorphNormals = this.morphTargetCount > 0 && options.morphTargets!.every((target) => !!target.normals);
-    this.extraBits = options.extraBits?.length ? options.extraBits : NO_EXTRA_BITS;
-    for (let i = 0; i < this.extraBits.length; i++) assertGeometryBit(this.extraBits[i]);
+    this.extraBits = options.extraBits ?? NO_EXTRA_BITS;
 
     this.dynamic = options.dynamic ?? false;
     if (this.dynamic && this.indexBuffer) {

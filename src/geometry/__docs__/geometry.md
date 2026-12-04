@@ -184,7 +184,7 @@ import type { ShaderBit } from '@pixi/3d';
 const swayBit: ShaderBit = {
   name: 'grassSway',
   level: 'shape',
-  // The blade's tip, high in its own y, sways most; uTime counts seconds
+  // A vertex sways further the higher it is, so keep the blades' roots at y = 0; uTime counts seconds
   gpu: { vertex: { beforeTransform: 'position.x += sin(global.uTime + position.z) * 0.1 * position.y;' } },
   gl: { vertex: { beforeTransform: 'position.x += sin(uTime + position.z) * 0.1 * position.y;' } },
 };
@@ -193,12 +193,14 @@ const grass = new Geometry3D({ positions, normals, indices, extraBits: [swayBit]
 
 const lit = new Mesh3D({ geometry: grass, material: new Material3D({ baseColor: 0x5a8f3c }) });
 const unlit = new Mesh3D({ geometry: grass, material: new FlatMaterial({ baseColor: 0x5a8f3c }) });
+
+unlit.position.x = 2; // in the same place, one would hide the other
 view3d.root.addChild(lit, unlit); // both sway
 ```
 
-A geometry bit says only where the surface is, and the material still decides its colour. So each bit has `level: 'shape'` and puts its code only in vertex slots and `header`. It declares no `material` or `instance` bindings and no `textures`, since those belong to a material and a geometry is shared between materials. It reads per-vertex values from an attribute it declares instead. The constructor throws, naming the bit, when one breaks a rule. The bits are fixed once the geometry is built.
+A geometry bit says only where the surface is, and the material still decides its colour. So each bit has `level: 'shape'` and puts its code only in vertex slots and `header`. It declares no `material` bindings and no `textures`, since those belong to a material and a geometry is shared between materials. It reads per-vertex values from an attribute it declares instead, such as `aColor1`, which {@link Geometry3DOptions#colors1 | colors1} fills. It can also read a {@link BatchedMesh3D} slot's `instance` fields, and then only a batch with those fields in its {@link BatchedMesh3DOptions#instanceData | instanceData} draws the geometry. The bits are fixed once the geometry is built. The glTF loader builds a model's geometries without bits, so give a loaded model's materials the bit instead, with {@link BaseMaterial3D#clone | clone}.
 
-Shadows and outlines follow the bits, as they follow any bit with `level: 'shape'`. Culling and the shadow's fit still use the geometry's bounds, so pass a {@link Geometry3DOptions#bounds3D | bounds3D} that holds every place the bit can move a vertex to. Meshes whose geometries carry different bits compile different shaders and draw separately.
+Shadows and outlines follow the bits, as they follow any bit with `level: 'shape'`. Culling still uses the geometry's bounds, and so does the [shadow box](../../scene/__docs__/shadows.md#shadow-bounds) that a directional light fits around the casters by default. So pass a {@link Geometry3DOptions#bounds3D | bounds3D} that holds every place the bit can move a vertex to.
 
 ## Querying a mesh's triangles
 

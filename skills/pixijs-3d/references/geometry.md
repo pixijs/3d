@@ -166,14 +166,16 @@ Normals are stored quantized (`Int16Array`, 4 per vertex, 32767 = 1) by default.
 
 ## A vertex shader step on the geometry: extraBits
 
-When the shape itself needs a vertex step (grass swaying, a strip turning to the camera), put the `ShaderBit` in the geometry's `extraBits`, not the material's: every material that draws the geometry then adds it, and shadows and outlines follow it. Fixed at construction; built-ins accept it too. The constructor throws, naming the bit, unless each bit has `level: 'shape'`, code only in `vertex` slots and `header`, no `material` or `instance` bindings and no `textures`. Read per-vertex values from an attribute the bit declares, and `uTime` for time. Pass a `bounds3D` that holds every place the bit moves a vertex to, or culling and the shadow fit clip it. Meshes on geometries with different bits draw separately.
+When the shape itself needs a vertex step (grass swaying, a strip turning to the camera), put the `ShaderBit` in the geometry's `extraBits`, not the material's: every material that draws the geometry then adds it, and shadows and outlines follow it. Fixed at construction; built-ins accept it too. A loaded model's geometries are already built, so give its materials the bit instead: `model.materials = (m) => m.clone({ extraBits: [swayBit] })`. Give each bit `level: 'shape'`, or shadows and outlines draw the unmoved shape. Put its code only in `vertex` slots and `header`, and give it no `material` bindings or `textures`, since those belong to a material. Read per-vertex values from an attribute the bit declares, such as `aColor1`, which the `colors1` option fills. Read time from `uTime`. Pass a `bounds3D` that holds every place the bit moves a vertex to, or the mesh can vanish near the screen's edge and its shadow can be cut off.
 
 ```ts
 const swayBit: ShaderBit = {
   name: 'grassSway',
   level: 'shape',
-  gpu: { vertex: { beforeTransform: 'position.x += sin(global.uTime + position.z) * 0.1 * position.y;' } },
-  gl: { vertex: { beforeTransform: 'position.x += sin(uTime + position.z) * 0.1 * position.y;' } },
+  // uv.y is 0 at a plane's bottom edge (1 with flipV), so the root stays put
+  // modelMatrix[3] is the mesh's or slot's world position, so blades at different x sway out of step
+  gpu: { vertex: { beforeTransform: 'position.x += sin(global.uTime + modelMatrix[3].x) * 0.1 * uv.y;' } },
+  gl: { vertex: { beforeTransform: 'position.x += sin(uTime + modelMatrix[3].x) * 0.1 * uv.y;' } },
 };
 const blade = new PlaneGeometry({ width: 0.1, height: 1, heightSegments: 4, extraBits: [swayBit] });
 const grass = new Mesh3D({ geometry: blade, material: new Material3D({ baseColor: 0x5a8f3c, doubleSided: true }) });

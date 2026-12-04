@@ -5,11 +5,13 @@ import { describe, expect, it } from 'vitest';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
-import { Geometry3D } from '~/geometry/Geometry3D';
+import type { Geometry3D } from '~/geometry/Geometry3D';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
+import { Matrix4 } from '~/math/matrix/Matrix4';
 import { Box } from '~/math/shapes/Box';
 import { Vector3 } from '~/math/vector/Vector3';
+import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import { DirectionalLight } from '~/scene/lights/DirectionalLight';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
@@ -23,8 +25,6 @@ const shiftBit: ShaderBit = {
   gl: { vertex: { beforeTransform: 'position.x += 3.0;' } },
 };
 
-const positions = new Float32Array([0, 1, 0, -1, -1, 0, 1, -1, 0]);
-
 function differingPixels(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
   let n = 0;
   for (let i = 0; i < a.length; i += 4) {
@@ -32,65 +32,6 @@ function differingPixels(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
   }
   return n;
 }
-
-describe('a geometry with extra bits', () => {
-  it.each<[string, ShaderBit, RegExp]>([
-    [
-      'a level other than shape',
-      { name: 'geometryExtraBitsCutout', level: 'cutout' },
-      /'geometryExtraBitsCutout'.*has level 'cutout'/,
-    ],
-    ['no level', { name: 'geometryExtraBitsNoLevel' }, /'geometryExtraBitsNoLevel'.*has level 'color'/],
-    [
-      'a fragment slot',
-      {
-        name: 'geometryExtraBitsFragment',
-        level: 'shape',
-        gl: { fragment: { material: 'albedo = vec3(1.0);' } },
-      },
-      /'geometryExtraBitsFragment'.*fragment slot 'material'/,
-    ],
-    [
-      'a material binding',
-      { name: 'geometryExtraBitsMaterial', level: 'shape', bindings: { material: { uShift: 'f32' } } },
-      /'geometryExtraBitsMaterial'.*'material' bindings/,
-    ],
-    [
-      'an instance binding',
-      { name: 'geometryExtraBitsInstance', level: 'shape', bindings: { instance: { shift: 'vec4<f32>' } } },
-      /'geometryExtraBitsInstance'.*'instance' bindings/,
-    ],
-    [
-      'a texture',
-      { name: 'geometryExtraBitsTexture', level: 'shape', textures: ['wind'] },
-      /'geometryExtraBitsTexture'.*declares textures/,
-    ],
-    [
-      'a required bit with a fragment slot',
-      {
-        name: 'geometryExtraBitsRequiring',
-        level: 'shape',
-        requires: [{ name: 'geometryExtraBitsTint', gpu: { fragment: { end: 'finalColor = vec3<f32>(1.0);' } } }],
-      },
-      /'geometryExtraBitsTint', which 'geometryExtraBitsRequiring' requires,.*fragment slot 'end'/,
-    ],
-  ])('throws, naming the bit, for %s', (_, bit, message) => {
-    expect(() => new Geometry3D({ positions, extraBits: [bit] })).toThrow(message);
-  });
-
-  it('accepts a shape bit with vertex code, a header, attributes and varyings', () => {
-    const bit: ShaderBit = {
-      name: 'geometryExtraBitsValid',
-      level: 'shape',
-      attributes: { aSide: 'float32' },
-      interStage: { vSide: 'f32' },
-      gpu: { header: 'fn side(s: f32) -> f32 { return s; }', vertex: { beforeTransform: 'position.x += 1.0;' } },
-      gl: { header: 'float side(float s) { return s; }', vertex: { beforeTransform: 'position.x += 1.0;' } },
-    };
-
-    expect(new Geometry3D({ positions, extraBits: [bit] }).extraBits).toEqual([bit]);
-  });
-});
 
 for (const preference of ['webgpu', 'webgl'] as const) {
   describe(`a geometry's extra bits when drawn (${preference})`, () => {
@@ -149,7 +90,79 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       }
     });
 
-    it('leave a geometry with none on the shader it compiled before, and give one with a bit its own', async () => {
+    it('move each batch slot where its own instance data says, shadow included', async () => {
+      const app = await getApp<Renderer>({
+        id: `geometry-extra-bits-instance-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE, backgroundColor: 0x101014 },
+      });
+
+      try {
+        const view3d = new View3D({ width: SIZE, height: SIZE, shadowQuality: 'low' });
+        view3d.camera.position.set(0, 12, 0.01);
+        view3d.camera.lookAt({ x: 0, y: 0, z: 0 });
+        app.stage.addChild(view3d);
+
+        const floor = new Mesh3D({
+          geometry: new PlaneGeometry({ width: 20, height: 20 }),
+          material: new Material3D({ baseColor: 0xb0b0b0, metallic: 0, roughness: 0.95 }),
+          castShadow: false,
+        });
+        floor.rotation.set(-Math.PI / 2, 0, 0);
+        const sun = new DirectionalLight({ color: 0xffffff, intensity: 4, castShadow: true });
+        sun.rotation.set((-45 * Math.PI) / 180, (35 * Math.PI) / 180, 0);
+        sun.shadow.bounds = new Box(new Vector3(-10, -1, -10), new Vector3(10, 8, 10));
+        view3d.root.addChild(floor, sun);
+
+        const instanceShiftBit: ShaderBit = {
+          name: 'geometryExtraBitsInstanceShift',
+          level: 'shape',
+          bindings: { instance: { shift: 'vec4<f32>' } },
+          gpu: { vertex: { beforeTransform: 'position.x += instance.shift.x;' } },
+          gl: { vertex: { beforeTransform: 'position.x += instance.shift.x;' } },
+        };
+        const material = new Material3D({ baseColor: 0xd04040 });
+        const fill = (batch: BatchedMesh3D, geometry: Geometry3D, xs: readonly [number, number]) => {
+          for (let slot = 0; slot < xs.length; slot++) {
+            batch.setGeometryAt(slot, geometry);
+            batch.setMaterialAt(slot, material);
+            batch.setMatrixAt(slot, new Matrix4().makeTranslation(xs[slot], 1.5, slot === 0 ? -1.5 : 1.5));
+            batch.setPassesAt(slot, RenderPassBit.OPAQUE | RenderPassBit.SHADOW);
+          }
+
+          return batch;
+        };
+
+        const shifted = fill(
+          new BatchedMesh3D({ size: 2, instanceData: { shift: { value: [0, 0, 0, 0], type: 'vec4<f32>' } } }),
+          new CubeGeometry({ width: 1.5, height: 1.5, depth: 1.5, extraBits: [instanceShiftBit] }),
+          [-1.5, 1],
+        );
+        shifted.setInstanceDataAt(0, 'shift', 3, 0, 0, 0);
+        const placed = fill(
+          new BatchedMesh3D({ size: 2 }),
+          new CubeGeometry({ width: 1.5, height: 1.5, depth: 1.5 }),
+          [1.5, 1],
+        );
+
+        const frame = async (batch: BatchedMesh3D) => {
+          view3d.root.addChild(batch);
+          await renderFrame(app);
+          const pixels = await renderFrame(app);
+          view3d.root.removeChild(batch);
+
+          return pixels;
+        };
+
+        expect(
+          differingPixels(await frame(shifted), await frame(placed)),
+          'slot 0 and its shadow draw three units right, where its instance data moves it, and slot 1 stays put',
+        ).toBeLessThan(10);
+      } finally {
+        app.destroy();
+      }
+    });
+
+    it('compile no new shader when empty, and one of their own when they hold a bit', async () => {
       const app = await getApp<Renderer>({
         id: `geometry-extra-bits-shared-${preference}`,
         appOptions: { preference, width: SIZE, height: SIZE },
