@@ -389,7 +389,7 @@ describe('processMaterials', () => {
 });
 
 describe('processMaterial — texCoord', () => {
-  it('puts each texture on the UV set its binding names, taking a packed slot from the binding that fills it', () => {
+  it('puts each texture on the UV set its binding names, and a packed slot on the set of the binding that fills it', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const raw: GltfFormat.Material = {
       name: 'SplitSheen',

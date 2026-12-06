@@ -9,7 +9,7 @@ import { uvTransformBit } from './uvTransformBit';
  * premultiplied by its alpha, and is taken unconditionally: an unset slot holds `Texture.WHITE`,
  * which reads as `(1, 1, 1, 1)`.
  *
- * It samples at the UV set the texture is paired with, which on the first set the material transforms, so it
+ * It samples at the UV set the texture is paired with, and the material's UV transform moves the first set, so it
  * requires {@link uvTransformBit}.
  * @category rendering
  * @advanced

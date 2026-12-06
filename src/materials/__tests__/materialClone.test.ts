@@ -383,7 +383,7 @@ describe('BaseMaterial3D.clone', () => {
     expect(uvSetsBySlot(source.clone())).toEqual({ cloneMask: 1, emissive: 1, lightMap: 1, occlusion: 1 });
   });
 
-  it('puts a texture passed to clone on the UV set it is passed with, plain meaning set 0', () => {
+  it('puts a texture passed to clone on the UV set it is passed with, and a plain one on set 0', () => {
     const source = new Material3D(everyOptionInColoursBetween8BitSteps());
     const copy = source.clone({
       occlusionTexture: { texture: makeTexture(), uvSet: 0 },

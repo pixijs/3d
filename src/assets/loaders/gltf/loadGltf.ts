@@ -28,8 +28,8 @@ import { loadImages } from './utils/loadImages';
  *
  * Two glTF texture features work with limits:
  * - A texture samples the UV set its `texCoord` names, when that's 0 or 1: a baked occlusion map on
- *   `TEXCOORD_1` samples it. On a mesh without `TEXCOORD_1`, or with `texCoord` 2 or higher, it
- *   samples the first set, and the loader warns for the higher sets.
+ *   `TEXCOORD_1` samples it. A texture falls back to the first set on a mesh without `TEXCOORD_1`,
+ *   and when its `texCoord` is 2 or higher, which the loader warns about.
  * - A material applies the first `KHR_texture_transform` it finds on a first-set texture to all its
  *   first-set textures. Textures on the second set take none, and the loader warns when one has its own.
  * @example

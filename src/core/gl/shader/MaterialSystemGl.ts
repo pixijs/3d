@@ -23,6 +23,7 @@ import { doubleSidedNormalBit } from '../../shader/bits/doubleSidedNormalBit';
 import { flatShadingBit } from '../../shader/bits/flatShadingBit';
 import { instanceFetchMaterialBitGl } from '../../shader/bits/instanceFetchBitGl';
 import { firstBitReadingMaterial } from '../../shader/bits/materialBindingsBit';
+import type { MaterialShaderForm } from '../../shader/bits/materialBindingsBit';
 import { getMeshBillboardBit } from '../../shader/bits/meshBillboardBits';
 import { normalBit } from '../../shader/bits/normalBit';
 import { normalMappingBit } from '../../shader/bits/normalMappingBit';
@@ -47,6 +48,7 @@ import { skinningBitGl } from '../bits/skinningBitGl';
 import { compileGlslSource } from '../codegen/compileGlslSource';
 import type { CompileGlslSourceOptions } from '../codegen/compileGlslSource';
 import { materialTextureAccessPluginGl } from '../codegen/materialTextureAccessPluginGl';
+import { materialUniformAccessPluginGl } from '../codegen/materialUniformAccessPluginGl';
 import { Mesh3DBatcherGl } from '../Mesh3DBatcherGl';
 import { globalBitGl } from './globalBitGl';
 import { packGlBatchKey } from './packGlBatchKey';
@@ -54,12 +56,10 @@ import { createTexturesPluginGl } from './texturesPluginGl';
 
 const scratchDescriptor = new ShaderDescriptor({});
 
-/** WebGL compiles materials only in the merged form, since a direct form's uniform block rebinds per draw */
-const MATERIAL_PLUGINS: ShaderCompilerPlugin[] = [
-  materialStructPackPlugin,
-  materialTextureAccessPluginGl,
-  createTexturesPluginGl(),
-];
+const MATERIAL_PLUGINS: Record<MaterialShaderForm, ShaderCompilerPlugin[]> = {
+  direct: [materialStructPackPlugin, materialUniformAccessPluginGl, createTexturesPluginGl('direct')],
+  merged: [materialStructPackPlugin, materialTextureAccessPluginGl, createTexturesPluginGl('merged')],
+};
 
 /**
  * Mirrors the WGSL template in `MaterialSystemGpu`, so bits see the same locals in the same slots. The world normal
@@ -167,7 +167,7 @@ export class MaterialSystemGl {
     name: 'material3d',
   } as const;
 
-  public batcher = new Mesh3DBatcherGl();
+  public readonly batcher = new Mesh3DBatcherGl(this);
 
   private _destroyed = false;
 
@@ -197,12 +197,14 @@ export class MaterialSystemGl {
   /**
    * Appends the mesh's position, morph and skinning bits in the order they deform the vertex, and every bit
    * added here joins the cache key. A shader whose bits read the material gets its layout bit. The bit's name
-   * joins the key, so the material is checked only when the shader compiles
+   * and the form join the key, so the material is checked only when the shader compiles.
+   * Names the program by the key, so pixi's compile error log lists the bits.
    */
   public compileShader(
     descriptor: ShaderDescriptor,
     mesh: Mesh3DData,
     batch: Mesh3DBatch,
+    form: MaterialShaderForm = 'direct',
     glslOptions: CompileGlslSourceOptions = { useLocations: false },
   ): { shader: Shader; bindsMaterial: boolean } {
     const finalBits: ShaderBit[] = [];
@@ -256,7 +258,7 @@ export class MaterialSystemGl {
     const textureUvSets = readsMaterial && readsUv1 ? mesh.material._textureUvSets : undefined;
     if (textureUvSets) key += `|uvSets:${textureUvSets.join('')}`;
 
-    if (readsMaterial) key += `|${materialLayoutBit.name}`;
+    if (readsMaterial) key += `|${materialLayoutBit.name}|${form}`;
 
     let entry = this._shaderCache.get(key);
 
@@ -264,7 +266,7 @@ export class MaterialSystemGl {
       const gl = compileGlslSource({
         bits: finalBits,
         template: descriptor.template!,
-        extraPlugins: readsMaterial ? MATERIAL_PLUGINS : undefined,
+        extraPlugins: readsMaterial ? MATERIAL_PLUGINS[form] : undefined,
         inputs: { instanceLayout: batch.instanceStoreBuffer?.layout, textureUvSets },
         ...glslOptions,
         overrides: descriptor.overrides,
@@ -280,7 +282,7 @@ export class MaterialSystemGl {
       }
 
       const shader = Shader.from({
-        gl,
+        gl: { ...gl, name: key },
         groups: {},
         overrides: descriptor.overrides,
         groupMap: gl.groupMap,
@@ -294,7 +296,7 @@ export class MaterialSystemGl {
 
   /**
    * Writes the mesh's shader, state and topology for `pass` into its pass entry, in place, since
-   * other code holds the entry
+   * other code holds the entry; it drops the merged shader, which `ensureMergedShader` rebuilds
    */
   public ensurePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass, view3d: View3D): void {
     const bit = pass.bit;
@@ -351,6 +353,25 @@ export class MaterialSystemGl {
         viewShaderVersion,
       );
     }
+  }
+
+  /** Call after `ensurePassShader` has built the mesh's entry for `pass` this frame */
+  public ensureMergedShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass, view3d: View3D): Shader {
+    const cache = mesh._passCache[pass.bit];
+    if (cache.mergedShader) return cache.mergedShader;
+
+    const materialEntry = mesh.material._passes[pass.bit];
+    const passEntry = pass.descriptor;
+    const ownDescriptor =
+      (materialEntry && materialEntry.shaderDescriptor) || (passEntry && passEntry.shaderDescriptor);
+
+    const descriptor =
+      ownDescriptor && ownDescriptor.template
+        ? ownDescriptor
+        : this._passShaderDescriptor(mesh, pass, view3d, ownDescriptor);
+    cache.mergedShader = this.compileShader(descriptor, mesh, batch, 'merged').shader;
+
+    return cache.mergedShader;
   }
 
   /**

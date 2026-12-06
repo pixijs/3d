@@ -41,14 +41,14 @@ async function loadTriangleWithUv1(uv1: Float32Array | Uint16Array, normalized?:
 }
 
 describe('glTF TEXCOORD_1', () => {
-  it('loads as the geometry second UV set, aUV1', async () => {
+  it("loads as the geometry's second UV set, aUV1", async () => {
     const geometry = await loadTriangleWithUv1(new Float32Array([0.25, 0.5, 0.75, 0.5, 0.25, 1]));
 
     expect(geometry.attributes.aUV1.format).toBe('float32x2');
     expect(Array.from(getAttributeData(geometry, 'aUV1', 2))).toEqual([0.25, 0.5, 0.75, 0.5, 0.25, 1]);
   });
 
-  it('loads normalized 16-bit coordinates, as KHR_mesh_quantization allows, as unorm16x2 read from 0 to 1', async () => {
+  it("loads KHR_mesh_quantization's normalized 16-bit coordinates as unorm16x2, read as 0 to 1", async () => {
     const geometry = await loadTriangleWithUv1(new Uint16Array([0, 65535, 65535, 0, 0, 0]), true);
 
     expect(geometry.attributes.aUV1.format).toBe('unorm16x2');

@@ -2,19 +2,16 @@ import type { VertexFormat } from 'pixi.js';
 
 import type { ShaderBit } from '../ShaderBit';
 
-const cache: Record<string, ShaderBit> = Object.create(null);
+const uvsBits: Partial<Record<VertexFormat, ShaderBit>> = Object.create(null);
+const uvs1Bits: Partial<Record<VertexFormat, ShaderBit>> = Object.create(null);
 
 /**
- * Brings the first UV set into the template's `uv`, which the vertex bits and `uvTransformBit` can move before the
- * template writes `vUV`. The `vec2<f32>(…)` converts a raw integer format, which `KHR_mesh_quantization` allows
- * @param format - The geometry's `aUV` format
+ * The `vec2<f32>(…)` converts a raw integer format, which `KHR_mesh_quantization` allows
  * @internal
  */
 export function getUvsBit(format: VertexFormat): ShaderBit {
-  const name = `uvs:${format}`;
-
-  return (cache[name] ??= {
-    name,
+  return (uvsBits[format] ??= {
+    name: `uvs:${format}`,
     level: 'shape',
     attributes: { aUV: format },
     gpu: { vertex: { input: 'uv = vec2<f32>(input.aUV);' } },
@@ -23,16 +20,12 @@ export function getUvsBit(format: VertexFormat): ShaderBit {
 }
 
 /**
- * Brings the second UV set to the fragment stage as `vUV1`, untransformed; the material systems add it only for a
- * material that pairs a texture with it, and pass that material's sets to the textures plugins as `textureUvSets`
- * @param format - The geometry's `aUV1` format
+ * Skips the template's `uv`, so `uvTransformBit` can't move it
  * @internal
  */
 export function getUvs1Bit(format: VertexFormat): ShaderBit {
-  const name = `uvs1:${format}`;
-
-  return (cache[name] ??= {
-    name,
+  return (uvs1Bits[format] ??= {
+    name: `uvs1:${format}`,
     level: 'shape',
     attributes: { aUV1: format },
     interStage: { vUV1: 'vec2<f32>' },

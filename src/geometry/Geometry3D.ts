@@ -61,10 +61,12 @@ export interface Geometry3DOptions {
    */
   uvs?: Float32Array | Attribute;
   /**
-   * A second set of texture coordinates, read as `aUV1`, with the same rules as `uvs`
+   * A second set of texture coordinates, read as `aUV1`, two floats per vertex
    *
    * A material samples it for the textures paired with set 1 (see {@link TextureWithUvSet}). The glTF
-   * loader fills it from `TEXCOORD_1`, where exporters put lightmap and baked occlusion UVs.
+   * loader fills it from `TEXCOORD_1`, where exporters put lightmap and baked occlusion UVs. Integer
+   * coordinates need a normalized format such as `unorm16x2`, not `uint16x2`, as
+   * {@link BaseMaterial3D#uvTransform} doesn't scale this set.
    * @example
    * ```ts
    * const geometry = new Geometry3D({ positions, uvs, uvs1: lightmapUvs });

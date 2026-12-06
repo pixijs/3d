@@ -81,7 +81,7 @@ Each slot uses one of the GPU's texture inputs. Some devices allow only 16 per s
 
 These options can't change once a material exists:
 
-- On every material: `doubleSided`, {@link BaseMaterial3DOptions#flatShading | flatShading}, `fog`, {@link BaseMaterial3DOptions#topology | topology}, {@link BaseMaterial3DOptions#extraBits | extraBits}, and the per-pass overrides in its {@link BaseMaterial3DOptions#passes | passes} option.
+- On every material: `doubleSided`, {@link BaseMaterial3DOptions#flatShading | flatShading}, `fog`, {@link BaseMaterial3DOptions#topology | topology}, {@link BaseMaterial3DOptions#extraBits | extraBits}, the set of texture coordinates each texture samples ({@link TextureWithUvSet}), and the per-pass overrides in its {@link BaseMaterial3DOptions#passes | passes} option.
 - On a `Material3D`: which option groups it has, such as {@link Material3DOptions#clearcoat | clearcoat}, and whether its coat has a normal map or its anisotropy has a texture.
 - On a `PhongMaterial`: whether it has a {@link PhongMaterialOptions#specularTexture | specularTexture} or an {@link PhongMaterialOptions#emissive | emissive} group.
 
