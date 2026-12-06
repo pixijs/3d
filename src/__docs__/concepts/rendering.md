@@ -68,7 +68,7 @@ The first frame that needs a new combination compiles it, and that frame can sta
 A mesh also gets a new shader in these cases:
 
 - You change its {@link Mesh3D#billboardMode | billboardMode}.
-- You give it a geometry that carries different data, such as one without UVs (texture coordinates). A sphere in place of a cube carries the same data and compiles nothing.
+- You give it a geometry that carries different data, such as one without UVs (texture coordinates), or different shader code in its {@link Geometry3DOptions#extraBits | extraBits}. A sphere in place of a cube carries the same data and compiles nothing.
 - It joins an extra pass that draws with a shader of its own, such as an {@link OutlinePass}, for the first time. So an outline that {@link Mesh3D#enablePass | enablePass} turns on when the pointer enters a mesh can stall that first hover.
 
 [Materials](../../materials/__docs__/materials.md#changing-a-material-that-has-rendered) covers what a change to a material needs.

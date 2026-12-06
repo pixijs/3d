@@ -68,7 +68,7 @@ The first hover can stall a frame while the outline's shader compiles, as [When 
 
 ## Adding your own shader code
 
-A material builds its shader from small pieces of shader code called shader bits. A {@link ShaderBit} is a plain object. It holds the values and textures the bit needs and the code it adds, written once in WGSL for WebGPU under `gpu` and once in GLSL for WebGL2 under `gl`. Write both, because [a bit that leaves one out](../../__docs__/concepts/webgl-and-webgpu.md#renderer-differences) runs none of its code on that renderer. The {@link BaseMaterial3DOptions#extraBits | extraBits} option adds your own bits to a material when you create it.
+A material builds its shader from small pieces of shader code called shader bits. A {@link ShaderBit} is a plain object. It holds the values and textures the bit needs and the code it adds, written once in WGSL for WebGPU under `gpu` and once in GLSL for WebGL2 under `gl`. Write both, because [a bit that leaves one out](../../__docs__/concepts/webgl-and-webgpu.md#renderer-differences) runs none of its code on that renderer. The {@link BaseMaterial3DOptions#extraBits | extraBits} option adds your own bits to a material when you create it. A bit that only moves the vertices of a shape you build, such as swaying grass, can go on the geometry instead, so every material draws it, as [Moving vertices in the shader](../../geometry/__docs__/geometry.md#moving-vertices-in-the-shader) shows.
 
 This bit paints a surface in bands of two colours by height, and the bands slide along over time:
 
