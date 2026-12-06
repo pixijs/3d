@@ -10,7 +10,7 @@ Three.js materials, textures, lights and shadows mapped to `@pixi/3d`. Defaults 
 | MeshLambertMaterial                                | `PhongMaterial({ specularStrength: 0 })`                    |                                                                                                                 |
 | MeshPhongMaterial                                  | `PhongMaterial`                                             | Same Blinn-Phong maths and defaults.                                                                            |
 | MeshToonMaterial                                   | `ToonMaterial` (extras)                                     | Different model, not divided by π, ignores `view.environment`.                                                  |
-| LineBasicMaterial, PointsMaterial                  | `FlatMaterial` on a `'line-list'` / `'point-list'` geometry | Always 1 px.                                                                                                    |
+| LineBasicMaterial, PointsMaterial                  | `FlatMaterial` on a `'line-list'` / `'point-list'` geometry | Always 1 px; wide lines are a `RibbonGeometry` (extras).                                                        |
 | SpriteMaterial + `Sprite`                          | `Sprite3D`                                                  | See [renderer-and-scene](renderer-and-scene.md#labels-and-sprites).                                             |
 | ShaderMaterial, RawShaderMaterial, onBeforeCompile | a `ShaderBit` in `extraBits`                                | Snippets per slot in WGSL and GLSL, no `main()`. [custom-shaders](../custom-shaders.md)                         |
 
@@ -136,7 +136,7 @@ Pass a group at construction for it to exist; give it `factor: 0` if it turns on
 - alphaHash, alphaToCoverage, `premultipliedAlpha`, `dithering`, toneMapped: false, `stencil*`, depthFunc, colorWrite, clippingPlanes: none.
 - `transparent` and alphaTest together: pick `'blend'` or `'mask'`, or add a discard bit.
 - MeshNormalMaterial, MeshDepthMaterial, MeshMatcapMaterial, LineDashedMaterial, ShadowMaterial: a custom bit.
-- PointsMaterial.size, sizeAttenuation: `ParticleContainer3D` ([objects-and-animation](objects-and-animation.md#points-and-lines)). `linewidth`: ribbon geometry.
+- PointsMaterial.size, sizeAttenuation: `ParticleContainer3D` ([objects-and-animation](objects-and-animation.md#points-and-lines)).
 - Per-texture `repeat`/`offset`/`rotation`/`center`: one `material.uvTransform` for every texture on `uvs`; textures on `uvs1` take none.
 - `defines`: one bit per variant, each on its own material.
 - `dispersion`, diffuseRoughness: none.
