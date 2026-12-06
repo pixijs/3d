@@ -3,7 +3,6 @@ import type { Attribute, Topology, TypedArray } from 'pixi.js';
 
 import type { GeometryDataStoreBuffer } from '../core/buffers/GeometryDataStoreBuffer';
 import type { MorphStoreBuffer } from '../core/buffers/MorphStoreBuffer';
-import { assertGeometryBit } from '../core/shader/bitRegistry';
 import type { ShaderBit } from '../core/shader/ShaderBit';
 import { Box } from '../math/shapes/Box';
 import { Sphere } from '../math/shapes/Sphere';
@@ -64,6 +63,19 @@ export interface Geometry3DOptions {
    * ```
    */
   uvs?: Float32Array | Attribute;
+  /**
+   * A second set of texture coordinates, read as `aUV1`, two floats per vertex
+   *
+   * A material samples it for the textures paired with set 1 (see {@link TextureWithUvSet}). The glTF
+   * loader fills it from `TEXCOORD_1`, where exporters put lightmap and baked occlusion UVs. Integer
+   * coordinates need a normalized format such as `unorm16x2`, not `uint16x2`, as
+   * {@link BaseMaterial3D#uvTransform} doesn't scale this set.
+   * @example
+   * ```ts
+   * const geometry = new Geometry3D({ positions, uvs, uvs1: lightmapUvs });
+   * ```
+   */
+  uvs1?: Float32Array | Attribute;
   /**
    * Vertex normals, three floats per vertex
    *
@@ -229,7 +241,7 @@ export interface Geometry3DOptions {
    * A prebuilt attribute map, keyed by shader attribute name
    *
    * Use it to supply your own buffers or interleaved layout. The names the other options fill are
-   * `aPosition`, `aUV`, `aNormal`, `aTangent`, `aJoints`, `aWeights`, `aColor` and `aColor1`.
+   * `aPosition`, `aUV`, `aUV1`, `aNormal`, `aTangent`, `aJoints`, `aWeights`, `aColor` and `aColor1`.
    *
    * With a map, the per-attribute options build nothing, so pass `bounds3D` too: a geometry with
    * empty bounds is never culled, and picking never hits it.
@@ -264,11 +276,10 @@ export interface Geometry3DOptions {
    * to its shader
    *
    * Use one for a vertex step the geometry's data needs, such as turning a ribbon to the camera or
-   * swaying grass, so any material draws the geometry right, shadow and outline included. Each bit
-   * has `level: 'shape'`, puts code only in vertex slots and `header`, and declares no `material` or
-   * `instance` bindings and no `textures`; the constructor throws, naming the bit, on one that breaks
-   * a rule. Pass a `bounds3D` that holds every place the bits move a vertex to, and expect meshes
-   * whose geometries carry different bits to draw separately.
+   * swaying grass, so any material draws the geometry right, shadow and outline included. Give each
+   * bit `level: 'shape'`, code only in vertex slots and `header`, and no `material` bindings or
+   * `textures`, since those belong to a material. Pass a `bounds3D` that holds every place the bits
+   * move a vertex to.
    * @example
    * ```ts
    * const swayBit: ShaderBit = {
@@ -477,10 +488,6 @@ export class Geometry3D extends Geometry {
 
   /**
    * The shader bits every material that draws this geometry adds; see {@link Geometry3DOptions#extraBits}
-   * @example
-   * ```ts
-   * const longer = new Geometry3D({ positions: longerPositions, extraBits: ribbon.extraBits });
-   * ```
    * @advanced
    */
   public readonly extraBits: readonly ShaderBit[];
@@ -627,7 +634,7 @@ export class Geometry3D extends Geometry {
    */
   constructor(options: Geometry3DOptions) {
     options = { ...Geometry3D.defaultOptions, ...options };
-    const { positions, uvs, normals, tangents, joints, weights, colors, colors1 } = options;
+    const { positions, uvs, uvs1, normals, tangents, joints, weights, colors, colors1 } = options;
 
     const shrinkToFit = options.shrinkBuffersToFit;
 
@@ -665,6 +672,7 @@ export class Geometry3D extends Geometry {
 
       addAttribute(positions, 'aPosition', 3);
       addAttribute(uvs, 'aUV', 2);
+      addAttribute(uvs1, 'aUV1', 2);
       addAttribute(normals, 'aNormal', 3, 'norm', options.quantizeNormals ?? true);
       addAttribute(tangents, 'aTangent', 4, 'norm', options.quantizeTangents ?? true);
       addAttribute(joints, 'aJoints', 4, 'int');
@@ -686,8 +694,7 @@ export class Geometry3D extends Geometry {
     this._morphTargets = options.morphTargets ?? null;
     this.morphTargetCount = options.morphTargets?.length ?? 0;
     this.hasMorphNormals = this.morphTargetCount > 0 && options.morphTargets!.every((target) => !!target.normals);
-    this.extraBits = options.extraBits?.length ? options.extraBits : NO_EXTRA_BITS;
-    for (let i = 0; i < this.extraBits.length; i++) assertGeometryBit(this.extraBits[i]);
+    this.extraBits = options.extraBits ?? NO_EXTRA_BITS;
 
     this.dynamic = options.dynamic ?? false;
     if (this.dynamic && this.indexBuffer) {

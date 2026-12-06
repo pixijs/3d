@@ -57,7 +57,7 @@ const RESOURCE_TYPES = new Set([
  * the instance is `u` plus the capitalised name
  * @internal
  */
-function uniformBlockInstanceName(bindingName: string): string {
+export function uniformBlockInstanceName(bindingName: string): string {
   return `u${capitalize(bindingName)}`;
 }
 
@@ -66,7 +66,7 @@ function uniformBlockInstanceName(bindingName: string): string {
  * WGSL packs 16
  * @internal
  */
-function mat2ColumnMember(name: string, column: 0 | 1): string {
+export function mat2ColumnMember(name: string, column: 0 | 1): string {
   return `${name}_${column}`;
 }
 

@@ -14,9 +14,10 @@ doesn't test occlusion and isn't a shadow map.
 - `Material3D` with `extraBits: [cloudBit]`: each mesh's lit clay, `baseColor` and `roughness`, with the bit's code
   joined to its shader. `material.textures.cloud = cloud` fills the bit's slot once the material exists; the
   `textures` option would fill it at construction.
-- `ShaderBit`: `cloudBit`, in `cloudBit.ts`. `textures: ['cloud']` declares the slot and generates `sampleCloud(uv)`;
-  `bindings.material` declares `cloudScale`, `cloudOffset`, `cloudStrength` and `worldProjection`. Its WGSL and GLSL
-  fill the `fragment.material` slot: they mix the `vUV` varying and `vPosition.xz * material.cloudScale` by
+- `ShaderBit`: `cloudBit`, in `cloudBit.ts`. `textures: ['cloud']` declares the slot and generates `sampleCloud(uv)`
+  and `cloudUV`, the mesh UV the material puts the cloud on; `bindings.material` declares `cloudScale`, `cloudOffset`,
+  `cloudStrength` and `worldProjection`. Its WGSL and GLSL fill the `fragment.material` slot: they mix `cloudUV` and
+  `vPosition.xz * material.cloudScale` by
   `worldProjection`, add the drift, sample the cloud's red channel and darken `albedo` by it times `cloudStrength`.
 - `material.data`, typed as `Material3DData` with the bit's `CloudData`: the ticker writes all four fields on every
   material each frame, so the pane and the drift reach every mesh.

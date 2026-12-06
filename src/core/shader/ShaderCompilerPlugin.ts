@@ -1,5 +1,6 @@
 import type { VertexFormat } from 'pixi.js';
 
+import type { UvSet } from '../../materials/BaseMaterial3D';
 import type { InstanceDataLayout } from '../batcher/instanceDataLayout';
 import type { CollectedBindingsGlsl } from '../gl/codegen/glslBindingsPlugin';
 import type { CollectedBindings } from '../gpu/codegen/wgslBindingsPlugin';
@@ -34,6 +35,17 @@ export interface ShaderCompilerData {
   };
 }
 
+/**
+ * An input that changes the generated code must also change the caller's shader cache key, as the material systems
+ * add `instanceLayout` and `textureUvSets` to theirs
+ * @internal
+ */
+export interface ShaderCompileInputs {
+  instanceLayout?: InstanceDataLayout;
+  /** The material's UV set per texture slot, by texture position; unset when the shader doesn't read `vUV1` */
+  textureUvSets?: readonly UvSet[];
+}
+
 /** @internal */
 export interface ShaderCompilerContext {
   bits: ShaderBit[];
@@ -50,7 +62,7 @@ export interface ShaderCompilerContext {
     useLocations?: boolean;
     overrides?: Record<string, number>;
   };
-  instanceLayout?: InstanceDataLayout;
+  inputs: ShaderCompileInputs;
 }
 
 /**

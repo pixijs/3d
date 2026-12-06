@@ -149,7 +149,7 @@ function spawn(x: number, y: number, z: number): number {
 
 A batch does not frustum-cull by default (`cull: 'off'`), whatever the view's setting. Turn it on for batches spread well beyond the screen: `new BatchedMesh3D({ size: 50_000, cull: 'gpu' })` or `forest.cull = 'cpu'` later.
 
-Plain `Mesh3D` nodes that share one geometry, the same kind of material and the same texture sources (frames of one sprite sheet or atlas count as one source) (`new Mesh3D({ geometry: cube, material: palette[i % 4] })` in a loop) are already batched by the view into instanced draws: one per geometry on WebGL whatever the colours, one per material on WebGPU until a geometry needs more than 16. They keep per-node features: picking, `lookAt`, children, animation, and the view's culling (`'gpu'` by default). Reach for `BatchedMesh3D` when you have tens of thousands of copies, rewrite every transform every frame, or need per-instance shader values.
+Plain `Mesh3D` nodes that share one geometry, the same kind of material and the same texture sources (frames of one sprite sheet or atlas count as one source) (`new Mesh3D({ geometry: cube, material: palette[i % 4] })` in a loop) are already batched by the view into instanced draws: one per material, until a geometry needs more than 16, which then draw as one. They keep per-node features: picking, `lookAt`, children, animation, and the view's culling (`'gpu'` by default). Reach for `BatchedMesh3D` when you have tens of thousands of copies, rewrite every transform every frame, or need per-instance shader values.
 
 ## Level of detail
 

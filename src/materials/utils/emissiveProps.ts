@@ -1,5 +1,6 @@
 import type { ColorSource, Texture } from 'pixi.js';
 
+import type { TextureInput } from '../BaseMaterial3D';
 import { createFeaturePropsClass } from './createFeaturePropsClass';
 
 /**
@@ -41,7 +42,7 @@ export interface EmissiveOptions {
    * const tower = new Material3D({ emissive: { texture: litWindowsTexture } });
    * ```
    */
-  texture?: Texture;
+  texture?: TextureInput;
 }
 
 /**

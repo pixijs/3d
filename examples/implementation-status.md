@@ -49,4 +49,4 @@ No dummy geometry, copied engine internals, alternate vertex layout or reduced-s
 blocker. Resume one once its engine fix lands: bring its folder back, turn its repro into an `index.ts` if it has
 none, and give it a README and a reference image if it lacks them.
 
-Multiple UV sets and per-texture filtering parity are left out: the coverage review found them to be engine work.
+Per-texture filtering parity is left out: the coverage review found it to be engine work.

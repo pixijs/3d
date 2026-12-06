@@ -2,8 +2,8 @@
 
 Thousands of plain `Mesh3D`s in a handful of draw calls, and the culling that skips what the camera can't see. 2,000
 clay pieces in seven shapes and eight colours cover a disc, and meshes that share a geometry and a kind of material
-batch into instanced draws on their own. On WebGL each shape is one draw whatever its colours, so the field takes
-seven; on WebGPU each colour of a shape draws on its own until a shape needs more than 16 draws, then they merge.
+batch into instanced draws on their own. Each colour of a shape is a draw of its own, so the field takes 56. A
+shape whose colours would need more than 16 draws is one draw instead.
 The main view culls against a second camera's frustum, the scout's, so you watch the cull from outside: as the scout
 sweeps round the disc, only the pieces in its pink frustum draw, and every other piece leaves just its floor dot.
 
@@ -12,9 +12,9 @@ sweeps round the disc, only the pieces in its pink frustum draw, and every other
 ## API
 
 - `Mesh3D` with `geometry`, `material`, `scale` and `parent`: nothing asks for batching. Meshes that share a geometry
-  and a kind of material (the same class and render state, so the same shader) land in one instanced run. On WebGL
-  the run is one draw and each mesh's colour travels with it per instance; on WebGPU it's a draw per material, merged
-  into one only past 16. `destroy()` leaves the kit's shared geometry and material alone.
+  and a kind of material (the same class and render state, so the same shader) land in one instanced run. The run is a
+  draw per material. Past 16 it becomes one draw, and each mesh's colour travels with it per instance. `destroy()`
+  leaves the kit's shared geometry and material alone.
 - `geometry.bounds3D`: its `min.y` rests each piece on the floor.
 - `View3D` `cull`, a `CullMode`: `'off'`, `'cpu'` or `'gpu'`, the default. WebGL has no compute pass, so it culls on
   the CPU there. A new mode takes effect on the next render and rebuilds nothing.
