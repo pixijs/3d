@@ -13,7 +13,7 @@
  */
 
 import { View3D } from '@pixi/3d';
-import { OrbitCamera, DepthOfFieldEffect, TintEffect } from '@pixi/3d/extras';
+import { DepthOfFieldEffect, OrbitCamera, TintEffect } from '@pixi/3d/extras';
 import { Application } from 'pixi.js';
 
 import { rendererPreference } from '../../playground/src/getPreference';

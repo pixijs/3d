@@ -150,7 +150,7 @@ window.addEventListener('keydown', (e) => {
 
 For tilt-shift from an `OrbitCamera`, focus on its target: `orbit.on('change', () => (depthOfField.focusDistance = orbit.distance))`, with something like `{ focusRange: 1.5, focusFalloff: 5.5 }`.
 
-`quality` is fixed at construction: `'high'` takes 48 taps a pixel in one pass at the scene's resolution, `'low'` 16 taps at half the screen's resolution and a merge back up to the scene's, and the default `'auto'` picks `'low'` when pixi's `isMobile.any` is true. `'low'` costs much less and looks grainy only at large `maxBlur`. A larger `maxBlur` can cost more.
+`quality` is fixed at construction: `'high'` takes 48 taps a pixel in one pass at the scene's resolution, `'low'` 16 taps at half the scene's resolution and a merge back up to the scene's, and the default `'auto'` picks `'low'` when pixi's `isMobile.any` is true. `'low'` costs much less and looks grainy only at large `maxBlur`. A larger `maxBlur` can cost more.
 
 ## Other effects
 
