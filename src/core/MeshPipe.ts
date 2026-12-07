@@ -126,6 +126,12 @@ export class MeshPipe implements DrawPipe {
   public readonly morphedMeshes = new UnstableList<Mesh3D>('_morphedMeshIndex');
 
   /**
+   * The meshes to update this frame, each once; only the first `index` entries are live. A mesh gets the queue on
+   * attach, and the drain skips one the pipe no longer holds
+   */
+  public readonly renderablesToUpdate: { list: Mesh3D[]; index: number } = { list: [], index: 0 };
+
+  /**
    * Destroyed after the scene detaches through it, and after `unload` frees the bind groups over its buffers
    *
    * Holds `meshSlots.items` itself, which `StableList` never replaces.
@@ -185,6 +191,7 @@ export class MeshPipe implements DrawPipe {
     this.meshes.add(node);
     this.meshSlots.add(node);
     node._sceneBatch = this.sceneBatch;
+    node._renderQueue = this.renderablesToUpdate;
     node._lastWorldVisible = node._worldVisible;
 
     if (node.skeleton) {
@@ -200,7 +207,7 @@ export class MeshPipe implements DrawPipe {
     node._markStoreDirty();
   }
 
-  /** Unregisters a mesh or a batch */
+  /** Unregisters a mesh or a batch; a queue entry a mesh leaves behind is skipped by the drain */
   public detach(node: Mesh3D | BatchedMesh3D): void {
     if (!(node instanceof Mesh3D)) {
       const idx = this.batches.indexOf(node.batch);
@@ -222,6 +229,8 @@ export class MeshPipe implements DrawPipe {
     node.material._users.remove(node);
     node._lastBonePitIndex = -1;
     node._sceneBatch = null;
+    node._renderQueue = null;
+    node.didRenderableUpdate = false;
 
     if (node.skeleton) {
       this.skinnedMeshes.remove(node);
@@ -245,7 +254,7 @@ export class MeshPipe implements DrawPipe {
 
     if (!this.backend) {
       if (this.isEmpty()) {
-        const queue = this.view3d._renderablesToUpdate[this.id];
+        const queue = this.renderablesToUpdate;
         clearList(queue.list, queue.index);
         queue.index = 0;
 
@@ -393,6 +402,7 @@ export class MeshPipe implements DrawPipe {
     this.meshSlots.count = 0;
     (this.skinnedMeshes as UnstableList<Mesh3D> | null) = null;
     (this.morphedMeshes as UnstableList<Mesh3D> | null) = null;
+    (this.renderablesToUpdate as MeshPipe['renderablesToUpdate'] | null) = null;
     (this.batches as Mesh3DBatch[] | null) = null;
   }
 
@@ -426,11 +436,11 @@ export class MeshPipe implements DrawPipe {
     const sceneBatch = this.sceneBatch;
     const shared = backend.shared;
     const geomStore = shared.geometryDataStoreBuffer;
-    const queue = view3d._renderablesToUpdate[this.id];
+    const queue = this.renderablesToUpdate;
     const queued = queue.list;
     const queuedCount = queue.index;
     for (let i = 0; i < queuedCount; i++) {
-      const renderable = queued[i] as Mesh3D;
+      const renderable = queued[i];
       if (renderable._pipe !== this) continue;
       renderable.didRenderableUpdate = false;
 

@@ -472,18 +472,6 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   public _pipe: DrawPipe | null = null;
 
   /**
-   * Its pipe's update queue in its view, set with `_pipe`; `null` while no pipe has the node
-   * @internal
-   */
-  public _renderQueue: { list: Container3D[]; index: number } | null = null;
-
-  /**
-   * Whether the node is in its pipe's update queue
-   * @internal
-   */
-  public didRenderableUpdate = false;
-
-  /**
    * A fixed local-space box measured in place of this container and its subtree, or `null` to
    * measure the geometry
    *
@@ -581,17 +569,6 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
     if (value === this._renderPipeId) return;
     this._renderPipeId = value;
     this._view3d?._switchPipe(this);
-  }
-
-  /**
-   * Puts the node in its pipe's update queue for the next render, once
-   * @internal
-   */
-  public _queueRenderableUpdate(): void {
-    const queue = this._renderQueue;
-    if (this.didRenderableUpdate || !queue) return;
-    this.didRenderableUpdate = true;
-    queue.list[queue.index++] = this;
   }
 
   /**

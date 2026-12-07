@@ -329,6 +329,9 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         const morphed = view3d._meshPipe.morphedMeshes.items;
         expect(morphed, 'only the mesh pipe lists its morphed meshes').not.toContain(ball);
+        expect(ball.didRenderableUpdate, 'and nothing queues the mesh while the mesh pipe does not hold it').toBe(
+          false,
+        );
 
         ball.renderPipeId = 'mesh';
         const hidden = await renderFrame(app);

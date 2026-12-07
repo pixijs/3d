@@ -41,7 +41,7 @@ Drawing already lives in pipes. Mesh state does not: the view, the two view pipe
 
 ## Target
 
-**The view** keeps the tree walk, lights, picking, the transform queue, the pipes and the update queue. It keeps no mesh list, no bone pit and no mesh watermark. It never tests for a mesh class.
+**The view** keeps the tree walk, lights, picking, the transform queue and the pipes. It keeps no mesh list, no bone pit and no mesh watermark. It never tests for a mesh class.
 
 **`MeshPipe`** keeps the dense `meshes` list, moved as it is, beside `meshSlots`. It keeps the bone pit and both watermarks. Its backend keeps the cull results and the watermarks for the mesh stores, and uploads those stores.
 
@@ -83,6 +83,8 @@ A node whose id has no pipe stays in the tree. Transforms, picking and raycasts 
 ### Switching at runtime
 
 The update queue stays on the view and becomes one list per pipe id, the way `_childrenToUpdate` is one list per depth. A node holds its list from attach, so a push costs what it costs now. `didRenderableUpdate` and the queue call move down to `Container3D`, as `_queueRenderableUpdate`. Each pipe drains its own list, and skips a node it no longer holds.
+
+After review, the mesh pipe owns the queue instead (Mat's decision A, 7 December). Only `Mesh3D` pushes and only the mesh pipe drains, so a queue on the view for another pipe filled with meshes no one drained. `MeshPipe.renderablesToUpdate` is the queue, `attach` gives a mesh it, and `_renderQueue`, `didRenderableUpdate` and `_queueRenderableUpdate` are back on `Mesh3D`.
 
 As built in step 3, the setter switches the node at once: the view calls the old pipe's `detach` and the new pipe's `attach`, as removing and adding the node would. An earlier draft had the setter raise a flag and the view walk the lists before the next update. That missed a node whose old id named no pipe, since it sits in no list, and it cost a check every frame. Switching at once costs nothing on a frame with no switch.
 

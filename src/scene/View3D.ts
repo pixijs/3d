@@ -780,12 +780,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    */
   public readonly _childrenToUpdate: Record<number, { list: Container3D[]; index: number }> = Object.create(null);
 
-  /**
-   * One update queue per pipe id, which that pipe drains in its `update`; only the first `index` entries are live, and
-   * the drain skips a node that has left the pipe
-   * @internal
-   */
-  public readonly _renderablesToUpdate: Record<string, { list: Container3D[]; index: number }> = Object.create(null);
   /** @internal */
   public _updateTick = 0;
 
@@ -834,7 +828,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       const pipe = this._pipes[i];
       if (pipe.id === undefined) continue;
       this._pipeById[pipe.id] = pipe;
-      this._renderablesToUpdate[pipe.id] = { list: [], index: 0 };
     }
 
     if (fog) this.fog = fog;
@@ -1592,19 +1585,16 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     }
 
     node._pipe = pipe;
-    node._renderQueue = this._renderablesToUpdate[pipeId];
     pipe.attach?.(node);
   }
 
-  /** Takes the node back from its pipe; a queue entry it leaves behind is skipped by the drain */
+  /** Takes the node back from its pipe */
   private _detachFromPipe(node: Container3D): void {
     const pipe = node._pipe;
     if (!pipe) return;
 
     pipe.detach?.(node);
     node._pipe = null;
-    node._renderQueue = null;
-    node.didRenderableUpdate = false;
   }
 
   /** @internal */
@@ -2002,7 +1992,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     }
 
     (this._childrenToUpdate as View3D['_childrenToUpdate'] | null) = null;
-    (this._renderablesToUpdate as View3D['_renderablesToUpdate'] | null) = null;
 
     this.events.destroy();
 

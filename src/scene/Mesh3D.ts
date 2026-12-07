@@ -279,6 +279,18 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
   public _sceneBatch: Mesh3DBatch | null = null;
 
   /**
+   * The mesh pipe's update queue, set on attach and cleared on detach; `null` while another pipe, or none, holds it
+   * @internal
+   */
+  public _renderQueue: { list: Mesh3D[]; index: number } | null = null;
+
+  /**
+   * Whether the mesh is in the mesh pipe's update queue
+   * @internal
+   */
+  public didRenderableUpdate = false;
+
+  /**
    * Creates a new `Mesh3D`; add it under {@link View3D.root | view.root} to draw it
    * @example
    * ```ts
@@ -442,6 +454,17 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
 
   private _updatePlaceholderMask(): void {
     this._placeholderMask = this._geometry === Geometry3D.EMPTY || this._material === BaseMaterial3D.EMPTY ? 0 : ~0;
+  }
+
+  /**
+   * Puts the mesh in the mesh pipe's update queue for the next render, once
+   * @internal
+   */
+  public _queueRenderableUpdate(): void {
+    const queue = this._renderQueue;
+    if (this.didRenderableUpdate || !queue) return;
+    this.didRenderableUpdate = true;
+    queue.list[queue.index++] = this;
   }
 
   /** @internal */
