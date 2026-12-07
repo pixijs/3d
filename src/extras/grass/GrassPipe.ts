@@ -8,7 +8,7 @@ import type { RenderSession } from '../../core/render-passes/RenderSession';
 import { stateFor3D } from '../../materials/BaseMaterial3D';
 import type { BaseMaterial3D } from '../../materials/BaseMaterial3D';
 import { Box } from '../../math/shapes/Box';
-import { GRASS_GUST, GRASS_LEAN, grassInputs } from './grassBits';
+import { GRASS_COVERAGE, GRASS_GUST, GRASS_LEAN, grassInputs } from './grassBits';
 import { GrassDrawGl } from './GrassDrawGl';
 import { GrassDrawGpu } from './GrassDrawGpu';
 import { buildGrassBlades, createGrassBladeGeometry, layOutGrassField } from './grassField';
@@ -119,6 +119,15 @@ export interface GrassPipeOptions {
    */
   drawDistance?: number;
   /**
+   * How far from the camera the field starts to thin, in metres; see {@link GrassPipe#thinDistance}
+   * @default 10
+   * @example
+   * ```ts
+   * new GrassPipe({ material, thinDistance: 20 });
+   * ```
+   */
+  thinDistance?: number;
+  /**
    * Whether the grass casts shadows; each shadow cascade draws the field again
    *
    * Fixed once the pipe is made: the view reads which passes a pipe draws in only once. Make a new
@@ -138,9 +147,10 @@ export interface GrassPipeOptions {
  * Blades fill a square on the ground, centred on the origin at y 0. They draw with any material,
  * so they are lit, shadowed, fogged and tone mapped like a mesh, and sway in {@link GrassPipe#wind}
  * as {@link GrassPipe#time} moves. The field is split into patches about 4 metres across, and each
- * camera draws only the patches in its view and within {@link GrassPipe#drawDistance}: one draw
- * per camera, plus one per shadow cascade with `castShadow`. WebGPU culls the patches on the GPU;
- * WebGL culls them on the CPU.
+ * camera draws only the patches in its view and within {@link GrassPipe#drawDistance}, fewer
+ * blades the further they are past {@link GrassPipe#thinDistance}: one draw per camera, plus one
+ * per shadow cascade with `castShadow`. WebGPU culls the patches on the GPU; WebGL culls them on
+ * the CPU.
  *
  * Each blade costs 16 bytes of GPU memory, so 200 metres square at 30 blades a square metre is
  * 1.2 million blades and 19 MB. The view doesn't own the pipe: call {@link GrassPipe#destroy}
@@ -177,6 +187,7 @@ export class GrassPipe implements DrawPipe {
     bladeHeight: 0.6,
     bladeWidth: 0.06,
     drawDistance: 60,
+    thinDistance: 10,
     castShadow: false,
   };
 
@@ -205,6 +216,20 @@ export class GrassPipe implements DrawPipe {
    */
   public drawDistance = 0;
   /**
+   * How far from the camera the field starts to thin, in metres; `Infinity` draws every blade out to
+   * {@link GrassPipe#drawDistance}
+   *
+   * Past it, blades fade out one by one until about half as many are left at twice the distance, a
+   * third at three times, and so on, and the ones left widen to cover the same ground. Far grass
+   * then costs about as much as a ring of near grass. Each blade shrinks away over a stretch of
+   * ground rather than disappearing, so nothing pops as the camera moves.
+   * @example
+   * ```ts
+   * grass.thinDistance = 20;
+   * ```
+   */
+  public thinDistance = 0;
+  /**
    * Seconds of wind; advance it each frame to sway the blades, which stand still while it stays put
    * @example
    * ```ts
@@ -229,11 +254,19 @@ export class GrassPipe implements DrawPipe {
   private _blades: Float32Array | null;
   private readonly _geometry: Geometry;
   private readonly _indexCount: number = 0;
+  private readonly _bladeWidth: number = 0;
   private readonly _uniforms: UniformGroup;
   private readonly _shadowState: State;
   private readonly _bounds: Box;
   /** Refilled before each cull */
-  private readonly _cull: GrassCullInput = { eyeX: 0, eyeY: 0, eyeZ: 0, drawDistance: 0, patchRadius: 0 };
+  private readonly _cull: GrassCullInput = {
+    eyeX: 0,
+    eyeY: 0,
+    eyeZ: 0,
+    drawDistance: 0,
+    thinDistance: 0,
+    patchRadius: 0,
+  };
   /** One per renderer it draws with, made by `init` and freed by `unload` */
   private _gpu: GrassDrawGpu | null = null;
   private _gl: GrassDrawGl | null = null;
@@ -242,7 +275,7 @@ export class GrassPipe implements DrawPipe {
    * @param options - The field, its blades, its material and its wind.
    */
   constructor(options: GrassPipeOptions) {
-    const { material, size, density, bladeHeight, bladeWidth, drawDistance, castShadow } = {
+    const { material, size, density, bladeHeight, bladeWidth, drawDistance, thinDistance, castShadow } = {
       ...GrassPipe.defaultOptions,
       ...definedProps(options),
     };
@@ -257,6 +290,7 @@ export class GrassPipe implements DrawPipe {
     this.material = material;
     this.wind = options.wind ?? { direction: [1, 0, 0], strength: 0.3 };
     this.drawDistance = drawDistance;
+    this.thinDistance = thinDistance;
     this.castShadow = castShadow;
     this.modes = castShadow ? DrawModeBit.SHADED | DrawModeBit.DEPTH : DrawModeBit.SHADED;
 
@@ -264,9 +298,18 @@ export class GrassPipe implements DrawPipe {
     this._blades = buildGrassBlades(this._field);
     this._geometry = createGrassBladeGeometry(bladeWidth);
     this._indexCount = this._geometry.indexBuffer.data.length;
+    this._bladeWidth = bladeWidth;
     this._uniforms = new UniformGroup({
       uGrassWind: { value: new Float32Array(4), type: 'vec4<f32>' },
-      uGrassBlade: { value: new Float32Array([this._field.bladesPerPatch, 0, 0, 0]), type: 'vec4<f32>' },
+      uGrassBlade: {
+        value: new Float32Array([
+          this._field.bladesPerPatch,
+          this._field.bladesPerChunk,
+          this._field.chunksPerPatch,
+          0,
+        ]),
+        type: 'vec4<f32>',
+      },
     });
     this._shadowState = stateFor3D();
     this._shadowState.culling = false;
@@ -316,6 +359,7 @@ export class GrassPipe implements DrawPipe {
     value[1] = wind[2] / length;
     value[2] = this.wind.strength;
     value[3] = this.time;
+    (this._uniforms.uniforms.uGrassBlade as Float32Array)[3] = this._thinDistance();
     this._uniforms.update();
     this._gpu?.update();
   }
@@ -398,9 +442,15 @@ export class GrassPipe implements DrawPipe {
     return passBit === RenderPassBit.OPAQUE || passBit === RenderPassBit.SHADOW;
   }
 
+  /** A shader can't take `Infinity`, so a field that doesn't thin starts thinning further out than any field reaches */
+  private _thinDistance(): number {
+    return Math.min(Math.max(this.thinDistance, 1e-3), 1e9);
+  }
+
   /**
-   * A shadow map measures the draw distance from the view's camera, so grass that doesn't draw casts no shadow;
-   * the radius grows with the wind, which moves a blade's tip up to its strongest gust
+   * A shadow map measures the draw and thin distances from the view's camera, so grass that doesn't draw casts no
+   * shadow. The radius grows with the wind, which moves a blade's tip up to its strongest gust, and with how much the
+   * furthest blades widen
    */
   private _fillCull(draw: PipeDraw, session: RenderSession): GrassCullInput {
     const cull = this._cull;
@@ -420,11 +470,15 @@ export class GrassPipe implements DrawPipe {
       cull.eyeZ = eye.z;
     }
 
-    const reach = field.bladeHeight * (GRASS_LEAN + this.wind.strength * (1 + GRASS_GUST));
+    const thinDistance = this._thinDistance();
+    const widen = Math.max(1, this.drawDistance / (thinDistance * GRASS_COVERAGE));
+    const reach =
+      field.bladeHeight * (GRASS_LEAN + this.wind.strength * (1 + GRASS_GUST)) + (this._bladeWidth / 2) * widen;
     const across = field.patchSize / 2 + reach;
     const up = field.bladeHeight / 2;
 
     cull.drawDistance = this.drawDistance;
+    cull.thinDistance = thinDistance;
     cull.patchRadius = Math.sqrt(2 * across * across + up * up);
 
     return cull;

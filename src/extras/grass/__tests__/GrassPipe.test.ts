@@ -19,8 +19,11 @@ const SIZE = 64;
 const STILL_AIR = { direction: [1, 0, 0] as [number, number, number], strength: 0 };
 
 interface GrassProbe {
-  _gpu: { _states: Map<unknown, { args: Buffer; visiblePatches: Buffer }>; _blades: Buffer } | null;
-  _gl: { _bladeTexture: Texture; _patchTexture: Texture } | null;
+  _gpu: {
+    _states: Map<unknown, { args: Buffer; visibleChunks: Buffer; cullUniforms: Buffer }>;
+    _blades: Buffer;
+  } | null;
+  _gl: { _bladeTexture: Texture; _chunkTexture: Texture } | null;
 }
 
 function probe(grass: GrassPipe): GrassProbe {
@@ -111,6 +114,17 @@ function fieldView(grass: GrassPipe): View3D {
   return view3d;
 }
 
+function farView(grass: GrassPipe): View3D {
+  const view3d = new View3D({ width: SIZE, height: SIZE, pipes: [grass] });
+
+  view3d.root.addChild(new AmbientLight({ intensity: 1 }));
+  view3d.camera.fov = 20;
+  view3d.camera.position.set(0, 5, 22);
+  view3d.camera.lookAt({ x: 0, y: 0, z: 0 });
+
+  return view3d;
+}
+
 function field(options: Partial<GrassPipeOptions> = {}): GrassPipe {
   return new GrassPipe({
     material: grassMaterial(),
@@ -160,6 +174,32 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         view3d.destroy({ children: true });
         grass.material.destroy();
         grass.destroy();
+      });
+    });
+
+    it('thins a far field and keeps its ground covered', async () => {
+      await withApp('thin', async (app) => {
+        const far = { size: 8, density: 40, bladeWidth: 0.04 };
+        const whole = field({ ...far, thinDistance: Infinity });
+        const thinned = field({ ...far, thinDistance: 4 });
+
+        const wholePixels = await drawOnce(app, whole, farView);
+        const thinnedPixels = await drawOnce(app, thinned, farView);
+        let changed = 0;
+        for (let i = 0; i < wholePixels.length; i += 4) {
+          if (wholePixels[i + 1] !== thinnedPixels[i + 1]) changed++;
+        }
+
+        expect(changed, 'it draws other blades').toBeGreaterThan(SIZE * SIZE * 0.05);
+        const cover = lit(thinnedPixels) / lit(wholePixels);
+
+        expect(cover, 'its wider blades cover the same ground').toBeGreaterThan(0.85);
+        expect(cover, 'its wider blades cover the same ground').toBeLessThan(1.15);
+
+        for (const grass of [whole, thinned]) {
+          grass.material.destroy();
+          grass.destroy();
+        }
       });
     });
 
@@ -256,8 +296,10 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const before = new Uint8Array(await renderFrame(app));
         const gpu = probe(grass)._gpu;
         const gl = probe(grass)._gl;
-        const gpuBuffers: Buffer[] = gpu ? [gpu._blades, ...[...gpu._states.values()].flatMap((s) => [s.args])] : [];
-        const glSources: TextureSource[] = gl ? [gl._bladeTexture.source, gl._patchTexture.source] : [];
+        const gpuBuffers: Buffer[] = gpu
+          ? [gpu._blades, ...[...gpu._states.values()].flatMap((s) => [s.args, s.visibleChunks, s.cullUniforms])]
+          : [];
+        const glSources: TextureSource[] = gl ? [gl._bladeTexture.source, gl._chunkTexture.source] : [];
 
         view3d.unload();
 
@@ -310,7 +352,7 @@ describe('GrassPipe (webgpu)', () => {
 
       expect(kept.length, "the view camera's stays").toBe(1);
       expect(
-        freed.every((state) => state.args.destroyed && state.visiblePatches.destroyed),
+        freed.every((state) => state.args.destroyed && state.visibleChunks.destroyed),
         "the feed camera's buffers",
       ).toBe(true);
 

@@ -14,7 +14,9 @@ never a single blade.
 - `GrassPipe` from `@pixi/3d/extras`: the field, built from `size`, `density`, `bladeHeight` and `bladeWidth`, and its
   `material`. `castShadow` is fixed at construction, since every shadow cascade draws the field again. `wind` holds a
   `direction` and a `strength` the pipe reads every frame, `time` is the seconds of wind the app advances, and
-  `drawDistance` is how far from the camera a patch still draws. `bladeCount` is the field's size in blades. On
+  `drawDistance` is how far from the camera a patch still draws. Past `thinDistance`, 10 metres unless set, blades
+  fade out one by one and the rest widen to cover the same ground, so far grass costs less without bare patches.
+  `bladeCount` is the field's size in blades. On
   WebGPU a compute pass culls the patches for each camera and the blades draw with one indirect draw; on WebGL the
   CPU culls and the blades draw instanced.
 - `View3D` with its `pipes` option: the view draws each pipe after its meshes, in every pass whose mode it has, and

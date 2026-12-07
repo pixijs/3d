@@ -6,7 +6,8 @@
  * up is the grass alone: its cull, its draw, and on the last rung its draw into the shadow map.
  *
  * On WebGPU a compute pass culls the patches for each camera and one indirect draw draws the survivors; on WebGL the
- * CPU culls before each draw, so `cpu.render` carries the cull there. The wind sways the blades on the bench's clock.
+ * CPU culls before each draw, so `cpu.render` carries the cull there. Both thin patches past the default 10 m
+ * `thinDistance`. The wind sways the blades on the bench's clock.
  */
 
 import { CubeGeometry, Material3D, Mesh3D, PlaneGeometry } from '@pixi/3d';

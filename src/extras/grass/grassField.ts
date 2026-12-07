@@ -3,6 +3,9 @@ import { Geometry } from 'pixi.js';
 /** The side of a patch the field aims for, in metres; the field's size rounds it so patches tile exactly */
 const TARGET_PATCH_SIZE = 4;
 
+/** A patch is cut into at most this many chunks, the steps a far patch thins its blade count in */
+const MAX_CHUNKS_PER_PATCH = 32;
+
 /** Height bands along a blade; each band is two triangles */
 const BLADE_BANDS = 4;
 
@@ -20,6 +23,9 @@ export const BLADE_TEXTURE_WIDTH = 4096;
 
 /**
  * Where a field's patches and blades sit; patch `p` owns blades `p * bladesPerPatch` up to the next patch's first
+ *
+ * A cull keeps a patch's first chunks, so a patch's blades must be in no spatial order, as `buildGrassBlades` lays
+ * them.
  * @internal
  */
 export interface GrassField {
@@ -27,6 +33,9 @@ export interface GrassField {
   patchCount: number;
   patchSize: number;
   bladesPerPatch: number;
+  /** The last chunk of a patch can run past its blades; the vertex stage hides those */
+  bladesPerChunk: number;
+  chunksPerPatch: number;
   bladeCount: number;
   /** The centre of patch 0, which sits at the field's most negative x and z */
   firstPatchX: number;
@@ -44,6 +53,8 @@ export interface GrassCullInput {
   eyeY: number;
   eyeZ: number;
   drawDistance: number;
+  /** Where thinning starts, in metres; a huge number, never `Infinity`, for a field that doesn't thin */
+  thinDistance: number;
   /** One radius for every patch's bounding sphere, around its centre at half the tallest blade, wind included */
   patchRadius: number;
 }
@@ -53,6 +64,7 @@ export function layOutGrassField(size: number, density: number, bladeHeight: num
   const patchesPerSide = Math.max(1, Math.round(size / TARGET_PATCH_SIZE));
   const patchSize = size / patchesPerSide;
   const bladesPerPatch = Math.max(1, Math.round(density * patchSize * patchSize));
+  const bladesPerChunk = Math.ceil(bladesPerPatch / MAX_CHUNKS_PER_PATCH);
   const patchCount = patchesPerSide * patchesPerSide;
 
   return {
@@ -60,6 +72,8 @@ export function layOutGrassField(size: number, density: number, bladeHeight: num
     patchCount,
     patchSize,
     bladesPerPatch,
+    bladesPerChunk,
+    chunksPerPatch: Math.ceil(bladesPerPatch / bladesPerChunk),
     bladeCount: patchCount * bladesPerPatch,
     firstPatchX: (patchSize - size) / 2,
     firstPatchZ: (patchSize - size) / 2,

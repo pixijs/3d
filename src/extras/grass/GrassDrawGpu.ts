@@ -4,7 +4,7 @@ import type { Geometry, GpuEncoderSystem, Shader, State, UniformGroup, WebGPURen
 import type { CameraData } from '../../core/CameraData';
 import type { PipeDraw } from '../../core/DrawPipe';
 import type { ShaderBit } from '../../core/shader/ShaderBit';
-import { grassBitsGpu } from './grassBits';
+import { GRASS_FADE_END, grassBitsGpu } from './grassBits';
 import { GRASS_CULL_BYTES, GrassCullStateGpu } from './GrassCullStateGpu';
 import type { GrassCullInput, GrassField } from './grassField';
 
@@ -13,7 +13,10 @@ const IDLE_FRAMES = 120;
 
 const WORKGROUP_SIZE = 64;
 
-/** One thread per patch; it claims a run of the instance count and writes its patch at that run's slot */
+/**
+ * One thread per patch. A patch past the thin distance keeps only the chunks its nearest blades still draw, enough
+ * for the vertex stage's fade; it claims a run of the instance count and writes those chunks at that run's slots
+ */
 const CULL_WGSL = /* wgsl */ `
 struct GrassDrawArgs {
   indexCount: u32,
@@ -33,7 +36,9 @@ struct GrassCull {
 
 @group(0) @binding(0) var<uniform> cull: GrassCull;
 @group(0) @binding(1) var<storage, read_write> drawArgs: GrassDrawArgs;
-@group(0) @binding(2) var<storage, read_write> visiblePatches: array<u32>;
+@group(0) @binding(2) var<storage, read_write> visibleChunks: array<u32>;
+
+const GRASS_FADE_END: f32 = ${GRASS_FADE_END.toFixed(3)};
 
 @compute @workgroup_size(${WORKGROUP_SIZE})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -52,11 +57,19 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let plane = cull.planes[p];
     if (dot(plane.xyz, centre) + plane.w < -radius) { return; }
   }
-  if (distance(centre, cull.eye.xyz) > cull.eye.w + radius) { return; }
+  let toEye = distance(centre, cull.eye.xyz);
+  if (toEye > cull.eye.w + radius) { return; }
 
   let bladesPerPatch = cull.grid.y;
-  let first = atomicAdd(&drawArgs.instanceCount, bladesPerPatch);
-  visiblePatches[first / bladesPerPatch] = patchIndex;
+  let bladesPerChunk = cull.grid.w;
+  let chunksPerPatch = (bladesPerPatch + bladesPerChunk - 1u) / bladesPerChunk;
+  let share = min(1.0, cull.bounds.y * GRASS_FADE_END / max(toEye - radius, 1e-4));
+  let chunks = min(chunksPerPatch, u32(ceil(f32(bladesPerPatch) * share / f32(bladesPerChunk))));
+  let first = atomicAdd(&drawArgs.instanceCount, chunks * bladesPerChunk) / bladesPerChunk;
+
+  for (var c = 0u; c < chunks; c = c + 1u) {
+    visibleChunks[first + c] = patchIndex * chunksPerPatch + c;
+  }
 }
 `;
 
@@ -75,8 +88,8 @@ const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
 };
 
 /**
- * `GrassPipe` on WebGPU: it culls patches in a compute pass per camera, in `prepare`, and draws the survivors with
- * one indirect draw. Each cull submits its own encoder, after the `writeBuffer` calls it reads and before the frame's
+ * `GrassPipe` on WebGPU: it culls patches and thins far ones in a compute pass per camera, in `prepare`, and draws
+ * the surviving chunks with one indirect draw. Each cull submits its own encoder, after the `writeBuffer` calls it reads and before the frame's
  * render submit, since WebGPU runs submitted work in order
  * @internal
  */
@@ -119,7 +132,7 @@ export class GrassDrawGpu {
       label: 'grass_blades',
     });
     this._indexCount = indexCount;
-    this._cullGrid.set([field.patchesPerSide, field.bladesPerPatch, field.patchCount, 0]);
+    this._cullGrid.set([field.patchesPerSide, field.bladesPerPatch, field.patchCount, field.bladesPerChunk]);
   }
 
   /** Counts the frame and frees the states of cameras that stopped drawing */
@@ -151,8 +164,9 @@ export class GrassDrawGpu {
     data[30] = field.firstPatchZ;
     data[31] = field.patchSize;
     data[32] = cull.patchRadius;
+    data[33] = cull.thinDistance;
 
-    device.queue.writeBuffer(state.cullUniforms, 0, data);
+    device.queue.writeBuffer(renderer.buffer.getGPUBuffer(state.cullUniforms), 0, data);
     device.queue.writeBuffer(renderer.buffer.getGPUBuffer(state.args), 4, ZERO_COUNT);
 
     if (!this._pipeline) this._buildPipeline(device);
@@ -205,11 +219,12 @@ export class GrassDrawGpu {
     let state = this._states.get(cameraData);
 
     if (!state) {
+      const field = this._field;
+
       state = new GrassCullStateGpu(
-        this._renderer,
         this._uniforms,
         this._blades,
-        this._field.patchCount,
+        field.patchCount * field.chunksPerPatch,
         this._indexCount,
       );
       this._states.set(cameraData, state);
