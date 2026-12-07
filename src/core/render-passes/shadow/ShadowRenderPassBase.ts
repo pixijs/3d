@@ -74,10 +74,7 @@ interface ShadowRenderPassBaseOptions extends RenderPassOptions {
  * The shadow pass work both backends share; `ShadowRenderPassGpu` and `ShadowRenderPassGl` add the draws
  * @internal
  */
-export abstract class ShadowRenderPassBase<
-  P extends View3DPipe = View3DPipe,
-  S extends ShadowData = ShadowData,
-> extends RenderPass<P> {
+export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> extends RenderPass<P> {
   protected _renderTarget: RenderTarget | null = null;
 
   /** Layers the shadow map holds: the most slots claimed, never shrinking, since each growth re-records every bundle */
@@ -202,10 +199,7 @@ export abstract class ShadowRenderPassBase<
     b.produce(this.shadowMapHandle);
   }
 
-  /**
-   * Skips the frame when no light can cast or no mesh is in the shadow pass; hidden casters count,
-   * so the WebGPU pass still releases a hidden light's cull results for batches that left the view
-   */
+  /** Skips the frame when no light can cast or no pipe has anything in the shadow pass, hidden or not */
   public override condition(session: RenderSession): boolean {
     const lights = session.lights;
 
@@ -216,7 +210,7 @@ export abstract class ShadowRenderPassBase<
     return false;
   }
 
-  /** Whether any mesh is in the shadow pass this frame, hidden ones included; read once per frame */
+  /** Whether any pipe has anything in the shadow pass this frame, hidden or not; read once per frame */
   private _hasCasters(view3d: View3D): boolean {
     if (this._hasCastersFrame === this._frameCount) return this._hasCastersValue;
     this._hasCastersFrame = this._frameCount;
@@ -237,13 +231,13 @@ export abstract class ShadowRenderPassBase<
   protected abstract readonly _applyZRangeFix: boolean;
 
   /** The light's shadow data, created on first use */
-  public getShadowGPUData(light: Light): S {
+  public getShadowGPUData(light: Light): ShadowData {
     return (light._gpuShadowData ??= {
       inverseLightMatrix: new Matrix4(),
       lightProjectionMatrix: new Matrix4(),
       /** Current from the start; a new light's first layers come from `_shadowRefreshRequested` */
       targetVersion: this.targetVersion,
-    }) as S;
+    });
   }
 
   /**

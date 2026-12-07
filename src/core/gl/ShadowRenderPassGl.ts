@@ -1,7 +1,6 @@
 import type { WebGLRenderer } from 'pixi.js';
 
 import { stateFor3D } from '../../materials/BaseMaterial3D';
-import type { ShadowData } from '../../scene/lights/Light';
 import type { DepthHandle } from '../render-graph/ResourceHandle';
 import { RenderPassBit } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
@@ -19,7 +18,7 @@ interface ShadowRenderPassGlOptions {
  * live map is never bound for sampling while the pass renders into it; WebGPU swaps in `DEPTH_EMPTY`
  * @internal
  */
-export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, ShadowData> {
+export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl> {
   constructor(options: ShadowRenderPassGlOptions) {
     const shadowState = stateFor3D();
     shadowState.depthTest = true;
