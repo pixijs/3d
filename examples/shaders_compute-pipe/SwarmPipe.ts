@@ -29,6 +29,9 @@ export interface SwarmPipeOptions {
 /** The compute pass's workgroup size, which `MOVE_WGSL` declares too */
 const WORKGROUP_SIZE = 64;
 
+/** Refilled for each submit, so a frame allocates no array, as `GrassPipe` does */
+const submitList: GPUCommandBuffer[] = [];
+
 /** Dots that circle the y axis, each at its own radius, height and speed, placed from the time alone */
 export class SwarmPipe implements DrawPipe {
   /** `SHADED` is the opaque pass's mode; without `DEPTH`, no shadow map calls this pipe */
@@ -138,7 +141,9 @@ export class SwarmPipe implements DrawPipe {
     pass.dispatchWorkgroups(this._count / WORKGROUP_SIZE);
     pass.end();
     // Submitted now, so it runs before the frame's draws, which pixi submits at the end of the frame.
-    device.queue.submit([encoder.finish()]);
+    submitList[0] = encoder.finish();
+    device.queue.submit(submitList);
+    submitList[0] = null!;
     this.movedBy = 'GPU compute pass';
   }
 
