@@ -12,6 +12,7 @@ import { Quaternion } from '../math/rotation/Quaternion';
 import { Box } from '../math/shapes/Box';
 import { Vector3 } from '../math/vector/Vector3';
 import type { Destroy3DOptions } from '../utils/Destroy3DOptions';
+import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
 import { BatchedMesh3D } from './BatchedMesh3D';
 import { Camera3D } from './cameras/Camera3D';
 import { Container3D } from './Container3D';
@@ -87,10 +88,11 @@ interface BuiltMesh {
 
 /** Matches the passes `Mesh3D.renderPassMask` gives a mesh drawing `material` */
 function slotPasses(material: BaseMaterial3D, castShadow: boolean): number {
-  const passes = material._passBit & RenderPassBit.MATERIAL_PASS_MASK;
-  const casts = castShadow && !(passes & (RenderPassBit.TRANSPARENT | RenderPassBit.TRANSMISSION));
+  const passes = castShadow ? material._passBit | RenderPassBit.SHADOW : material._passBit;
 
-  return casts ? passes | RenderPassBit.SHADOW : passes;
+  return material._passBit & (RenderPassBit.TRANSPARENT | RenderPassBit.TRANSMISSION)
+    ? passes & ~RenderPassBit.SHADOW
+    : passes;
 }
 
 /**
@@ -219,7 +221,9 @@ export interface Model3DOptions extends Container3DOptions {
  * A {@link Container3D} built from a loaded glTF file, a {@link Scene3DSource}
  *
  * It builds the file's scene as nodes: meshes, lights, cameras and empty containers, with a
- * {@link Skeleton} for each skin and an {@link AnimationPlayer} when the file has animations.
+ * {@link Skeleton} for each skin and an {@link AnimationPlayer} when the file has animations. A
+ * node with the `EXT_mesh_gpu_instancing` extension holds one {@link BatchedMesh3D}, with a slot
+ * for each copy of each part, so code that walks the model for {@link Mesh3D} nodes skips them.
  * Geometry, materials and textures stay on the source and are shared, so a model is cheap: build
  * as many from one source as you need for crowds, props or repeated assets. A value written to a
  * shared material shows on every model; {@link Model3D#materials} gives one model materials of its
@@ -309,7 +313,7 @@ export class Model3D extends Container3D {
 
   private readonly _builtMeshes: BuiltMesh[] = [];
 
-  /** Batch slots don't keep it, so `materials` needs it to set their passes */
+  /** A batch slot has no `castShadow`, so `materials` reads this to set a slot's passes */
   private readonly _castShadow: boolean;
 
   /** What `materials` resolved to, one per source index; unset while the model draws the source's */
@@ -478,12 +482,14 @@ export class Model3D extends Container3D {
         const first = p * count;
 
         for (let i = 0; i < count; i++) {
+          const slot = first + i;
+
           _matrix.fromArray(instances, i * 16);
-          batch.setGeometryAt(first + i, geometry);
-          batch.setMaterialAt(first + i, material);
-          batch.setMatrixAt(first + i, _matrix);
-          batch.setPassesAt(first + i, passes);
-          batch.items[first + i].receiveShadow = build.receiveShadow !== false;
+          batch.setGeometryAt(slot, geometry);
+          batch.setMaterialAt(slot, material);
+          batch.setMatrixAt(slot, _matrix);
+          batch.setPassesAt(slot, passes);
+          batch.items[slot].receiveShadow = build.receiveShadow !== false;
           bounds.union(geometry.bounds3D.applyMatrix4(_matrix, _box));
         }
 
@@ -625,6 +631,13 @@ export class Model3D extends Container3D {
     return [container];
   }
 
+  private _holds(node: Container3D): boolean {
+    let parent = node.parent;
+    while (parent && parent !== this) parent = parent.parent;
+
+    return parent === this;
+  }
+
   /**
    * The material each source index draws on this model, in the order of
    * {@link Scene3DSource#materials}
@@ -661,9 +674,7 @@ export class Model3D extends Container3D {
 
     const materials = this.materials;
     for (const { mesh, index, first = 0, count = 0 } of this._builtMeshes) {
-      let node = mesh.parent;
-      while (node && node !== this) node = node.parent;
-      if (!node) continue;
+      if (!this._holds(mesh)) continue;
 
       const material = materials[index];
 
@@ -716,12 +727,14 @@ export class Model3D extends Container3D {
   }
 
   /**
-   * Destroys this model, its animation player and its skeletons
+   * Destroys this model, its animation player, its skeletons and the batches its instanced meshes
+   * draw with
    *
    * The skeletons go whatever the flags, but a skinned mesh you keep from the model still draws.
-   * The nodes follow `children` as on any {@link Container3D}. The {@link Model3D#source | source}
-   * is never destroyed, since other models can share it, and its geometry, materials and textures
-   * go only when you pass their flags along with `children`.
+   * The nodes follow `children` as on any {@link Container3D}. The batches go too, unless you moved
+   * their node out of the model first. The {@link Model3D#source | source} is never destroyed,
+   * since other models can share it, and its geometry, materials and textures go only when you
+   * pass their flags along with `children`.
    * @example
    * ```ts
    * robot.destroy({ children: true });
@@ -735,6 +748,12 @@ export class Model3D extends Container3D {
     this.player = undefined;
 
     for (const skeleton of this.skeletons) skeleton.destroy();
+
+    if (!resolveDestroy3DFlag(options, 'children')) {
+      for (const { mesh } of this._builtMeshes) {
+        if (mesh instanceof BatchedMesh3D && this._holds(mesh)) mesh.destroy();
+      }
+    }
     (this.skeletons as Skeleton[] | null) = null;
     (this.cameras as Camera3D[] | null) = null;
     (this._builtMeshes as BuiltMesh[] | null) = null;

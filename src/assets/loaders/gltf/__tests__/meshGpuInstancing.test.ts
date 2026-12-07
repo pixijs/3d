@@ -1,23 +1,29 @@
-import { Loader } from 'pixi.js';
-import type { ResolvedAsset } from 'pixi.js';
+import { getApp, renderFrame } from '@test-utils';
+import type { Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import { loadGlb } from '~/assets/loaders/gltf/loadGlb';
-import type { Scene3DSource } from '~/assets/Scene3DSource';
+import type { GltfFormat } from '~/assets/loaders/gltf/GltfFormat';
+import { parseGltf } from '~/assets/loaders/gltf/parseGltf';
+import { Scene3DSource } from '~/assets/Scene3DSource';
+import { OutlinePass } from '~/extras/post-processing/passes/OutlinePass';
+import { SphereGeometry } from '~/geometry/SphereGeometry';
+import type { BaseMaterial3D } from '~/materials/BaseMaterial3D';
+import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Material3D } from '~/materials/pbr/Material3D';
+import { Matrix4 } from '~/math/matrix/Matrix4';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
+import { Container3D } from '~/scene/Container3D';
 import { Model3D } from '~/scene/Model3D';
+import { View3D } from '~/scene/View3D';
 
-import { packGlb } from './gltfFixtures';
-
-async function loadInstancedTriangles(): Promise<Scene3DSource> {
+function loadInstancedTriangles(): Promise<Scene3DSource> {
   const bin = new Uint8Array(96);
 
   new Float32Array(bin.buffer, 0, 9).set([0, 0, 0, 1, 0, 0, 0, 1, 0]);
   new Float32Array(bin.buffer, 36, 9).set([-2, 0, 0, 0, 0, 0, 3, 0, 0]);
   new Int16Array(bin.buffer, 72, 12).set([0, 0, 0, 32767, 0, 0, 23170, 23170, 0, 0, 0, 32767]);
 
-  const json = {
+  const json: GltfFormat = {
     asset: { version: '2.0' },
     extensionsUsed: ['EXT_mesh_gpu_instancing'],
     buffers: [{ byteLength: bin.byteLength }],
@@ -51,13 +57,25 @@ async function loadInstancedTriangles(): Promise<Scene3DSource> {
     scenes: [{ nodes: [0] }],
     scene: 0,
   };
-  const url = URL.createObjectURL(packGlb(json, bin));
 
-  try {
-    return await loadGlb.load(url, {} as ResolvedAsset, new Loader());
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  return parseGltf(json, [bin.buffer]);
+}
+
+function instancedSpheres(material: BaseMaterial3D): Scene3DSource {
+  const instances = new Float32Array(32);
+
+  instances.set(new Matrix4().makeTranslation(-1.2, 0, 0).elements, 0);
+  instances.set(new Matrix4().makeTranslation(1.2, 0, 0).elements, 16);
+
+  const source = new Scene3DSource({
+    scenes: [{ children: [0] }],
+    nodes: [{ label: 'spheres', children: [], geometry: 0, materials: [0], instances }],
+  });
+
+  source.geometries[0] = [new SphereGeometry({ radius: 0.6 })];
+  source.materials[0] = material;
+
+  return source;
 }
 
 function batchOf(model: Model3D): BatchedMesh3D {
@@ -107,5 +125,68 @@ describe('EXT_mesh_gpu_instancing', () => {
     expect(slots.map((slot) => slot.material.label)).toEqual(['Red', 'Red', 'Red', 'Back', 'Back', 'Back']);
     expect(otherSlots.map((slot) => slot.material.label)).toEqual(['Front', 'Front', 'Front', 'Back', 'Back', 'Back']);
     expect(otherSlots[0].geometry, 'models share the source geometry').toBe(slots[0].geometry);
+  });
+
+  for (const preference of ['webgpu', 'webgl'] as const) {
+    it(`outlines the copies when their material joins the outline pass (${preference})`, async () => {
+      const app = await getApp<Renderer>({
+        id: `instancing-outline-${preference}`,
+        appOptions: { preference, width: 128, height: 128, backgroundColor: 0xffffff },
+      });
+
+      try {
+        expect(app.renderer.name).toBe(preference);
+
+        const view3d = new View3D({
+          width: 128,
+          height: 128,
+          passes: [new OutlinePass({ width: 0.15, color: 0xff00ff })],
+        });
+
+        view3d.camera.position.set(0, 0, 6);
+        app.stage.addChild(view3d);
+        view3d.root.addChild(
+          new Model3D(instancedSpheres(new FlatMaterial({ baseColor: 0x3366ff, passes: { outline: true } }))),
+        );
+
+        const pixels = await renderFrame(app);
+        let outline = 0;
+
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] > 200 && pixels[i + 1] < 60 && pixels[i + 2] > 200) outline++;
+        }
+
+        expect(outline, 'magenta outline pixels around the two copies').toBeGreaterThan(0);
+      } finally {
+        app.destroy();
+      }
+    });
+  }
+
+  it('destroys the batch of an instanced node, without `children`', async () => {
+    const model = new Model3D(await loadInstancedTriangles());
+    const batch = batchOf(model);
+
+    model.destroy();
+
+    expect(batch.destroyed).toBe(true);
+  });
+
+  it('keeps the batch of an instanced node moved out of the model first', async () => {
+    const model = new Model3D(await loadInstancedTriangles());
+    const node = model.getChildByLabel('triangles')!;
+
+    new Container3D().addChild(node);
+    model.destroy();
+
+    expect(node.children[0].destroyed).toBe(false);
+  });
+
+  it('destroys the materials the copies draw with, given `children` and `material`', async () => {
+    const source = await loadInstancedTriangles();
+
+    new Model3D(source).destroy({ children: true, material: true });
+
+    expect(source.materials.map((material) => material.destroyed)).toEqual([true, true]);
   });
 });
