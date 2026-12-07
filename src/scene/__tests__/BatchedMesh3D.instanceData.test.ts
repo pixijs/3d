@@ -10,7 +10,6 @@ import type { InstanceDataStoreBuffer } from '~/core/buffers/InstanceDataStoreBu
 import { meshPipeBitsGl, meshPipeTrailingBitsGl } from '~/core/gl/shader/meshPipeBitGl';
 import { GPU_VISIBILITY_MIN } from '~/core/gpu/cull';
 import { meshPipeBitsGpu, meshPipeTrailingBitsGpu } from '~/core/gpu/shader/meshPipeBitGpu';
-import type { MeshPipeBase } from '~/core/MeshPipeBase';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { instanceFetchBitGl } from '~/core/shader/bits/instanceFetchBitGl';
 import { resolveInstanceAccess } from '~/core/shader/codegen/instanceAccess';
@@ -356,7 +355,7 @@ describe('BatchedMesh3D instance data (CPU)', () => {
     const view3d = new View3D({ toneMapping: 'none', width: 8, height: 8 });
 
     expect(plain.batch.instanceStoreBuffer).toBe(null);
-    expect(view3d._sceneBatch.instanceStoreBuffer).toBe(null);
+    expect(view3d._meshPipe.sceneBatch.instanceStoreBuffer).toBe(null);
     expect(() => new BatchedMesh3D({ size: 4, instanceData: {} })).toThrow(/no fields declared/);
 
     plain.destroy();
@@ -709,7 +708,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         expect(coloursAcross(await renderFrame(app))).toEqual(['100', '010', '100']);
         expect(gpuCopies(store)).toBe(1);
 
-        const pipeBindGroup = (view3d._pipes[0] as MeshPipeBase).bindGroup;
+        const pipeBindGroup = view3d._meshPipe.backend!.bindGroup;
         const bound = preference === 'webgpu' ? store.bufferResource : store.texture.source;
         expect(pipeBindGroup.getResource(name), 'the doomed batch drew last, so the group holds its store').toBe(bound);
 
@@ -745,7 +744,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         );
 
         const { name, meshStore } = INSTANCE_BINDING[preference];
-        const pipeBindGroup = (view3d._pipes[0] as MeshPipeBase).bindGroup;
+        const pipeBindGroup = view3d._meshPipe.backend!.bindGroup;
         const names = Object.values(pipeBindings(shaderOf(reading)));
         const plainNames = Object.values(pipeBindings(shaderOf(plain)));
 

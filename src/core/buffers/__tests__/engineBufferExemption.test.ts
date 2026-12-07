@@ -35,10 +35,10 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           if (buffer.autoGarbageCollect) collectable.push(label);
         };
 
-        const sceneStore = (view3d._sceneBatch.storeBuffer as unknown as { _buffer: Buffer | null })._buffer;
+        const sceneStore = (view3d._meshPipe.sceneBatch.storeBuffer as unknown as { _buffer: Buffer | null })._buffer;
         if (sceneStore) check('scene store', sceneStore);
         const opaque = view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass;
-        const result = opaque.cullResults.get(view3d._sceneBatch);
+        const result = opaque.cullResults.get(view3d._meshPipe.sceneBatch);
         if (result) check('draw calls', result.indirectDrawData.drawCallsBuffer);
         const atlas = geometry._geometryAtlasAllocation!.atlas;
         atlas.geometry.buffers.forEach((buffer, i) => check(`atlas buffer ${i}`, buffer));

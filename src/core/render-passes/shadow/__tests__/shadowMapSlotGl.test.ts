@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 
 import { getGlobalGlData } from '~/core/gl/shader/globalBitGl';
 import { createMeshPipeBindGroupGl } from '~/core/gl/shader/meshPipeBitGl';
-import type { MeshPipeBase } from '~/core/MeshPipeBase';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CUBETEXTURE_EMPTY, DEPTH_EMPTY } from '~/core/textures/DefaultTextures';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
@@ -48,9 +47,7 @@ describe('GL global bind group shadow slot, which only the shadow pass binds, so
 
       app.render();
       expect(group.getResource(shadowMap), 'no light claims a slot, so the pass never runs').toBe(DEPTH_EMPTY.source);
-      expect((view3d._pipes[0] as MeshPipeBase).bindGroup.getResource('uBonePitTexture')).toBe(
-        view3d._bonePit.texture.source,
-      );
+      expect(view3d._meshPipe.backend!.bindGroup.getResource('uBonePitTexture')).toBe(view3d._bonePit.texture.source);
 
       const caster = new Mesh3D({
         geometry: new CubeGeometry({ width: 1, height: 1, depth: 1 }),

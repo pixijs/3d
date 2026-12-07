@@ -119,8 +119,8 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         expect(batched.cull).toBe('off');
         expect(await drawn(app.renderer, preference, scene, batched.batch, RenderPassBit.OPAQUE)).toBe(2);
         expect(await drawn(app.renderer, preference, scene, batched.batch, RenderPassBit.SHADOW)).toBe(2);
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.OPAQUE)).toBe(0);
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.SHADOW)).toBe(0);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE)).toBe(0);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.SHADOW)).toBe(0);
       } finally {
         app.destroy();
       }
@@ -152,7 +152,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
           expect(await drawn(app.renderer, preference, scene, batched.batch, RenderPassBit.SHADOW), mode).toBe(2);
         }
 
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
         expect(opaque.commandList.dirtyId, 'a mode switch keeps the command list').toBe(commandListDirtyId);
       } finally {
         app.destroy();
@@ -170,17 +170,17 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         const { view3d } = scene;
         app.stage.addChild(view3d);
         app.render();
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
 
         view3d.cull = 'gpu';
         app.render();
         expect(view3d.cull).toBe('gpu');
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.OPAQUE)).toBe(0);
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.SHADOW)).toBe(0);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE)).toBe(0);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.SHADOW)).toBe(0);
 
         view3d.cull = 'off';
         app.render();
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
       } finally {
         app.destroy();
       }

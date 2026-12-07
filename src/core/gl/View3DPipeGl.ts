@@ -13,6 +13,7 @@ import { DrawModeBit, releasePipeDraw } from '../DrawPipe';
 import type { PipeDraw } from '../DrawPipe';
 import { generateBrdfLut } from '../ibl/generateBrdfLut';
 import { generateIblSpecialCubemap } from '../ibl/generateIblSpecialCubemap';
+import type { MeshPipe } from '../MeshPipe';
 import type { DrawTarget } from '../render-graph/RenderGraph';
 import type { ColorHandle, DepthHandle } from '../render-graph/ResourceHandle';
 import { ColorOutputDraw } from '../render-passes/output/ColorOutputDraw';
@@ -22,6 +23,7 @@ import type { ReadonlyRect, RenderSession } from '../render-passes/RenderSession
 import { CUBETEXTURE_EMPTY } from '../textures/DefaultTextures';
 import { View3DGCRegistry } from '../View3DGCRegistry';
 import type { View3DPipe } from '../View3DPipe';
+import { Mesh3DBatcherGl } from './Mesh3DBatcherGl';
 import { MeshPipeGl } from './MeshPipeGl';
 import { getGlobalGlData } from './shader/globalBitGl';
 import { ShadowRenderPassGl } from './ShadowRenderPassGl';
@@ -79,6 +81,9 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
 
   public readonly atlasPool = GeometryAtlasPool.from({ rebaseIndices: true });
 
+  /** Turns each pass's sorted meshes into draw commands, for every view's mesh pipe on this renderer */
+  public readonly batcher = new Mesh3DBatcherGl();
+
   private readonly _managedViews: View3DGCRegistry;
 
   constructor(renderer: WebGLRenderer) {
@@ -99,8 +104,8 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
     return new ShadowRenderPassGl({ renderer: this.renderer, shadowMapHandle: options.shadowMapHandle });
   }
 
-  public createMeshPipe(view3d: View3D): MeshPipeGl {
-    return new MeshPipeGl(view3d, this);
+  public createMeshPipe(meshPipe: MeshPipe): MeshPipeGl {
+    return new MeshPipeGl(meshPipe, this);
   }
 
   public prepareForward(_desc: RenderForwardDescriptor, _session: RenderSession): void {}
@@ -238,7 +243,7 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
     glData.globalUniformGroup.uniforms.uEnvironmentMaxMipLevel = environmentSource.mipLevelCount - 1;
 
     const lights = view3d.lights;
-    if (view3d._meshSlots.count === 0 && view3d._meshBatches.length === 1 && view3d._pipes.length === 1) return;
+    if (view3d._pipes.length === 1 && view3d._meshPipe.isEmpty()) return;
 
     const renderSession: RenderSession = {
       view3d: view3d,

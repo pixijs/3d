@@ -2,9 +2,9 @@ import type { BindGroup } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import type { Mesh3DBatch } from '~/core/batcher/Mesh3DBatch';
+import type { MeshPipe } from '~/core/MeshPipe';
 import { CullResults } from '~/core/render-passes/CullResults';
 import { DrawList } from '~/core/render-passes/DrawList';
-import type { View3D } from '~/scene/View3D';
 
 const groupA = {} as BindGroup;
 const groupB = {} as BindGroup;
@@ -73,8 +73,8 @@ describe('CullResult', () => {
     const results = new CullResults();
     const kept = batch(1);
     const gone = batch(2);
-    const view = { _meshBatchesDirtyId: 1, _meshBatches: [kept, gone] };
-    const reconcile = () => results.removeDetached(view as unknown as View3D);
+    const meshPipe = { batchesDirtyId: 1, batches: [kept, gone] };
+    const reconcile = () => results.removeDetached(meshPipe as unknown as MeshPipe);
     const r1 = results.ensure(kept);
     const r2 = results.ensure(gone, 1);
 
@@ -82,11 +82,11 @@ describe('CullResult', () => {
     expect(results.get(kept)).toBe(r1);
     expect(results.get(gone, 1)).toBe(r2);
 
-    view._meshBatches = [kept];
+    meshPipe.batches = [kept];
     reconcile();
     expect(results.get(gone, 1), 'same dirty id: the sweep is skipped although the batch list shrank').toBe(r2);
 
-    view._meshBatchesDirtyId++;
+    meshPipe.batchesDirtyId++;
     reconcile();
     expect(results.get(gone, 1)).toBeUndefined();
     expect(results.get(kept)).toBe(r1);

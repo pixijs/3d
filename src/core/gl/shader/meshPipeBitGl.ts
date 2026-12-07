@@ -68,7 +68,7 @@ export function createMeshPipeBindGroupGl(renderer: WebGLRenderer): BindGroup {
     uBonePitTexture: Texture.EMPTY.source,
     uMorphTexture: Texture.EMPTY.source,
     uGeometryTexture: UINT_EMPTY.source,
-    batchTransform: renderer.material3d.batcher.batchTransform,
+    batchTransform: renderer.renderPipes.view3d.batcher.batchTransform,
     uInstanceStoreTexture: UINT_EMPTY.source,
   });
 }

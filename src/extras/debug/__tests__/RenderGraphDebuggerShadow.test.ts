@@ -170,7 +170,7 @@ describe('RenderGraphDebugger on the shadow pass', () => {
       const second = createCaster();
       second.position.set(2, 0, 0);
       view3d.root.addChild(second);
-      view3d._sceneBatch.invalidateDrawCaches();
+      view3d._meshPipe.sceneBatch.invalidateDrawCaches();
       const frames = [renderShadowBundle(app, debug), renderShadowBundle(app, debug)];
       sun.refreshShadows();
       frames.push(renderShadowBundle(app, debug), renderShadowBundle(app, debug));
@@ -194,7 +194,7 @@ describe('RenderGraphDebugger on the shadow pass', () => {
       const second = createCaster();
       second.position.set(2, 0, 0);
       view3d.root.addChild(second);
-      view3d._sceneBatch.invalidateDrawCaches();
+      view3d._meshPipe.sceneBatch.invalidateDrawCaches();
       const frames = [renderShadowBundle(app, debug), renderShadowBundle(app, debug)];
       sun.refreshShadows();
       frames.push(renderShadowBundle(app, debug), renderShadowBundle(app, debug));

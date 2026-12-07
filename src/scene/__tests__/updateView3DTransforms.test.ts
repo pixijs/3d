@@ -130,7 +130,7 @@ describe('Mesh3D._storeWorldTransform — publishing the matrix from the transfo
     const mesh = makeMesh();
     view.root.addChild(mesh);
 
-    const store = view._sceneBatch.storeBuffer;
+    const store = view._meshPipe.sceneBatch.storeBuffer;
     const index = store.set(mesh);
     updateView3DTransforms(view);
     store.update();
@@ -152,7 +152,7 @@ describe('Mesh3D._storeWorldTransform — publishing the matrix from the transfo
     const viewA = new View3D({ width: 64, height: 64 });
     const survivor = makeMesh();
     viewA.root.addChild(survivor);
-    const oldIndex = viewA._sceneBatch.storeBuffer.set(survivor);
+    const oldIndex = viewA._meshPipe.sceneBatch.storeBuffer.set(survivor);
     expect(oldIndex).toBeGreaterThanOrEqual(0);
 
     viewA.destroy();
@@ -160,7 +160,7 @@ describe('Mesh3D._storeWorldTransform — publishing the matrix from the transfo
     expect(survivor.view3d).toBeNull();
 
     const viewB = new View3D({ width: 64, height: 64 });
-    const storeB = viewB._sceneBatch.storeBuffer;
+    const storeB = viewB._meshPipe.sceneBatch.storeBuffer;
     const resident = makeMesh();
     resident.position.set(1, 2, 3);
     viewB.root.addChild(resident);

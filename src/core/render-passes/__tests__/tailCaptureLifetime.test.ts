@@ -41,7 +41,7 @@ async function threeKinds(id: string, preference: 'webgl' | 'webgpu') {
   view3d.root.addChild(...meshes);
   app.render();
 
-  const list = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+  const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
   expect(list.commandList.count, 'one command per geometry').toBe(3);
 
   return { app, view3d, meshes, list };
@@ -89,7 +89,7 @@ function captures(commandList: DrawCommandList): Map<unknown, DrawCommandCapture
 }
 
 function drawLists(view3d: View3D): DrawList[] {
-  return Object.values(view3d._sceneBatch.drawLists);
+  return Object.values(view3d._meshPipe.sceneBatch.drawLists);
 }
 
 function watchers(lists: DrawList[], resource: TextureSource | Buffer, event: 'change' | 'styleChange'): number {
@@ -114,7 +114,7 @@ function backdate(source: TextureSource): number {
 function buildIntoBody(app: Application<Renderer>, view3d: View3D, bodyMesh: Mesh3D): void {
   view3d.root.addChild(bodyMesh);
   app.render();
-  view3d._sceneBatch.invalidateDrawCaches();
+  view3d._meshPipe.sceneBatch.invalidateDrawCaches();
   app.render();
 }
 
@@ -127,7 +127,7 @@ async function expectSameAsRebuild(
     edited.some((channel, i) => i % 4 !== 3 && channel > 0),
     'the frame draws something',
   ).toBe(true);
-  view3d._sceneBatch.invalidateDrawCaches();
+  view3d._meshPipe.sceneBatch.invalidateDrawCaches();
   expect(Array.from(edited), 'the edited list draws what a rebuild draws').toEqual(Array.from(await renderFrame(app)));
 }
 
@@ -311,7 +311,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       mesh.position.set(0, -2, 0);
       try {
         const lists = drawLists(view3d);
-        const shadow = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+        const shadow = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
 
         view3d.root.addChild(mesh);
         app.render();
@@ -343,7 +343,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         meshes[4].material = material;
         meshes[5].material = material;
         app.render();
-        view3d._sceneBatch.invalidateDrawCaches();
+        view3d._meshPipe.sceneBatch.invalidateDrawCaches();
         app.render();
         view3d.root.removeChild(meshes[4], meshes[5]);
         app.render();

@@ -111,9 +111,9 @@ describe('RenderGraphDebugger', () => {
 
   it("names a user batch by its owner's label, and by its index without one", () => {
     const fixture = makeFixture();
-    const views = fixture.view as unknown as { _meshBatches: object[] };
+    const view = fixture.view as unknown as { _meshPipe: { batches: object[] } };
 
-    views._meshBatches = [
+    view._meshPipe.batches = [
       fixture.batch,
       { ...fixture.batch, uid: 51, renderData: { label: 'trees' } },
       { ...fixture.batch, uid: 52, renderData: {} },
@@ -490,7 +490,7 @@ function makeFixture(): Fixture {
   const frustum = { planesData: planes };
   const view = {
     _graph: graph,
-    _meshBatches: [batch],
+    _meshPipe: { batches: [batch] },
     camera: { frustum, cullFrustum: frustum },
   } as unknown as View3D;
 

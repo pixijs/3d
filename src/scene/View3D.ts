@@ -12,13 +12,11 @@ import type {
 import { Color, CubeTexture, definedProps, Matrix, ObservablePoint, Point, ViewContainer } from 'pixi.js';
 
 import type { Scene3DSource } from '../assets/Scene3DSource';
-import { Mesh3DBatch } from '../core/batcher/Mesh3DBatch';
-import type { Mesh3DData } from '../core/batcher/Mesh3DData';
 import { BonePit } from '../core/buffers/BonePit';
 import type { DrawPipe } from '../core/DrawPipe';
 import { LightDataList } from '../core/LightDataList';
 import { MAX_LIGHTS } from '../core/lightLimits';
-import type { MeshPipeBase } from '../core/MeshPipeBase';
+import { MeshPipe } from '../core/MeshPipe';
 import type { RenderGraph } from '../core/render-graph/RenderGraph';
 import { RenderPassBit } from '../core/render-passes/RenderPass';
 import type { RenderPass } from '../core/render-passes/RenderPass';
@@ -43,7 +41,6 @@ import { Vector3 } from '../math/vector/Vector3';
 import type { Pass3D } from '../post-processing/Pass3D';
 import type { Destroy3DOptions } from '../utils/Destroy3DOptions';
 import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
-import { StableList } from '../utils/StableList';
 import { UnstableList } from '../utils/UnstableList';
 import { warnOnce } from '../utils/warnOnce';
 import { BatchedMesh3D } from './BatchedMesh3D';
@@ -146,6 +143,9 @@ const NEAR_PLANE_NDC_Z = -1;
 
 /** The last value a view took for its `_shaderVersion`; one counter for every view, so no two share one */
 let shaderVersionCount = 0;
+
+/** Which view runs each pipe's `init`, so a second view that draws the pipe throws */
+const pipeOwners = new WeakMap<DrawPipe, View3D>();
 
 const _screenMatrix2D = new Matrix();
 const _screenPoint = new Point();
@@ -719,54 +719,28 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public _envBit: ShaderBit = envSourceDefaultBit;
 
   /**
-   * Indices never move, since ID buffers and store rows refer to a mesh by its slot; `meshes` is the dense list
+   * Every mesh in the scene, dense; the mesh pipe's `meshSlots` holds them by slot
    * @internal
    */
-  public readonly _meshSlots = new StableList<Mesh3D>();
-
-  /** @internal */
   public meshes = new UnstableList<Mesh3D>('_allMeshIndex');
-  /** @internal */
-  public _skinnedMeshes = new UnstableList<Mesh3D>('_skinnedMeshIndex');
-
-  /** @internal */
-  public _morphedMeshes = new UnstableList<Mesh3D>('_morphedMeshIndex');
 
   /**
-   * Destroyed after the scene detaches through it, and after `unload` frees the bind groups over its buffers
+   * The view's own pipe for its meshes and batches, made with the view; its `init` makes the half that draws
    *
-   * Holds `_meshSlots.items` itself, which `StableList` never replaces.
+   * `destroy` destroys it after pixi's own `destroy`, which calls `unload` again.
    * @internal
    */
-  public readonly _sceneBatch: Mesh3DBatch = new Mesh3DBatch({
-    items: this._meshSlots.items as Mesh3DData[],
-  });
+  public readonly _meshPipe: MeshPipe = new MeshPipe(this);
 
   /**
-   * `[0]` is always the scene batch, and user batches follow
+   * Every pipe the view draws with: `_meshPipe` first, then the `pipes` option's. A pipe pushed here later gets its
+   * `init` on the next render
    * @internal
    */
-  public readonly _meshBatches: Mesh3DBatch[] = [this._sceneBatch];
+  public readonly _pipes: DrawPipe[] = [this._meshPipe];
 
-  /**
-   * Bumped whenever `_meshBatches` gains or loses a batch, so holders of per-batch state rescan only then
-   * @internal
-   */
-  public _meshBatchesDirtyId = 0;
-
-  /**
-   * Every pipe the view draws with: `_meshPipe` first, once it exists, then the `pipes` option's
-   * @internal
-   */
-  public readonly _pipes: DrawPipe[] = [];
-
-  /**
-   * The view's own pipe for its meshes, which `_ensureInitialized` makes once and `unload` destroys
-   *
-   * `unload` destroys it since the next render may be another renderer's. It outlives the graph, which is rebuilt
-   * whenever passes or tone mapping change, so `_ensureInitialized` makes it only when there is none.
-   */
-  private _meshPipe: MeshPipeBase | null = null;
+  /** The pipes `init` has run on since the last `unload`, which clears it so the next render runs it again */
+  private readonly _initializedPipes = new Set<DrawPipe>();
 
   /**
    * The pass that owns each draw-list bit
@@ -902,7 +876,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     this.root = (root ?? new Container3D()) as TRoot;
     this._attach(this.root);
 
-    this._sceneBatch.cull = cull ?? 'gpu';
+    this._meshPipe.sceneBatch.cull = cull ?? 'gpu';
     this.camera = camera ?? new Camera3D();
 
     Object.assign(this, rest);
@@ -1331,7 +1305,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    * ```
    */
   public get cull(): CullMode {
-    return this._sceneBatch.cull;
+    return this._meshPipe.sceneBatch.cull;
   }
 
   /**
@@ -1339,7 +1313,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    * @param value - The culling mode.
    */
   public set cull(value: CullMode) {
-    this._sceneBatch.cull = value;
+    this._meshPipe.sceneBatch.cull = value;
   }
 
   /**
@@ -1610,8 +1584,9 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     const meshes = this.meshes.items;
     for (let i = 0; i < meshes.length; i++) meshes[i]._markBatchDirty();
 
-    for (let b = 1; b < this._meshBatches.length; b++) {
-      const batch = this._meshBatches[b];
+    const batches = this._meshPipe.batches;
+    for (let b = 1; b < batches.length; b++) {
+      const batch = batches[b];
       const items = batch.items;
       for (let i = 0; i < items.length; i++) items[i]._batchDirty = true;
       if (batch._dirtyIndices) {
@@ -1679,22 +1654,10 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     }
 
     if (child instanceof BatchedMesh3D) {
-      this._meshBatches.push(child.batch);
-      this._meshBatchesDirtyId++;
+      this._meshPipe.attach(child);
     } else if (child instanceof Mesh3D) {
-      this._meshSlots.add(child);
       this.meshes.add(child);
-
-      if (child.skeleton) {
-        this._skinnedMeshes.add(child);
-      }
-
-      if (child._morph) {
-        this._morphedMeshes.add(child);
-      }
-      child.geometry._meshes.add(child);
-      child.material._meshes.add(child);
-      child._markBatchDirty();
+      this._meshPipe.attach(child);
     } else if (child instanceof Light) {
       this.lights.push(child);
     }
@@ -1722,32 +1685,10 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     }
 
     if (child instanceof BatchedMesh3D) {
-      const idx = this._meshBatches.indexOf(child.batch);
-      if (idx > 0) {
-        this._meshBatches.splice(idx, 1);
-        this._meshBatchesDirtyId++;
-      }
+      this._meshPipe.detach(child);
     } else if (child instanceof Mesh3D) {
-      const slotIndex = this._meshSlots.getIndex(child);
-      this._sceneBatch.setPassesAt(slotIndex, 0);
-
-      this._meshSlots.remove(child);
       this.meshes.remove(child);
-      this._sceneBatch.storeBuffer.remove(child);
-      child.geometry._meshes.remove(child);
-      child.material._meshes.remove(child);
-      child.didRenderableUpdate = false;
-      child._lastWorldVisible = 1;
-      child._lastBonePitIndex = -1;
-
-      if (child.skeleton) {
-        this._skinnedMeshes.remove(child);
-      }
-
-      if (child._morph) {
-        this._morphedMeshes.remove(child);
-        child._morph._store?.freeSlot(child._morph);
-      }
+      this._meshPipe.detach(child);
     } else if (child instanceof Light) {
       const index = this.lights.indexOf(child);
 
@@ -1937,10 +1878,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       }
     } else {
       this._graphGlobalData = globalData;
-      if (!this._meshPipe) {
-        this._meshPipe = renderer.renderPipes.view3d.createMeshPipe(this);
-        this._pipes.unshift(this._meshPipe);
-      }
 
       const graphOptions: DefaultGraph3DOptions = {
         composite,
@@ -1984,6 +1921,22 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       this._passesInitialized = true;
     }
 
+    const pipes = this._pipes;
+    for (let i = 0; i < pipes.length; i++) {
+      const pipe = pipes[i];
+      if (!pipe.init || this._initializedPipes.has(pipe)) continue;
+
+      const owner = pipeOwners.get(pipe);
+      if (owner && owner !== this && !owner.destroyed) {
+        throw new Error(
+          'View3D: a pipe draws in one view, and another view already draws this one. Give each view its own pipe.',
+        );
+      }
+      pipeOwners.set(pipe, this);
+      pipe.init(renderer, this);
+      this._initializedPipes.add(pipe);
+    }
+
     this._graph.resolution = this._graph.sceneColor === this._graph.defaultColor ? targetResolution : sceneResolution;
   }
 
@@ -2022,11 +1975,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
     if (this._passesInitialized) this._teardownGraph();
 
-    if (this._meshPipe) {
-      this._meshPipe.destroy();
-      this._meshPipe = null;
-      this._pipes.shift();
-    }
+    this._initializedPipes.clear();
 
     super.unload();
   }
@@ -2055,6 +2004,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       root.geometry._meshes.remove(root);
       root.material._meshes.remove(root);
       root.didRenderableUpdate = false;
+      root._sceneBatch = null;
     }
 
     if (resolveDestroy3DFlag(options, 'children')) {
@@ -2068,19 +2018,11 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
     this._bonePit.destroy();
 
-    const morphedMeshes = this._morphedMeshes.items;
-    for (let i = 0; i < morphedMeshes.length; i++) {
-      const morph = morphedMeshes[i]._morph!;
-      morph._store?.freeSlot(morph);
+    for (let i = 0; i < this._pipes.length; i++) {
+      if (pipeOwners.get(this._pipes[i]) === this) pipeOwners.delete(this._pipes[i]);
     }
 
-    this._sceneBatch.destroy();
-
-    this._meshSlots.items.length = 0;
-    this._meshSlots.count = 0;
     (this.meshes as UnstableList<Mesh3D> | null) = null;
-    (this._skinnedMeshes as UnstableList<Mesh3D> | null) = null;
-    (this._morphedMeshes as UnstableList<Mesh3D> | null) = null;
     (this._childrenToUpdate as View3D['_childrenToUpdate'] | null) = null;
     (this._renderablesToUpdate as View3D['_renderablesToUpdate'] | null) = null;
 
@@ -2091,7 +2033,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
     super.destroy(options);
 
+    this._meshPipe.destroy();
     (this.lights as Light[] | null) = null;
-    (this._meshBatches as Mesh3DBatch[] | null) = null;
   }
 }

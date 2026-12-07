@@ -10,12 +10,7 @@ import {
 import type { View3D } from '../../../scene/View3D';
 import { MATERIAL_GROUP } from '../../batcher/batchConstants';
 import type { InstanceDataLayout } from '../../batcher/instanceDataLayout';
-import type { Mesh3DBatch } from '../../batcher/Mesh3DBatch';
-import { MeshPassCache } from '../../batcher/Mesh3DData';
-import type { Mesh3DData } from '../../batcher/Mesh3DData';
-import { meshShaderInputs } from '../../MeshPipeBase';
 import { addPassMaterialBits } from '../../render-graph/sceneOutputs';
-import { RenderPassBit } from '../../render-passes/RenderPass';
 import type { RenderPass } from '../../render-passes/RenderPass';
 import type { RenderSession } from '../../render-passes/RenderSession';
 import { assertBindGroups, assertBitIdentity } from '../../shader/bitRegistry';
@@ -26,7 +21,6 @@ import { displayColorSpaceBit, selectColorSpaceBit } from '../../shader/bits/col
 import { decodeToLinearBit } from '../../shader/bits/decodeToLinearBit';
 import { doubleSidedNormalBit } from '../../shader/bits/doubleSidedNormalBit';
 import { flatShadingBit } from '../../shader/bits/flatShadingBit';
-import { instanceFetchMaterialBitGl } from '../../shader/bits/instanceFetchBitGl';
 import { firstBitReadingMaterial } from '../../shader/bits/materialBindingsBit';
 import { getMeshBillboardBit } from '../../shader/bits/meshBillboardBits';
 import { normalBit } from '../../shader/bits/normalBit';
@@ -51,10 +45,7 @@ import { shadowBitsGl } from '../bits/shadowBitGl';
 import { compileGlslSource } from '../codegen/compileGlslSource';
 import type { CompileGlslSourceOptions } from '../codegen/compileGlslSource';
 import { materialTextureAccessPluginGl } from '../codegen/materialTextureAccessPluginGl';
-import { Mesh3DBatcherGl } from '../Mesh3DBatcherGl';
 import { globalBitGl } from './globalBitGl';
-import { meshPipeBitsGl, meshPipeTrailingBitsGl } from './meshPipeBitGl';
-import { packGlBatchKey } from './packGlBatchKey';
 import { createTexturesPluginGl } from './texturesPluginGl';
 
 const scratchDescriptor = new ShaderDescriptor({});
@@ -161,21 +152,11 @@ export class MaterialSystemGl {
     name: 'material3d',
   } as const;
 
-  /** @internal */
-  public batcher = new Mesh3DBatcherGl();
-
   private _destroyed = false;
 
   /** @internal */
   public _shaderCache = new Map<string, { shader: Shader; bindsMaterial: boolean }>();
   private readonly _pipeShaders = new PipeShaderCache();
-
-  /** @internal */
-  public computeBatchKey(item: Mesh3DData, bit: number): number {
-    const cache = item._passCache[bit];
-
-    return packGlBatchKey(cache.shader.uid, cache.state, cache.topology);
-  }
 
   /**
    * Compiles a shader that draws in a {@link View3D}, from a template and bits of your own, as
@@ -344,81 +325,6 @@ export class MaterialSystemGl {
   }
 
   /**
-   * Writes the mesh's shader, state and topology for `pass` into its pass entry, in place, since
-   * other code holds the entry
-   * @internal
-   */
-  public ensurePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass, view3d: View3D): void {
-    const bit = pass.bit;
-    const material = mesh.material;
-    const materialEntry = material._passes[bit];
-    const ownDescriptor =
-      (materialEntry && materialEntry.shaderDescriptor) || (pass.descriptor && pass.descriptor.shaderDescriptor);
-    const level = pass.level;
-    const drawsAsPass = !!level || !!ownDescriptor;
-
-    if (!drawsAsPass && bit !== (material._passBit & RenderPassBit.MATERIAL_PASS_MASK)) return;
-
-    const passEntry = drawsAsPass ? pass.descriptor : undefined;
-    const state = (materialEntry && materialEntry.state) || (passEntry && passEntry.state) || material.state;
-    const topology =
-      (materialEntry && materialEntry.topology) ||
-      (passEntry && passEntry.topology) ||
-      material.topology ||
-      mesh.geometry.topology;
-    const viewShaderVersion = view3d._shaderVersion;
-    const cache = mesh._passCache[bit];
-
-    if (cache && !cache.isStaleFor(mesh, viewShaderVersion)) {
-      cache.state = state;
-      cache.topology = topology;
-
-      return;
-    }
-
-    if (ownDescriptor && !level && !ownDescriptor.template) {
-      throw new Error(
-        `[MaterialSystemGl] The '${pass.name}' pass draws ${material.constructor.name} with a shader that has no ` +
-          "template. Give the pass a `level`, such as 'shape', to draw it with the material's own bits, or " +
-          'give the shader a template of its own.',
-      );
-    }
-
-    const descriptor =
-      ownDescriptor && ownDescriptor.template
-        ? ownDescriptor
-        : this._passShaderDescriptor(
-            material,
-            pass,
-            view3d,
-            instanceFetchMaterialBitGl,
-            ownDescriptor,
-            meshShaderInputs(mesh),
-          );
-    const { shader, bindsMaterial } = this.compileShader(
-      meshPipeBitsGl,
-      descriptor,
-      material,
-      meshPipeTrailingBitsGl(mesh),
-      batch.instanceStoreBuffer?.layout,
-    );
-
-    if (cache) {
-      cache.shader = shader;
-      cache.mergedShader = null;
-      cache.state = state;
-      cache.topology = topology;
-      cache.bindsMaterial = bindsMaterial;
-      cache.claimBuiltFrom(mesh, viewShaderVersion);
-    } else {
-      (mesh._passCache[bit] = new MeshPassCache(shader, state, topology, bindsMaterial)).claimBuiltFrom(
-        mesh,
-        viewShaderVersion,
-      );
-    }
-  }
-
-  /**
    * Bits writing one slot run in list order: normal changes (flat shading, then the normal map), tint and billboard
    * before the material's bits, `alphaOpaqueBit` after them, fog before tone mapping, and the pass's bits last. A
    * pass's `level` then drops the bits above it, apart from the template's own. The pass's shader bits and the
@@ -426,8 +332,9 @@ export class MaterialSystemGl {
    * learns the material's row. `inputs` picks the bits that read the pipe's attributes; an attribute it leaves out
    * gets no bit, since the pipe's own vertex stage sets that local.
    * @returns `scratchDescriptor`, which the next call overwrites
+   * @internal
    */
-  private _passShaderDescriptor(
+  public _passShaderDescriptor(
     material: BaseMaterial3D,
     pass: RenderPass,
     view3d: View3D,

@@ -1,31 +1,153 @@
-import { GlobalResourceRegistry } from 'pixi.js';
-import type { BindGroup, RenderBundle } from 'pixi.js';
+import { GlobalResourceRegistry, ShaderOverrides } from 'pixi.js';
+import type { BindGroup, RenderBundle, Shader } from 'pixi.js';
 
-import { updateView3DMeshes } from '../../scene/utils/updateView3DScene';
 import type { View3D } from '../../scene/View3D';
 import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
+import { MeshPassCache } from '../batcher/Mesh3DData';
+import type { Mesh3DData } from '../batcher/Mesh3DData';
 import { EMPTY_BUFFER_RESOURCE } from '../buffers/emptyBufferResource';
 import { cpuSubmissionLimit, resolveCullProducer, transformFrustumToBatch } from '../cull';
 import { DrawModeBit } from '../DrawPipe';
 import type { PipeDraw } from '../DrawPipe';
-import { MeshPipeBase } from '../MeshPipeBase';
+import { meshShaderInputs } from '../MeshPipe';
+import type { MeshPipe, MeshPipeBackend } from '../MeshPipe';
 import type { CullResult } from '../render-passes/CullResult';
+import { RenderPassBit } from '../render-passes/RenderPass';
+import type { RenderPass } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
 import { calculateTransparentDistances } from '../render-passes/transparent/transparentSortUtils';
 import { produceCpuCompaction, produceVisibilityCompaction } from './cull';
-import { createMeshPipeBindGroupGpu } from './shader/meshPipeBitGpu';
+import { createMeshPipeBindGroupGpu, meshPipeBitsGpu, meshPipeTrailingBitsGpu } from './shader/meshPipeBitGpu';
 import type { View3DPipeGpu } from './View3DPipeGpu';
 
+/** Pixi's `getPipelineKey` reads `overrides.id`, so a shader without overrides would key as NaN */
+const NO_OVERRIDES = new ShaderOverrides({});
+
 /**
- * Draws a view's mesh batches on WebGPU
+ * The WebGPU half of a view's mesh pipe, which draws its batches; `MeshPipe.init` makes it
  * @internal
  */
-export class MeshPipeGpu extends MeshPipeBase {
+export class MeshPipeGpu implements MeshPipeBackend {
+  public readonly bindGroup: BindGroup;
+
+  private readonly _meshPipe: MeshPipe;
+  private readonly _view3d: View3D;
   private readonly _viewPipe: View3DPipeGpu;
 
-  constructor(view3d: View3D, viewPipe: View3DPipeGpu) {
-    super(view3d, createMeshPipeBindGroupGpu(view3d));
+  constructor(meshPipe: MeshPipe, viewPipe: View3DPipeGpu) {
+    this._meshPipe = meshPipe;
+    this._view3d = meshPipe.view3d;
     this._viewPipe = viewPipe;
+    this.bindGroup = createMeshPipeBindGroupGpu(this._view3d);
+  }
+
+  /** The pipeline key of the mesh's entry for the pass, from pixi: the batcher splits its runs on it */
+  public computeBatchKey(item: Mesh3DData, bit: number): number {
+    const cache = item._passCache[bit];
+    return this._viewPipe.renderer.pipeline.getPipelineKey(
+      item.geometry,
+      cache.shader.gpuProgram,
+      cache.state,
+      cache.topology,
+      cache.shader._overrides ?? NO_OVERRIDES,
+    );
+  }
+
+  /**
+   * Writes the mesh's shader, state and topology for `pass` into its pass entry, in place, since
+   * other code holds the entry; it drops the merged shader, which `ensureMergedShader` rebuilds
+   */
+  public ensurePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass): void {
+    const view3d = this._view3d;
+    const material3d = this._viewPipe.renderer.material3d;
+    const bit = pass.bit;
+    const material = mesh.material;
+    const materialEntry = material._passes[bit];
+    const ownDescriptor =
+      (materialEntry && materialEntry.shaderDescriptor) || (pass.descriptor && pass.descriptor.shaderDescriptor);
+    const level = pass.level;
+    const drawsAsPass = !!level || !!ownDescriptor;
+
+    if (!drawsAsPass && bit !== (material._passBit & RenderPassBit.MATERIAL_PASS_MASK)) return;
+
+    const passEntry = drawsAsPass ? pass.descriptor : undefined;
+    const state = (materialEntry && materialEntry.state) || (passEntry && passEntry.state) || material.state;
+    const topology =
+      (materialEntry && materialEntry.topology) ||
+      (passEntry && passEntry.topology) ||
+      material.topology ||
+      mesh.geometry.topology;
+    const viewShaderVersion = view3d._shaderVersion;
+    const cache = mesh._passCache[bit];
+
+    if (cache && !cache.isStaleFor(mesh, viewShaderVersion)) {
+      cache.state = state;
+      cache.topology = topology;
+
+      return;
+    }
+
+    if (ownDescriptor && !level && !ownDescriptor.template) {
+      throw new Error(
+        `[MaterialSystemGpu] The '${pass.name}' pass draws ${material.constructor.name} with a shader that has no ` +
+          "template. Give the pass a `level`, such as 'shape', to draw it with the material's own bits, or " +
+          'give the shader a template of its own.',
+      );
+    }
+
+    const descriptor =
+      ownDescriptor && ownDescriptor.template
+        ? ownDescriptor
+        : material3d._passShaderDescriptor(material, pass, view3d, ownDescriptor, meshShaderInputs(mesh));
+    const { shader, bindsMaterial } = material3d.compileShader(
+      meshPipeBitsGpu,
+      descriptor,
+      material,
+      meshPipeTrailingBitsGpu(mesh),
+      batch.instanceStoreBuffer?.layout,
+    );
+
+    if (cache) {
+      cache.shader = shader;
+      cache.mergedShader = null;
+      cache.state = state;
+      cache.topology = topology;
+      cache.bindsMaterial = bindsMaterial;
+      cache.claimBuiltFrom(mesh, viewShaderVersion);
+    } else {
+      (mesh._passCache[bit] = new MeshPassCache(shader, state, topology, bindsMaterial)).claimBuiltFrom(
+        mesh,
+        viewShaderVersion,
+      );
+    }
+  }
+
+  /** Call after `ensurePassShader` has built the mesh's entry for `pass` this frame */
+  public ensureMergedShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass): Shader {
+    const view3d = this._view3d;
+    const material3d = this._viewPipe.renderer.material3d;
+    const cache = mesh._passCache[pass.bit];
+    if (cache.mergedShader) return cache.mergedShader;
+
+    const materialEntry = mesh.material._passes[pass.bit];
+    const passEntry = pass.descriptor;
+    const ownDescriptor =
+      (materialEntry && materialEntry.shaderDescriptor) || (passEntry && passEntry.shaderDescriptor);
+
+    const descriptor =
+      ownDescriptor && ownDescriptor.template
+        ? ownDescriptor
+        : material3d._passShaderDescriptor(mesh.material, pass, view3d, ownDescriptor, meshShaderInputs(mesh));
+    cache.mergedShader = material3d.compileShader(
+      meshPipeBitsGpu,
+      descriptor,
+      mesh.material,
+      meshPipeTrailingBitsGpu(mesh),
+      batch.instanceStoreBuffer?.layout,
+      'merged',
+    ).shader;
+
+    return cache.mergedShader;
   }
 
   /** Re-binds the stores every frame, after the scene update may have grown them */
@@ -33,8 +155,6 @@ export class MeshPipeGpu extends MeshPipeBase {
     const view3d = this._view3d;
     const viewPipe = this._viewPipe;
     const pipeBindGroup = this.bindGroup;
-
-    updateView3DMeshes(view3d, viewPipe);
 
     pipeBindGroup.setResource(view3d._bonePit.bufferResource, 'uBonePitStorage');
     pipeBindGroup.setResource(viewPipe._morphStoreBuffer.bufferResource, 'uMorphStorage');
@@ -51,10 +171,10 @@ export class MeshPipeGpu extends MeshPipeBase {
 
     const view3d = this._view3d;
     const renderer = this._viewPipe.renderer;
-    const batcher = renderer.material3d.batcher;
+    const batcher = this._viewPipe.batcher;
     const { passBit, cullResults } = draw;
 
-    for (const batch of view3d._meshBatches) {
+    for (const batch of this._meshPipe.batches) {
       if (!batch.renderData._worldVisible) continue;
       const list = batch.drawLists[passBit];
       if (!list) continue;
@@ -74,6 +194,7 @@ export class MeshPipeGpu extends MeshPipeBase {
         passBit,
         batch,
         view3d,
+        meshPipe: this,
       });
 
       gpuData.instanceBuffer.upload(renderables.count);
@@ -83,9 +204,9 @@ export class MeshPipeGpu extends MeshPipeBase {
     const boundsBuffer = this._viewPipe.geometryDataStoreBuffer.buffer;
     const planes = draw.cullFrustum.planesData;
 
-    cullResults.removeDetached(view3d);
+    cullResults.removeDetached(this._meshPipe);
 
-    for (const batch of view3d._meshBatches) {
+    for (const batch of this._meshPipe.batches) {
       if (!batch.renderData._worldVisible) continue;
       const list = batch.drawLists[passBit];
       if (!list || list.view.count === 0) continue;
@@ -128,7 +249,7 @@ export class MeshPipeGpu extends MeshPipeBase {
     const view3d = this._view3d;
     const renderer = this._viewPipe.renderer;
     const encoder = renderer.encoder;
-    const batcher = renderer.material3d.batcher;
+    const batcher = this._viewPipe.batcher;
     const gcNow = renderer.gc.now;
     const { passBit, cameraData, cullResults, cullIndex, cache } = draw;
     const sortByDistance = draw.sort === 'distance';
@@ -137,11 +258,11 @@ export class MeshPipeGpu extends MeshPipeBase {
     const cpuSubmission = cpuSubmissionLimit(draw.mode === DrawModeBit.DEPTH ? 'shadow' : 'forward');
     const pipeBindGroup = this.bindGroup;
 
-    if (!cache) cullResults.removeDetached(view3d);
+    if (!cache) cullResults.removeDetached(this._meshPipe);
 
     let bundleIndex = 0;
 
-    for (const batch of view3d._meshBatches) {
+    for (const batch of this._meshPipe.batches) {
       if (!batch.renderData._worldVisible) continue;
       const list = batch.drawLists[passBit];
       if (!list) continue;
@@ -208,6 +329,7 @@ export class MeshPipeGpu extends MeshPipeBase {
             passBit,
             batch,
             view3d,
+            meshPipe: this,
           });
 
           gpuData.instanceBuffer.upload(renderables.count);
@@ -264,6 +386,10 @@ export class MeshPipeGpu extends MeshPipeBase {
       encoder.executeBundle(bundleRun);
       bundleRun.length = 0;
     }
+  }
+
+  public destroy(): void {
+    this.bindGroup.destroy();
   }
 }
 

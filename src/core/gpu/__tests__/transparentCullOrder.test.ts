@@ -54,7 +54,7 @@ describe("transparent culling under 'gpu'", () => {
       app.stage.addChild(view3d);
       app.render();
 
-      const batch = view3d._sceneBatch;
+      const batch = view3d._meshPipe.sceneBatch;
       const transparent = batch.drawLists[RenderPassBit.TRANSPARENT];
       expect(transparent.commandList.count).toBe(1);
 

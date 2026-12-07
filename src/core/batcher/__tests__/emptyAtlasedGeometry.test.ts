@@ -50,7 +50,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         let commands = 0;
         let emptyCounts = 0;
-        const drawLists = view3d._sceneBatch.drawLists;
+        const drawLists = view3d._meshPipe.sceneBatch.drawLists;
         for (const bit in drawLists) {
           const { commandList, drawData } = drawLists[bit];
           const calls = drawData.drawCalls;
@@ -95,11 +95,13 @@ describe('an atlased geometry with no indices (webgpu direct draws)', () => {
       view3d.cull = 'off';
       await expectCleanRender(app);
 
-      const result = (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(view3d._sceneBatch);
+      const result = (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(
+        view3d._meshPipe.sceneBatch,
+      );
       expect(result?.direct, 'the pass draws the batch direct').toBe(true);
       const args = result!.indirectDrawData.drawCalls;
       let emptyWithInstances = 0;
-      for (let k = 0; k < view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList.count; k++) {
+      for (let k = 0; k < view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList.count; k++) {
         if (args[k * 5] === 0 && args[k * 5 + 1] > 0) emptyWithInstances++;
       }
       expect(emptyWithInstances, 'the empty mesh survives into a command with no indices').toBe(1);

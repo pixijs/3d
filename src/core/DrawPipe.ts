@@ -1,5 +1,8 @@
+import type { WebGLRenderer, WebGPURenderer } from 'pixi.js';
+
 import type { Frustum } from '../math/misc/Frustum';
 import type { Box } from '../math/shapes/Box';
+import type { View3D } from '../scene/View3D';
 import type { CameraData } from './CameraData';
 import type { CullResults } from './render-passes/CullResults';
 import type { RenderSession } from './render-passes/RenderSession';
@@ -36,7 +39,8 @@ export interface PipeDraw {
    * The camera to draw from; for a shadow map, one cascade of the light
    *
    * Every pipe gets it, in every pass. Its {@link CameraData#bindGroup | bindGroup} is the same
-   * camera as a shader binds it.
+   * camera as a shader binds it. It is the same object from frame to frame for one camera or one
+   * cascade, so a pipe can key state it keeps per camera, such as a cull, by it.
    */
   cameraData: CameraData;
   /** What to cull against: the camera's {@link Camera3D#cullFrustum | cullFrustum}, or the cascade's own */
@@ -120,6 +124,18 @@ export interface DrawPipe {
   readonly modes: number;
 
   /**
+   * Makes what needs the renderer. The view calls it on its first render, before
+   * {@link DrawPipe#update | update}, and again on the first render after its
+   * {@link View3D#unload | unload}, which may be another renderer's.
+   *
+   * A pipe with `init` draws in one view: a second view that draws it throws. A pipe without it
+   * may serve several.
+   * @param {WebGLRenderer | WebGPURenderer} renderer - The renderer drawing the view.
+   * @param {View3D} view3d - The view the pipe draws in.
+   */
+  init?(renderer: WebGLRenderer | WebGPURenderer, view3d: View3D): void;
+
+  /**
    * Called once a frame before any pass runs, to upload or rebuild what changed; nothing is bound yet
    * @param {RenderSession} session - The frame being drawn.
    */
@@ -189,7 +205,8 @@ export interface DrawPipe {
 
   /**
    * Frees the pipe's GPU memory and keeps its CPU data, so the next frame rebuilds; the view
-   * calls it from its own {@link View3D#unload | unload}
+   * calls it from its own {@link View3D#unload | unload}, and {@link DrawPipe#init | init} again
+   * on its next render
    */
   unload?(): void;
 }

@@ -25,7 +25,7 @@ function createMorphedTriangle(targetCount: number): Geometry3D {
 }
 
 const weightLane = (view3d: View3D, mesh: Mesh3D): number =>
-  view3d._sceneBatch.storeBuffer.u32Data[mesh._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_MORPH_WEIGHT];
+  view3d._meshPipe.sceneBatch.storeBuffer.u32Data[mesh._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_MORPH_WEIGHT];
 
 const getPipe = (app: Application<WebGPURenderer>): View3DPipeGpu => app.renderer.renderPipes.view3d;
 

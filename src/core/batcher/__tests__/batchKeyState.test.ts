@@ -52,7 +52,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
         expect(cacheA.batchKey).not.toBe(cacheB.batchKey);
 
-        const pd = view3d._sceneBatch.drawLists[bit];
+        const pd = view3d._meshPipe.sceneBatch.drawLists[bit];
         expect(pd.commandList.count).toBe(2);
 
         const states = pd.commandList.commands.slice(0, pd.commandList.count).map((cmd) => cmd.state);
@@ -86,7 +86,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       app.render();
 
       const bit = RenderPassBit.OPAQUE;
-      const pd = view3d._sceneBatch.drawLists[bit];
+      const pd = view3d._meshPipe.sceneBatch.drawLists[bit];
       const commands = pd.commandList.commands.slice(0, pd.commandList.count);
 
       return {
@@ -149,12 +149,12 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
         app.render();
 
-        const shadow = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+        const shadow = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
         expect(shadow.commandList.count, 'one geometry, one shadow shader: one draw across both materials').toBe(1);
         expect(shadow.commandList.commands[0].batchBindGroup, 'nothing to bind in group 2').toBeUndefined();
         expect(shadow.commandList.commands[0].merged, 'a pass that binds no material draws neither form').toBe(false);
 
-        const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+        const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
         expect(opaque.commandList.count, 'the textured pass still draws each material').toBe(2);
       } finally {
         app.destroy();

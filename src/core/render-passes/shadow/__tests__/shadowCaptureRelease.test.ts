@@ -108,7 +108,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         app.render();
         app.render();
         const before = pixels(app, view3d);
-        const pd = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+        const pd = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
         expect(pd.commandList.count).toBeGreaterThan(0);
         const buffers = geometry.buffers;
         expect(buffers.map((b) => gpuCopies(b) > 0)).toEqual(buffers.map(() => true));
@@ -152,7 +152,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         app.render();
         const before = pixels(app, view3d);
-        const pd = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+        const pd = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
         const built = pd.commandList.dirtyId;
         expect(pd.commandList.count).toBeGreaterThan(0);
 
@@ -190,7 +190,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         app.render();
         app.render();
         const before = pixels(app, view3d);
-        const pd = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+        const pd = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
         const built = pd.commandList.dirtyId;
 
         light.removeFromParent();
@@ -242,7 +242,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         const held: CullResult[] = [];
         for (let c = 0; c < cascadeCount; c++) {
-          const result = results?.get(view3d._sceneBatch, c);
+          const result = results?.get(view3d._meshPipe.sceneBatch, c);
           expect(result !== undefined).toBe(preference === 'webgpu');
           if (result) held.push(result);
         }
@@ -270,7 +270,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect(reminted !== undefined).toBe(preference === 'webgpu');
         const revived: CullResult[] = [];
         for (let c = 0; c < cascadeCount; c++) {
-          const result = reminted?.get(view3d._sceneBatch, c);
+          const result = reminted?.get(view3d._meshPipe.sceneBatch, c);
           if (result) revived.push(result);
         }
         expect(revived.length).toBe(held.length);
@@ -317,7 +317,7 @@ describe('shadow cull results (webgpu)', () => {
       expect(
         Object.keys(results._byBatch),
         'the cube still casts, so the pass runs and the hidden light lets go of the removed batch',
-      ).toEqual([String(view3d._sceneBatch.uid)]);
+      ).toEqual([String(view3d._meshPipe.sceneBatch.uid)]);
     } finally {
       app.destroy();
     }

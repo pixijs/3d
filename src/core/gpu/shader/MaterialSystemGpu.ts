@@ -1,5 +1,5 @@
 import type { ShaderGroups, WebGPURenderer } from 'pixi.js';
-import { ExtensionType, Shader, ShaderOverrides, ShaderStage } from 'pixi.js';
+import { ExtensionType, Shader, ShaderStage } from 'pixi.js';
 
 import type { BaseMaterial3D } from '../../../materials/BaseMaterial3D';
 import {
@@ -11,13 +11,7 @@ import {
 import type { View3D } from '../../../scene/View3D';
 import { MATERIAL_GROUP } from '../../batcher/batchConstants';
 import type { InstanceDataLayout } from '../../batcher/instanceDataLayout';
-import type { Mesh3DBatch } from '../../batcher/Mesh3DBatch';
-import { Mesh3DBatcher } from '../../batcher/Mesh3DBatcher';
-import { MeshPassCache } from '../../batcher/Mesh3DData';
-import type { Mesh3DData } from '../../batcher/Mesh3DData';
-import { meshShaderInputs } from '../../MeshPipeBase';
 import { addPassMaterialBits } from '../../render-graph/sceneOutputs';
-import { RenderPassBit } from '../../render-passes/RenderPass';
 import type { RenderPass } from '../../render-passes/RenderPass';
 import type { RenderSession } from '../../render-passes/RenderSession';
 import { assertBindGroups, assertBitIdentity } from '../../shader/bitRegistry';
@@ -54,13 +48,9 @@ import { shadowBitsGpu } from '../bits/shadowBitGpu';
 import { compileWgslSource } from '../codegen/compileWgslSource';
 import { materialTextureAccessPlugin } from '../codegen/materialTextureAccessPlugin';
 import { globalBitGpu } from './globalBitGpu';
-import { meshPipeBitsGpu, meshPipeTrailingBitsGpu } from './meshPipeBitGpu';
 import { createTexturesPluginGpu } from './texturesPluginGpu';
 
 const scratchDescriptor = new ShaderDescriptor({});
-
-/** Pixi's `getPipelineKey` reads `overrides.id`, so a shader without overrides would key as NaN */
-const NO_OVERRIDES = new ShaderOverrides({});
 
 const MATERIAL_PLUGINS: Record<MaterialShaderForm, ShaderCompilerPlugin[]> = {
   direct: [materialStructPackPlugin, createTexturesPluginGpu('direct')],
@@ -230,9 +220,6 @@ export class MaterialSystemGpu {
     name: 'material3d',
   } as const;
 
-  /** @internal */
-  public batcher = new Mesh3DBatcher(this);
-
   private _destroyed = false;
   private readonly _renderer: WebGPURenderer;
   /** @internal */
@@ -242,18 +229,6 @@ export class MaterialSystemGpu {
   /** @internal */
   constructor(renderer: WebGPURenderer) {
     this._renderer = renderer;
-  }
-
-  /** @internal */
-  public computeBatchKey(item: Mesh3DData, bit: number): number {
-    const cache = item._passCache[bit];
-    return this._renderer.pipeline.getPipelineKey(
-      item.geometry,
-      cache.shader.gpuProgram,
-      cache.state,
-      cache.topology,
-      cache.shader._overrides ?? NO_OVERRIDES,
-    );
   }
 
   /**
@@ -567,103 +542,6 @@ export class MaterialSystemGpu {
   }
 
   /**
-   * Writes the mesh's shader, state and topology for `pass` into its pass entry, in place, since
-   * other code holds the entry; it drops the merged shader, which `ensureMergedShader` rebuilds
-   * @internal
-   */
-  public ensurePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass, view3d: View3D): void {
-    const bit = pass.bit;
-    const material = mesh.material;
-    const materialEntry = material._passes[bit];
-    const ownDescriptor =
-      (materialEntry && materialEntry.shaderDescriptor) || (pass.descriptor && pass.descriptor.shaderDescriptor);
-    const level = pass.level;
-    const drawsAsPass = !!level || !!ownDescriptor;
-
-    if (!drawsAsPass && bit !== (material._passBit & RenderPassBit.MATERIAL_PASS_MASK)) return;
-
-    const passEntry = drawsAsPass ? pass.descriptor : undefined;
-    const state = (materialEntry && materialEntry.state) || (passEntry && passEntry.state) || material.state;
-    const topology =
-      (materialEntry && materialEntry.topology) ||
-      (passEntry && passEntry.topology) ||
-      material.topology ||
-      mesh.geometry.topology;
-    const viewShaderVersion = view3d._shaderVersion;
-    const cache = mesh._passCache[bit];
-
-    if (cache && !cache.isStaleFor(mesh, viewShaderVersion)) {
-      cache.state = state;
-      cache.topology = topology;
-
-      return;
-    }
-
-    if (ownDescriptor && !level && !ownDescriptor.template) {
-      throw new Error(
-        `[MaterialSystemGpu] The '${pass.name}' pass draws ${material.constructor.name} with a shader that has no ` +
-          "template. Give the pass a `level`, such as 'shape', to draw it with the material's own bits, or " +
-          'give the shader a template of its own.',
-      );
-    }
-
-    const descriptor =
-      ownDescriptor && ownDescriptor.template
-        ? ownDescriptor
-        : this._passShaderDescriptor(material, pass, view3d, ownDescriptor, meshShaderInputs(mesh));
-    const { shader, bindsMaterial } = this.compileShader(
-      meshPipeBitsGpu,
-      descriptor,
-      material,
-      meshPipeTrailingBitsGpu(mesh),
-      batch.instanceStoreBuffer?.layout,
-    );
-
-    if (cache) {
-      cache.shader = shader;
-      cache.mergedShader = null;
-      cache.state = state;
-      cache.topology = topology;
-      cache.bindsMaterial = bindsMaterial;
-      cache.claimBuiltFrom(mesh, viewShaderVersion);
-    } else {
-      (mesh._passCache[bit] = new MeshPassCache(shader, state, topology, bindsMaterial)).claimBuiltFrom(
-        mesh,
-        viewShaderVersion,
-      );
-    }
-  }
-
-  /**
-   * Call after `ensurePassShader` has built the mesh's entry for `pass` this frame
-   * @internal
-   */
-  public ensureMergedShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass, view3d: View3D): Shader {
-    const cache = mesh._passCache[pass.bit];
-    if (cache.mergedShader) return cache.mergedShader;
-
-    const materialEntry = mesh.material._passes[pass.bit];
-    const passEntry = pass.descriptor;
-    const ownDescriptor =
-      (materialEntry && materialEntry.shaderDescriptor) || (passEntry && passEntry.shaderDescriptor);
-
-    const descriptor =
-      ownDescriptor && ownDescriptor.template
-        ? ownDescriptor
-        : this._passShaderDescriptor(mesh.material, pass, view3d, ownDescriptor, meshShaderInputs(mesh));
-    cache.mergedShader = this.compileShader(
-      meshPipeBitsGpu,
-      descriptor,
-      mesh.material,
-      meshPipeTrailingBitsGpu(mesh),
-      batch.instanceStoreBuffer?.layout,
-      'merged',
-    ).shader;
-
-    return cache.mergedShader;
-  }
-
-  /**
    * Bits share slots and run in list order, so the order is load-bearing: normals settle before the
    * material's bits, billboarding before fog, fog before tone mapping, and the pass's output bits go last.
    * A pass's `level` then drops the bits above it, apart from the template's own. The pass's shader
@@ -671,8 +549,9 @@ export class MaterialSystemGpu {
    * the drawing pipe's attributes; an attribute it leaves out gets no bit, since the pipe's own vertex
    * stage sets that local
    * @returns `scratchDescriptor`, which the next call overwrites
+   * @internal
    */
-  private _passShaderDescriptor(
+  public _passShaderDescriptor(
     material: BaseMaterial3D,
     pass: RenderPass,
     view3d: View3D,

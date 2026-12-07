@@ -1,7 +1,7 @@
 import { BigPool } from 'pixi.js';
 
-import type { View3D } from '../../scene/View3D';
 import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
+import type { MeshPipe } from '../MeshPipe';
 import { CullResult } from './CullResult';
 
 /**
@@ -42,13 +42,13 @@ export class CullResults {
     }
   }
 
-  /** Sweeps only when `View3D._meshBatchesDirtyId` has moved, so a steady frame costs one compare */
-  public removeDetached(view3d: View3D): void {
-    const dirtyId = view3d._meshBatchesDirtyId;
+  /** Sweeps only when the mesh pipe's `batchesDirtyId` has moved, so a steady frame costs one compare */
+  public removeDetached(meshPipe: MeshPipe): void {
+    const dirtyId = meshPipe.batchesDirtyId;
     if (this._lastMeshBatchesDirtyId === dirtyId) return;
     this._lastMeshBatchesDirtyId = dirtyId;
 
-    const batches = view3d._meshBatches;
+    const batches = meshPipe.batches;
     for (const key in this._byBatch) {
       const uid = +key;
       let present = false;

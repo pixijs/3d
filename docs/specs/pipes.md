@@ -185,13 +185,13 @@ Changes:
 
 - The interface goes in `src/core`, with one class per backend in `src/core/gpu` and `src/core/gl`, named `MeshPipeGpu` and `MeshPipeGl`. They take over the two forward files, the shadow loops and `bindBatchStorage`, and own the pipe `BindGroup` from step 1.
 - `View3D._ensureInitialized` fills `view3d._pipes` where it builds the graph. The list holds one renderer's objects, and a view can render on another renderer after an unload. So `View3D.unload` calls `unload` on its pipes, then destroys them and empties the list, and the next render makes new ones.
-- The mesh half of the scene update stays in `updateView3DScene.ts`, as `updateView3DMeshes`. Each mesh pipe's `update` calls it.
+- The mesh half of the scene update stays in `updateView3DScene.ts`, as updateView3DMeshes. Each mesh pipe's `update` calls it. The batching move of 5 December put it in `MeshPipe.update`.
 - `prepareForward` and `renderForward` stay on `View3DPipe` and loop the pipes. Custom passes reach them through `RenderPass.pipe`, three tests spy on `renderForward`, and `GraphDebugSnapshot` reads `_forward` to recognise a forward pass. So `ForwardRenderPass`, `_forward` and `RenderForwardDescriptor` stay as they are, and step 2 breaks nothing public. Each view pipe refills one `PipeDraw` from the descriptor, as _forwardOptions does today.
 - The shadow passes loop `view3d._pipes` themselves, with one `PipeDraw` refilled per cascade. They keep cascade fitting, slots, `uShadowData`, layer binds, the colour mask and the `uShadowMap` swap.
 - The "no meshes" early return in both `execute` methods stays as written. It runs before `updateView3DScene` fills the draw lists, so a check of pass membership can't answer it. A newly attached mesh has no list yet, and an attached batch with no active slot still lets the sky draw.
 - The shadow fit asks for the count before the bounds, and skips the walk over every renderable once a large scene's box is frozen. Two methods keep that.
 - The render graph's loop over `_meshBatches` becomes `invalidateBundleCaches(pass.bit)` on each pipe.
-- Scene membership stays on `View3D`: `_sceneBatch`, `_meshBatches`, `_meshSlots`, `_skinnedMeshes`, `_morphedMeshes`, `_bonePit`. The mesh pipe reads them. `Mesh3DBatch`, `DrawList`, `DrawCommandList` and both batchers keep their code. `CullResults` changes in one place: `trim(count)` replaces `remove(batch, index)`.
+- Scene membership stays on `View3D`: the scene batch, the batch list, the mesh slots, the skinned and morphed lists, and `_bonePit`. The mesh pipe reads them. The batching move of 5 December put all but the bone pit in `MeshPipe`. `Mesh3DBatch`, `DrawList`, `DrawCommandList` and both batchers keep their code. `CullResults` changes in one place: `trim(count)` replaces `remove(batch, index)`.
 
 `view3d._pipes` stays `@internal`, in this step and after it. 4a makes `DrawPipe` public, with docs and an example, and lets a view take pipes through an option.
 

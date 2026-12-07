@@ -243,7 +243,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect(green.right, "the pass moved the mesh by the material's own amount").toBeGreaterThan(4);
         expect(green.left).toBe(0);
 
-        const list = view3d._sceneBatch.drawLists[passBitRegistry.getOrAllocate('green')];
+        const list = view3d._meshPipe.sceneBatch.drawLists[passBitRegistry.getOrAllocate('green')];
         expect(list.commandList.commands[0].batchBindGroup, 'the draw binds the material it reads').toBeDefined();
       } finally {
         app.destroy();
@@ -269,7 +269,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect(green.right, 'the required bit moved the mesh in the pass').toBeGreaterThan(4);
         expect(green.left).toBe(0);
 
-        const list = view3d._sceneBatch.drawLists[passBitRegistry.getOrAllocate('green')];
+        const list = view3d._meshPipe.sceneBatch.drawLists[passBitRegistry.getOrAllocate('green')];
         expect(list.commandList.commands[0].batchBindGroup, 'the draw binds the material').toBeDefined();
       } finally {
         app.destroy();
@@ -317,7 +317,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         await renderFrame(app);
 
-        const list = view3d._sceneBatch.drawLists[passBitRegistry.getOrAllocate('green')];
+        const list = view3d._meshPipe.sceneBatch.drawLists[passBitRegistry.getOrAllocate('green')];
         expect(list.commandList.count, "one geometry and one shader: the materials don't split the draw").toBe(1);
         expect(list.commandList.commands[0].batchBindGroup).toBeUndefined();
       } finally {

@@ -49,7 +49,7 @@ describe('batch key with colliding geometry uids', () => {
       expect(allocA.atlas, 'one atlas, so one pipeline, leaves only the batch key to separate them').toBe(allocB.atlas);
       expect(meshA._passCache[RenderPassBit.OPAQUE].batchKey).not.toBe(meshB._passCache[RenderPassBit.OPAQUE].batchKey);
 
-      const pd = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      const pd = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
       expect(pd.commandList.count).toBe(2);
 
       const calls = pd.drawData.drawCalls;

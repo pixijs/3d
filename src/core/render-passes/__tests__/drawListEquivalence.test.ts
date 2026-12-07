@@ -164,11 +164,11 @@ for (const { preference, cull, direct } of TAIL_CASES) {
         views.forEach((view3d, v) => view3d.root.removeChild(...warmers[v]));
         app.render();
 
-        const opaque = edited._sceneBatch.drawLists[RenderPassBit.OPAQUE];
-        const shadow = edited._sceneBatch.drawLists[RenderPassBit.SHADOW];
+        const opaque = edited._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
+        const shadow = edited._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
 
         const renderAndCompare = (label: string) => {
-          for (const batch of rebuilt._meshBatches) batch.invalidateDrawCaches();
+          for (const batch of rebuilt._meshPipe.batches) batch.invalidateDrawCaches();
           app.render();
           const left = readCanvasPixels(app.canvas, 0, 0, SIZE, SIZE);
           const right = readCanvasPixels(app.canvas, SIZE, 0, SIZE, SIZE);
@@ -334,7 +334,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
           }
           app.render();
 
-          const list = edited._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+          const list = edited._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
           let editFrames = 0;
 
           for (let frame = 0; frame < FRAMES; frame++) {
@@ -368,7 +368,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
             }
 
             const dirtyId = list.commandList.dirtyId;
-            rebuilt._sceneBatch.invalidateDrawCaches();
+            rebuilt._meshPipe.sceneBatch.invalidateDrawCaches();
             app.render();
             const left = readCanvasPixels(app.canvas, 0, 0, SIZE, SIZE);
             const right = readCanvasPixels(app.canvas, SIZE, 0, SIZE, SIZE);

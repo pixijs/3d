@@ -14,6 +14,7 @@ import { GeometryAtlasPool } from '../../geometry/GeometryAtlasPool';
 import { writeLinearRgb } from '../../materials/BaseMaterial3D';
 import { updateView3DScene } from '../../scene/utils/updateView3DScene';
 import type { ToneMapping, View3D } from '../../scene/View3D';
+import { Mesh3DBatcher } from '../batcher/Mesh3DBatcher';
 import { GeometryDataStoreBuffer } from '../buffers/GeometryDataStoreBuffer';
 import { MaterialDataStoreBuffer } from '../buffers/MaterialDataStoreBuffer';
 import { MorphStoreBuffer } from '../buffers/MorphStoreBuffer';
@@ -23,6 +24,7 @@ import type { PipeDraw } from '../DrawPipe';
 import { fullscreenTriangleGeometry } from '../fullscreenTriangleGeometry';
 import { generateBrdfLut } from '../ibl/generateBrdfLut';
 import { generateIblSpecialCubemap } from '../ibl/generateIblSpecialCubemap';
+import type { MeshPipe } from '../MeshPipe';
 import type { DrawTarget } from '../render-graph/RenderGraph';
 import type { ColorHandle, DepthHandle } from '../render-graph/ResourceHandle';
 import { ColorOutputDraw } from '../render-passes/output/ColorOutputDraw';
@@ -90,6 +92,9 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
 
   public readonly atlasPool = GeometryAtlasPool.from({ rebaseIndices: false });
 
+  /** Turns each pass's sorted meshes into draw commands, for every view's mesh pipe on this renderer */
+  public readonly batcher = new Mesh3DBatcher();
+
   private readonly _managedViews: View3DGCRegistry;
 
   private _destroyed = false;
@@ -123,8 +128,8 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     return new ShadowRenderPassGpu({ renderer: this.renderer, shadowMapHandle: options.shadowMapHandle });
   }
 
-  public createMeshPipe(view3d: View3D): MeshPipeGpu {
-    return new MeshPipeGpu(view3d, this);
+  public createMeshPipe(meshPipe: MeshPipe): MeshPipeGpu {
+    return new MeshPipeGpu(meshPipe, this);
   }
 
   public renderForward(desc: RenderForwardDescriptor, session: RenderSession): void {
@@ -306,7 +311,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     }
 
     const lights = view3d.lights;
-    if (view3d._meshSlots.count === 0 && view3d._meshBatches.length === 1 && view3d._pipes.length === 1) return;
+    if (view3d._pipes.length === 1 && view3d._meshPipe.isEmpty()) return;
 
     const renderSession: RenderSession = {
       view3d,

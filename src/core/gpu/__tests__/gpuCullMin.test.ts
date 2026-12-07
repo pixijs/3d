@@ -47,7 +47,7 @@ async function litViewOfHalfHiddenCubes(id: string) {
 }
 
 function survivorsCountedOnCpu(view3d: View3D): number {
-  const batch = view3d._sceneBatch;
+  const batch = view3d._meshPipe.sceneBatch;
   const result = (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(batch)!;
   const list = batch.drawLists[RenderPassBit.OPAQUE];
   let drawn = 0;
@@ -67,7 +67,9 @@ describe("'gpu' culling of a small WebGPU view", () => {
       const drawIndirect = vi.spyOn(app.renderer.encoder, 'drawIndirect');
       app.render();
 
-      const result = (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(view3d._sceneBatch)!;
+      const result = (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(
+        view3d._meshPipe.sceneBatch,
+      )!;
 
       expect(dispatch, 'no pass dispatches the compute cull').not.toHaveBeenCalled();
       expect(result.direct, 'the draws stay indirect').toBe(false);
@@ -89,7 +91,7 @@ describe("'gpu' culling of a small WebGPU view", () => {
       app.render();
 
       expect(dispatch, 'the forward pass and the two-caster shadow list both dispatch').toHaveBeenCalledTimes(2);
-      expect(view3d._sceneBatch.storeBuffer.writesSpheres, 'no pass walked on the CPU').toBe(false);
+      expect(view3d._meshPipe.sceneBatch.storeBuffer.writesSpheres, 'no pass walked on the CPU').toBe(false);
     } finally {
       material.destroy();
       app.destroy();
@@ -100,7 +102,7 @@ describe("'gpu' culling of a small WebGPU view", () => {
     gpuCull.minInstances = COUNT;
     const { app, view3d, material, addCubes, dispatch } = await litViewOfHalfHiddenCubes('gpu-cull-min-grow');
     try {
-      const store = view3d._sceneBatch.storeBuffer;
+      const store = view3d._meshPipe.sceneBatch.storeBuffer;
       const first = addCubes(COUNT / 2, true);
       app.render();
       expect(store.writesSpheres, 'the small batch walks on the CPU').toBe(true);

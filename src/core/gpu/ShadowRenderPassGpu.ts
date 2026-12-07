@@ -63,7 +63,7 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
       const data: ShadowDataGpu | null = light._gpuShadowData;
       if (!data) continue;
 
-      data.cullResults?.removeDetached(view3d);
+      data.cullResults?.removeDetached(view3d._meshPipe);
 
       if (!castsShadowThisFrame(light)) continue;
 

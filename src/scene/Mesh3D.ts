@@ -1,5 +1,6 @@
 import { definedProps } from 'pixi.js';
 
+import type { Mesh3DBatch } from '../core/batcher/Mesh3DBatch';
 import type { Mesh3DData, MeshPassCache } from '../core/batcher/Mesh3DData';
 import { passBitRegistry } from '../core/render-passes/passBitRegistry';
 import { RenderPassBit } from '../core/render-passes/RenderPass';
@@ -271,6 +272,12 @@ export class Mesh3D extends Container3D implements Mesh3DData {
   public _allMeshIndex = -1;
 
   /**
+   * Its view's scene batch, which holds its store row; the mesh pipe sets it on attach and clears it on detach
+   * @internal
+   */
+  public _sceneBatch: Mesh3DBatch | null = null;
+
+  /**
    * Creates a new `Mesh3D`; add it under {@link View3D.root | view.root} to draw it
    * @example
    * ```ts
@@ -388,8 +395,8 @@ export class Mesh3D extends Container3D implements Mesh3DData {
 
     const view = this._view3d;
     if (!view) return;
-    if (old && !morph) view._morphedMeshes.remove(this);
-    else if (!old && morph) view._morphedMeshes.add(this);
+    if (old && !morph) view._meshPipe.morphedMeshes.remove(this);
+    else if (!old && morph) view._meshPipe.morphedMeshes.add(this);
   }
 
   /** @internal */
@@ -656,7 +663,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
       return;
     }
 
-    const store = this._view3d!._sceneBatch.storeBuffer;
+    const store = this._sceneBatch!.storeBuffer;
     const worldTransform = this.worldTransform;
     store.writeWorldTransform(index, worldTransform.elements64);
     if (store.writesSpheres) {
@@ -675,7 +682,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
   public override _storeWorldVisible(): void {
     if (this._worldVisible === this._lastWorldVisible) return;
     this._lastWorldVisible = this._worldVisible;
-    const batch = this._view3d!._sceneBatch;
+    const batch = this._sceneBatch!;
     if (this._storeIndex < 0) this._markStoreDirty();
     else batch.storeBuffer.writeVisibility(this._storeIndex, this._worldVisible);
     batch._visibilityDirtyId++;

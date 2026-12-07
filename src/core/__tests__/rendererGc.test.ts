@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import type { DrawCommandList } from '~/core/batcher/DrawCommandList';
 import type { PipeDraw } from '~/core/DrawPipe';
 import type { View3DPipeGl } from '~/core/gl/View3DPipeGl';
-import type { MeshPipeBase } from '~/core/MeshPipeBase';
 import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { TintEffect } from '~/extras/post-processing/effects/TintEffect';
@@ -163,7 +162,7 @@ function engineResources(app: Application<Renderer>, view3d: View3D): GcResource
   const pipe = (app.renderer.renderPipes as unknown as Record<string, View3DPipeGl>).view3d;
   const stores = [
     view3d._bonePit,
-    view3d._sceneBatch.storeBuffer,
+    view3d._meshPipe.sceneBatch.storeBuffer,
     pipe.geometryDataStoreBuffer,
     pipe._morphStoreBuffer,
   ];
@@ -198,7 +197,7 @@ const pipeGroupOf = new WeakMap<View3DGlobalData, BindGroup>();
 function globalData(view3d: View3D, uid: number): View3DGlobalData {
   const data: View3DGlobalData | null = view3d._gpuData[uid] ?? null;
   expect(data).not.toBeNull();
-  pipeGroupOf.set(data, (view3d._pipes[0] as MeshPipeBase).bindGroup);
+  pipeGroupOf.set(data, view3d._meshPipe.backend!.bindGroup);
   return data;
 }
 
@@ -269,10 +268,10 @@ for (const preference of ['webgpu', 'webgl'] as const) {
     }
 
     function expectCollected(uid: number, view3d: View3D, data: View3DGlobalData): void {
-      const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
       expect(opaque.commandList.count).toBe(0);
       expect(
-        opaquePass(view3d).cullResults.get(view3d._sceneBatch)?.bundle ?? null,
+        opaquePass(view3d).cullResults.get(view3d._meshPipe.sceneBatch)?.bundle ?? null,
         "the opaque pass's WebGPU bundle for the batch went (WebGL records none)",
       ).toBeNull();
       expect(shadowPass(view3d)._renderTarget).toBeNull();
@@ -295,7 +294,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
     }
 
     function expectLoaded(view3d: View3D, texture: Texture): void {
-      const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
       expect(opaque.commandList.count).toBeGreaterThan(0);
       expect(shadowPass(view3d)._renderTarget).not.toBeNull();
       expect(captures(opaque.commandList).has(texture.source)).toBe(true);
@@ -353,7 +352,9 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       await withApp('gc-touch-drawn', async (app) => {
         const { view3d, texture } = buildScene(app);
         const before = pixels(app);
-        expect(captures(view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList).has(texture.source)).toBe(true);
+        expect(
+          captures(view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList).has(texture.source),
+        ).toBe(true);
 
         backdate(texture.source);
         app.render();
@@ -573,7 +574,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
     it('drops a pass’s captures as soon as its last renderable leaves it', async () => {
       await withApp('gc-pass-empties', async (app) => {
         const { view3d, texture, ground, cube } = buildScene(app);
-        const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
+        const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
         expect(captures(opaque).has(texture.source)).toBe(true);
 
         view3d.root.removeChild(cube);

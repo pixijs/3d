@@ -6,6 +6,7 @@ import type { Camera3D } from '../../scene/cameras/Camera3D';
 import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
 import type { Mesh3DData } from '../batcher/Mesh3DData';
 import { updateMesh3DKeys } from '../batcher/updateMesh3DKeys';
+import type { MeshPipeBackend } from '../MeshPipe';
 import type { PassBuilder } from '../render-graph/PassBuilder';
 import type { SceneOutput } from '../render-graph/SceneOutput';
 import { materialBitsFor } from '../render-graph/sceneOutputs';
@@ -267,11 +268,16 @@ export class RenderPass<P extends View3DPipe = View3DPipe> {
   public render(_session: RenderSession): void {}
 
   /**
-   * Re-keys a mesh of this pass whose shader, material or geometry changed; `ensurePassShader` must
-   * have written its pass entry first, and a mesh with no entry gets no key
+   * Re-keys a mesh of this pass whose shader, material or geometry changed; the mesh pipe's `ensurePassShader`
+   * must have written its pass entry first, and a mesh with no entry gets no key
    * @internal
    */
-  public onRenderableDirty(item: Mesh3DData, batch: Mesh3DBatch, rebuildsLists: boolean): void {
+  public onRenderableDirty(
+    item: Mesh3DData,
+    batch: Mesh3DBatch,
+    rebuildsLists: boolean,
+    meshPipe: MeshPipeBackend,
+  ): void {
     const bit = this.bit;
     const pd = batch.drawLists[bit];
 
@@ -284,7 +290,7 @@ export class RenderPass<P extends View3DPipe = View3DPipe> {
 
     const cache = item._passCache[bit];
     if (!cache) return;
-    updateMesh3DKeys(item, cache, this.pipe.renderer.material3d.computeBatchKey(item, bit));
+    updateMesh3DKeys(item, cache, meshPipe.computeBatchKey(item, bit));
     if (this._updatesViewKey) pd.view.updateKey(item.uid, item._sortKey);
   }
 

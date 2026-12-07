@@ -108,6 +108,20 @@ class MagentaTrianglePipe implements DrawPipe {
   }
 }
 
+class InitPipe extends MagentaTrianglePipe {
+  public readonly calls: string[] = [];
+  public renderer: Renderer | null = null;
+
+  public init(renderer: Renderer): void {
+    this.calls.push('init');
+    this.renderer = renderer;
+  }
+
+  public update(): void {
+    this.calls.push('update');
+  }
+}
+
 for (const preference of ['webgpu', 'webgl'] as const) {
   describe(`View3D pipes (${preference})`, () => {
     it('draws an added pipe from the view camera in a view that has no meshes', async () => {
@@ -153,6 +167,72 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect([...pixels.subarray(CENTER, CENTER + 4)]).toEqual(MAGENTA);
 
         view3d.destroy({ children: true });
+      } finally {
+        app.destroy();
+      }
+    });
+
+    it('inits a pipe added after the first render, before its update, and again after an unload', async () => {
+      const app = await getApp<Renderer>({
+        id: `view3d-pipes-init-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE, autoStart: false },
+      });
+
+      try {
+        const view3d = new View3D({ width: SIZE, height: SIZE });
+        view3d.camera.position.set(0, 0, 5);
+        app.stage.addChild(view3d);
+        await renderFrame(app);
+
+        const pipe = new InitPipe();
+        view3d._pipes.push(pipe);
+        const pixels = await renderFrame(app);
+
+        expect([...pixels.subarray(CENTER, CENTER + 4)]).toEqual(MAGENTA);
+        expect(pipe.calls).toEqual(['init', 'update']);
+        expect(pipe.renderer).toBe(app.renderer);
+
+        view3d.unload();
+        await renderFrame(app);
+
+        expect(pipe.calls).toEqual(['init', 'update', 'init', 'update']);
+
+        view3d.destroy({ children: true });
+      } finally {
+        app.destroy();
+      }
+    });
+
+    it('lets one view at a time draw a pipe that has init, and any number one that has none', async () => {
+      const app = await getApp<Renderer>({
+        id: `view3d-pipes-owner-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE, autoStart: false },
+      });
+
+      try {
+        const shared = new MagentaTrianglePipe();
+        const owned = new InitPipe();
+        const first = new View3D({ width: SIZE, height: SIZE, pipes: [shared, owned] });
+        const second = new View3D({ width: SIZE, height: SIZE, pipes: [shared] });
+        app.stage.addChild(first, second);
+        await renderFrame(app);
+
+        first.destroy({ children: true });
+        second._pipes.push(owned);
+        await renderFrame(app);
+
+        expect(
+          owned.calls.filter((call) => call === 'init'),
+          'a destroyed view no longer holds its pipes',
+        ).toHaveLength(2);
+
+        const third = new View3D({ width: SIZE, height: SIZE, pipes: [owned] });
+        app.stage.addChild(third);
+
+        expect(() => app.render()).toThrow('another view already draws this one');
+
+        second.destroy({ children: true });
+        third.destroy({ children: true });
       } finally {
         app.destroy();
       }

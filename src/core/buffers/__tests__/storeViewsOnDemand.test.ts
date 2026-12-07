@@ -34,7 +34,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         const pipe = app.renderer.renderPipes.view3d;
         const stores = {
-          mesh: view3d._sceneBatch.storeBuffer,
+          mesh: view3d._meshPipe.sceneBatch.storeBuffer,
           geometry: pipe.geometryDataStoreBuffer,
           bones: view3d._bonePit,
           morphs: pipe._morphStoreBuffer,

@@ -55,7 +55,7 @@ async function sceneWithAnEmptyCommand(id: string, cull: CullMode = 'gpu', blend
     beginBundle: vi.spyOn(encoder, 'beginBundle'),
   };
   app.render();
-  const batch = view3d._sceneBatch;
+  const batch = view3d._meshPipe.sceneBatch;
   const bit = blend ? RenderPassBit.TRANSPARENT : RenderPassBit.OPAQUE;
   const pass = view3d.passByBit[bit] as ForwardRenderPass;
   const result = pass.cullResults.get(batch)!;
@@ -93,7 +93,7 @@ async function twoCubes(id: string, cull?: CullMode) {
   const left = view3d.root.addChild(new Mesh3D({ geometry, material }));
   const right = view3d.root.addChild(new Mesh3D({ geometry, material }));
   const opaqueResult = () =>
-    (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(view3d._sceneBatch)!;
+    (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(view3d._meshPipe.sceneBatch)!;
   return { app, material, left, right, opaqueResult };
 }
 
@@ -162,7 +162,7 @@ async function renderParityScene(id: string, cap: number) {
     };
     const pixels = await renderFrame(app);
 
-    const batch = view3d._sceneBatch;
+    const batch = view3d._meshPipe.sceneBatch;
     const passResult = (bit: number) => (view3d.passByBit[bit] as ForwardRenderPass).cullResults.get(batch);
     const shadowResults = (sun._gpuShadowData as { cullResults?: CullResults } | null)?.cullResults;
     const direct = {

@@ -2,7 +2,6 @@ import { expectCleanRender, getApp, isCI } from '@test-utils';
 import type { Application, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { MeshPipeBase } from '~/core/MeshPipeBase';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
@@ -74,7 +73,7 @@ describe.skipIf(isCI)('WebGPU cascade shadow bundles, which bake the bone pit th
       expect(all, 'two cascade bundles and at least one forward bundle').toBeGreaterThanOrEqual(3);
       expect(await bundlesRecorded(app, () => app.render()), 'a steady frame replays what it recorded').toBe(0);
 
-      const pipeBindGroup = (view3d._pipes[0] as MeshPipeBase).bindGroup;
+      const pipeBindGroup = view3d._meshPipe.backend!.bindGroup;
       const staleResource = view3d._bonePit.bufferResource;
       expect(pipeBindGroup.getResource('uBonePitStorage')).toBe(staleResource);
 

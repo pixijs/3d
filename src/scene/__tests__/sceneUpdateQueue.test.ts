@@ -193,7 +193,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       expect(right._lastRenderPass & outlineBit).not.toBe(0);
       expect(outlined, 'the outline draws').not.toEqual(plain);
 
-      const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
       const opaqueDirtyId = opaque.drawDirtyId;
       material.disablePass('outline');
       await renderClean(view3d, 'disablePass');
@@ -211,10 +211,10 @@ for (const preference of ['webgl', 'webgpu'] as const) {
     it('leaving the opaque pass takes the meshes out of it without a rebuild, and joining brings them back', async () => {
       const { view3d, material, left, right } = build(app);
       await renderClean(view3d, 'first frame');
-      const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
       expect(opaque.view.count).toBe(2);
 
-      const shadow = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+      const shadow = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
       const shadowDirtyId = shadow.drawDirtyId;
       material.disablePass('opaque');
       await renderClean(view3d, 'disablePass opaque');
@@ -240,7 +240,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
       left.enablePass('outline');
       await renderClean(view3d, 'mesh enablePass');
-      const outlines = view3d._sceneBatch.drawLists[outlineBit];
+      const outlines = view3d._meshPipe.sceneBatch.drawLists[outlineBit];
       expect(left._lastRenderPass & outlineBit).not.toBe(0);
       expect(right._lastRenderPass & outlineBit, 'the mesh sharing the material stays out').toBe(0);
 
@@ -265,7 +265,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
     it('a mesh out of the opaque pass still casts its shadow', async () => {
       const { view3d, left, right } = build(app);
       await renderClean(view3d, 'first frame');
-      const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
 
       left.disablePass('opaque');
       await renderClean(view3d, 'mesh leaves opaque');
@@ -334,15 +334,15 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       await renderClean(view3d, 'first frame');
       const membership = left._lastRenderPass;
 
-      const store = view3d._sceneBatch.storeBuffer;
+      const store = view3d._meshPipe.sceneBatch.storeBuffer;
       const lane = left._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_VISIBILITY;
-      const dirtyId = view3d._sceneBatch._visibilityDirtyId;
+      const dirtyId = view3d._meshPipe.sceneBatch._visibilityDirtyId;
 
       parent.visible = false;
       await renderClean(view3d, 'hide parent');
       expect(left._lastWorldVisible).toBe(0);
       expect(store.u32Data[lane], 'the lane is written in place').toBe(0);
-      expect(view3d._sceneBatch._visibilityDirtyId, 'the compaction is woken').toBeGreaterThan(dirtyId);
+      expect(view3d._meshPipe.sceneBatch._visibilityDirtyId, 'the compaction is woken').toBeGreaterThan(dirtyId);
       expect(left._lastRenderPass).toBe(membership);
 
       parent.visible = true;

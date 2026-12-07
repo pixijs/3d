@@ -48,7 +48,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         }
         app.render();
 
-        const list = view3d._sceneBatch.drawLists[RenderPassBit.TRANSPARENT];
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.TRANSPARENT];
         const built = list.commandList.dirtyId;
         const order = () => Array.from(list.view.indices.subarray(0, list.view.count));
         const first = order();
@@ -101,7 +101,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
         const built = renderFrame(app, view3d);
         expect(hasColor(built, 0) && hasColor(built, 1) && hasColor(built, 2), 'every cube drew').toBe(true);
-        const lists = [view3d._sceneBatch, batched.batch].map((b) => b.drawLists[RenderPassBit.TRANSPARENT]);
+        const lists = [view3d._meshPipe.sceneBatch, batched.batch].map((b) => b.drawLists[RenderPassBit.TRANSPARENT]);
         const builtIds = lists.map((list) => list.commandList.dirtyId);
 
         const replayed = renderFrame(app, view3d);

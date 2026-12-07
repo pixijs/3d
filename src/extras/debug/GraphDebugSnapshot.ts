@@ -660,8 +660,9 @@ function captureViewDebugSnapshot(
     if (pass.bit !== undefined && activePassNames.has(pass.name)) passesByBit.set(pass.bit, pass);
   }
 
-  for (let batchIndex = 0; batchIndex < view._meshBatches.length; batchIndex++) {
-    const batch = view._meshBatches[batchIndex];
+  const meshBatches = view._meshPipe.batches;
+  for (let batchIndex = 0; batchIndex < meshBatches.length; batchIndex++) {
+    const batch = meshBatches[batchIndex];
     const activeMeshIds = new Set<number>();
     const geometryIds = new Set<number>();
     const materialIds = new Set<number>();

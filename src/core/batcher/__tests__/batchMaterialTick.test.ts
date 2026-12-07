@@ -98,7 +98,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         app.stage.addChild(other);
         app.render();
 
-        const lists = [view3d, other].map((view) => view._sceneBatch.drawLists[RenderPassBit.OPAQUE]);
+        const lists = [view3d, other].map((view) => view._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE]);
         const before = lists.map((list) => list.drawDirtyId);
         materials[0].textures.baseColor!.source.unload();
         expect(
