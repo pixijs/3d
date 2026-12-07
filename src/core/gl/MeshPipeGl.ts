@@ -70,7 +70,7 @@ export class MeshPipeGl implements MeshPipeBackend {
       (passEntry && passEntry.topology) ||
       material.topology ||
       mesh.geometry.topology;
-    const viewShaderVersion = view3d._shaderVersion;
+    const viewShaderVersion = this._meshPipe.shaderVersion;
     const cache = mesh._passCache[bit];
 
     if (cache && !cache.isStaleFor(mesh, viewShaderVersion)) {

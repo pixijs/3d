@@ -141,9 +141,6 @@ const FOG_BITS: Record<FogType, ShaderBit> = {
 /** Depth of the near plane after projection: camera projections run from -1 at `near` to 1 at `far` */
 const NEAR_PLANE_NDC_Z = -1;
 
-/** The last value a view took for its `_shaderVersion`; one counter for every view, so no two share one */
-let shaderVersionCount = 0;
-
 /** Which view runs each pipe's `init`, so a second view that draws the pipe throws */
 const pipeOwners = new WeakMap<DrawPipe, View3D>();
 
@@ -790,12 +787,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    * @internal
    */
   public _hasShadows = false;
-  /**
-   * Takes a new value when a view setting that picks a shader bit changes; unique across views, so a
-   * mesh's pass entry (`MeshPassCache.isStaleFor`) goes stale on a change or a move to another view
-   * @internal
-   */
-  public _shaderVersion = ++shaderVersionCount;
   /** @internal */
   public _bonePit = new BonePit();
 
@@ -1290,7 +1281,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       return;
     }
     this._toneMappingBit = TONE_MAPPING_BITS[value];
-    this._invalidateMaterialShaders();
+    this._notifyShaderSettingsChanged();
   }
 
   /**
@@ -1362,7 +1353,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public set shadowFilter(value: ShadowFilter) {
     if (this._shadowFilter === value) return;
     this._shadowFilter = value;
-    this._invalidateMaterialShaders();
+    this._notifyShaderSettingsChanged();
   }
 
   /**
@@ -1395,7 +1386,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     const nextBit = value ? FOG_BITS[value.type ?? 'linear'] : null;
     if (nextBit !== this._fogBit) {
       this._fogBit = nextBit;
-      this._invalidateMaterialShaders();
+      this._notifyShaderSettingsChanged();
     }
   }
 
@@ -1455,7 +1446,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     this._graph.destroy();
     this._passesInitialized = false;
     this._graphGlobalData = null;
-    this._invalidateMaterialShaders();
+    this._notifyShaderSettingsChanged();
   }
 
   /**
@@ -1500,7 +1491,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       value === null ? envSourceDefaultBit : value instanceof CubeTexture ? envSourceCubeBit : envSourceHemisphereBit;
     if (nextBit !== this._envBit) {
       this._envBit = nextBit;
-      this._invalidateMaterialShaders();
+      this._notifyShaderSettingsChanged();
     }
   }
 
@@ -1572,28 +1563,14 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       if (!light.canCastShadow) continue;
 
       this._hasShadows = true;
-      this._invalidateMaterialShaders();
+      this._notifyShaderSettingsChanged();
 
       return;
     }
   }
 
-  /** Refills each user batch's `_dirtyIndices` from the start, since appending every index could run past its end */
-  private _invalidateMaterialShaders(): void {
-    this._shaderVersion = ++shaderVersionCount;
-    const meshes = this.meshes.items;
-    for (let i = 0; i < meshes.length; i++) meshes[i]._markBatchDirty();
-
-    const batches = this._meshPipe.batches;
-    for (let b = 1; b < batches.length; b++) {
-      const batch = batches[b];
-      const items = batch.items;
-      for (let i = 0; i < items.length; i++) items[i]._batchDirty = true;
-      if (batch._dirtyIndices) {
-        for (let i = 0; i < items.length; i++) batch._dirtyIndices[i] = i;
-        batch._dirtyCount = items.length;
-      }
-    }
+  private _notifyShaderSettingsChanged(): void {
+    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].onShaderSettingsChanged?.();
   }
 
   /**

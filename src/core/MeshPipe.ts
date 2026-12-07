@@ -73,6 +73,9 @@ export interface MeshPipeBackend {
   destroy(): void;
 }
 
+/** The last value a mesh pipe took for its `shaderVersion`; one counter for every view's, so no two share one */
+let shaderVersionCount = 0;
+
 /**
  * A view's meshes, and the pipe that draws them
  *
@@ -109,6 +112,12 @@ export class MeshPipe implements DrawPipe {
 
   /** The half that draws, from `init` until `unload` */
   public backend: MeshPipeBackend | null = null;
+
+  /**
+   * Takes a new value when a view setting that picks a shader bit changes; unique across views, so a mesh's pass
+   * entry (`MeshPassCache.isStaleFor`) goes stale on a change or a move to another view
+   */
+  public shaderVersion = ++shaderVersionCount;
 
   constructor(view3d: View3D) {
     this.view3d = view3d;
@@ -260,6 +269,24 @@ export class MeshPipe implements DrawPipe {
 
         const world = batchMatrix ? sphere.applyMatrix4(batchMatrix, scratchSphere) : sphere;
         out.union(world.getBounds(scratchBox));
+      }
+    }
+  }
+
+  /** Refills each user batch's `_dirtyIndices` from the start, since appending every index could run past its end */
+  public onShaderSettingsChanged(): void {
+    this.shaderVersion = ++shaderVersionCount;
+    const meshes = this.view3d.meshes.items;
+    for (let i = 0; i < meshes.length; i++) meshes[i]._markBatchDirty();
+
+    const batches = this.batches;
+    for (let b = 1; b < batches.length; b++) {
+      const batch = batches[b];
+      const items = batch.items;
+      for (let i = 0; i < items.length; i++) items[i]._batchDirty = true;
+      if (batch._dirtyIndices) {
+        for (let i = 0; i < items.length; i++) batch._dirtyIndices[i] = i;
+        batch._dirtyCount = items.length;
       }
     }
   }

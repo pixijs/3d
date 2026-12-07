@@ -39,7 +39,7 @@ export class PipeShaderCache {
       entry.bits === bits &&
       entry.inputs === inputs &&
       entry.descriptorDirtyId === material._descriptorDirtyId &&
-      entry.viewShaderVersion === view3d._shaderVersion &&
+      entry.viewShaderVersion === view3d._meshPipe.shaderVersion &&
       !entry.shader._destroyed
       ? entry
       : undefined;
@@ -63,7 +63,7 @@ export class PipeShaderCache {
       bits,
       inputs,
       descriptorDirtyId: material._descriptorDirtyId,
-      viewShaderVersion: view3d._shaderVersion,
+      viewShaderVersion: view3d._meshPipe.shaderVersion,
     });
   }
 }

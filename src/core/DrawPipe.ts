@@ -204,6 +204,13 @@ export interface DrawPipe {
   invalidateBundleCaches?(passBit?: number): void;
 
   /**
+   * Called when a view setting that picks a shader changed, such as its fog, lights or shadows; a pipe that keeps the
+   * shaders it compiled drops them here and compiles again on its next draw. A pipe whose shaders read none of them
+   * leaves it out
+   */
+  onShaderSettingsChanged?(): void;
+
+  /**
    * Frees the pipe's GPU memory and keeps its CPU data, so the next frame rebuilds; the view
    * calls it from its own {@link View3D#unload | unload}, and {@link DrawPipe#init | init} again
    * on its next render
