@@ -126,6 +126,7 @@ function snapCentreToTexel(centre: number, halfExtent: number, mapSize: number):
  * @param outProjection - Receives the projection
  * @param mapSize - Shadow map size in texels
  * @param applyWebGPUZRangeFix - Map depth to 0 to 1 for WebGPU; `false` keeps WebGL's -1 to 1
+ * @returns The factor for `shadow.bias`
  * @internal
  */
 export function computeCascadeMatrix(
@@ -135,7 +136,7 @@ export function computeCascadeMatrix(
   outProjection: Matrix4,
   mapSize: number,
   applyWebGPUZRangeFix = true,
-): void {
+): number {
   const nearZ = distanceToNdcZ(camera, splitNear);
   const farZ = distanceToNdcZ(camera, splitFar);
 
@@ -157,6 +158,8 @@ export function computeCascadeMatrix(
   outProjection.makeOrthographic(centreX - r, centreX + r, centreY + r, centreY - r, near, far);
 
   if (applyWebGPUZRangeFix) applyOrthoZRange01(outProjection, near, far);
+
+  return biasScale(near, far, r);
 }
 
 const _lightSpaceBox = new Box();
@@ -165,14 +168,25 @@ const _lightSpaceBox = new Box();
 const FIXED_BOX_PAD = 0.05;
 
 /**
- * How far a shadow frustum's depth range reaches toward the light, in multiples of its half-width, so it
- * scales with the scene; the `bias` option is a fraction of that range. `shadowDepthClampBit` flattens
- * casters past it onto the near plane, and this margin keeps the ones nearby at their true depth
+ * How far a shadow map's depth range reaches toward the light, in multiples of its half-width. `shadowDepthClampBit`
+ * moves each corner of a triangle, so a large triangle that crosses the near plane gets the wrong depth; the wide
+ * margin keeps that rare
  */
-const DEPTH_EXTENSION = 4;
+const DEPTH_EXTENSION = 40;
+
+/** The reach `shadow.bias` was tuned at; `biasScale` keeps the bias the world size it had there */
+const BIAS_DEPTH_EXTENSION = 4;
+
+/** Scales `shadow.bias`, a fraction of the depth range, back to its world size at `BIAS_DEPTH_EXTENSION` */
+function biasScale(near: number, far: number, halfWidth: number): number {
+  const range = far - near;
+
+  return (range - (DEPTH_EXTENSION - BIAS_DEPTH_EXTENSION) * halfWidth) / range;
+}
 
 /**
  * The ortho projection of a directional light's fixed shadow box, padded and texel-snapped
+ * @returns The factor for `shadow.bias`
  * @internal
  */
 export function computeFixedBoxMatrix(
@@ -181,7 +195,7 @@ export function computeFixedBoxMatrix(
   outProjection: Matrix4,
   mapSize: number,
   applyWebGPUZRangeFix = true,
-): void {
+): number {
   boundsWorld.applyMatrix4(inverseLightMatrix, _lightSpaceBox);
 
   const { min, max } = _lightSpaceBox;
@@ -191,10 +205,13 @@ export function computeFixedBoxMatrix(
   const centreX = snapCentreToTexel((min.x + max.x) * 0.5, halfX, mapSize);
   const centreY = snapCentreToTexel((min.y + max.y) * 0.5, halfY, mapSize);
 
-  const near = -max.z - Math.max(halfX, halfY) * DEPTH_EXTENSION;
+  const halfMax = Math.max(halfX, halfY);
+  const near = -max.z - halfMax * DEPTH_EXTENSION;
   const far = -min.z;
 
   outProjection.makeOrthographic(centreX - halfX, centreX + halfX, centreY + halfY, centreY - halfY, near, far);
 
   if (applyWebGPUZRangeFix) applyOrthoZRange01(outProjection, near, far);
+
+  return biasScale(near, far, halfMax);
 }

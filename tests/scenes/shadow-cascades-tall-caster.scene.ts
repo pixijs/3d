@@ -34,9 +34,9 @@ export const scene: TestScene = {
     const sun = new DirectionalLight({
       intensity: 4,
       castShadow: true,
-      shadow: { cascades: 4, maxDistance: 500, lambda: 0.9 },
+      shadow: { cascades: 3, maxDistance: 500, lambda: 1 },
     });
-    const elevation = (40 * Math.PI) / 180;
+    const elevation = (20 * Math.PI) / 180;
 
     sun.position.set(0, Math.sin(elevation) * 400, Math.cos(elevation) * 400);
     sun.lookAt({ x: 0, y: 0, z: 0 });
@@ -44,7 +44,7 @@ export const scene: TestScene = {
 
     view3d.camera.near = 0.3;
     view3d.camera.far = 2000;
-    view3d.camera.position.set(6, 1.7, -330);
-    view3d.camera.lookAt({ x: -4, y: -80, z: 0 });
+    view3d.camera.position.set(6, 1.7, -700);
+    view3d.camera.lookAt({ x: -4, y: -170, z: 0 });
   },
 };

@@ -62,6 +62,8 @@ export type ShadowFilter = 'hard' | 'pcf' | 'pcf-high';
 export interface CascadeSlot {
   cameraData: CameraData;
   bias: number;
+  /** Multiplies `shadow.bias`; set with the matrices, so a cascade that skips frames keeps the scale that fits them */
+  biasScale: number;
   normalBias: number;
   mapSize: number;
   /**

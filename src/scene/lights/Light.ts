@@ -259,8 +259,9 @@ export interface LightShadow {
   /**
    * Depth offset that keeps a surface from shadowing itself, or `undefined` for 0.001
    *
-   * It is a fraction of the shadow map's depth range. Raise it if lit surfaces show stripes of
-   * shadow (shadow acne); too much makes shadows start away from their casters.
+   * For a directional light, the offset in world units grows with the box the shadow map covers, so
+   * it is larger in a far cascade or a large box than in a near cascade. Raise it if lit surfaces show
+   * stripes of shadow (shadow acne); too much makes shadows start away from their casters.
    * @example
    * ```ts
    * sun.shadow.bias = 0.002;

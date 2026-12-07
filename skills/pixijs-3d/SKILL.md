@@ -125,6 +125,7 @@ Each line is the fix; its link owns the rule. These run without errors and draw 
 - Direct lights and `AmbientLight` are divided by π and the hemisphere is not: a sun near 3 and a hemisphere near 0.7 light `baseColor` fully, and an `AmbientLight` of 0.2 is barely visible. [scene-and-lighting](references/scene-and-lighting.md)
 - Vertex colours are linear light: convert sRGB picks with `srgbToLinear`, or mid tones come out pale. [geometry](references/geometry.md)
 - A view shades 32 lights and 16 shadow maps; past 256 casters the sun's shadow box is measured once, so call `sun.fitShadowBounds()` after the scene changes. [scene-and-lighting](references/scene-and-lighting.md)
+- A sky dome mesh casts by default and puts everything under a directional light in shadow: give it `castShadow: false`. [environment-and-sky](references/environment-and-sky.md)
 
 **Surfaces**
 

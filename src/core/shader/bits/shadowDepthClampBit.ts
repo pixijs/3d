@@ -1,10 +1,8 @@
 import type { ShaderBit } from '../ShaderBit';
 
 /**
- * Clamps a caster's depth to the near plane of an orthographic shadow map, as a GPU depth clamp would, so a caster
- * between a directional light and its cascade still casts; `ShadowRenderPassBase._commitCascadeCamera` keeps such
- * casters from being culled. `uProjectionMatrix[3][3]` is 1 for orthographic and 0 for perspective, so a spot
- * light's map, whose near plane sits at the light, still clips
+ * Flattens casters past an orthographic shadow map's near plane onto it; `ShadowRenderPassBase._commitCascadeCamera`
+ * keeps them from being culled. `uProjectionMatrix[3][3]` is 0 for a spot light's perspective map, which still clips
  * @internal
  */
 export const shadowDepthClampBit: ShaderBit = {
