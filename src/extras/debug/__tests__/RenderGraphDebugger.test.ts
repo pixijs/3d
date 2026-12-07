@@ -491,6 +491,7 @@ function makeFixture(): Fixture {
   const view = {
     _graph: graph,
     _meshPipe: { batches: [batch] },
+    _pipes: [],
     camera: { frustum, cullFrustum: frustum },
   } as unknown as View3D;
 

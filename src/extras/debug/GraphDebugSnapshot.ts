@@ -470,7 +470,10 @@ export interface GraphDebugSummarySnapshot {
   materialCount: number;
   /** Distinct textures captured this frame */
   textureCount: number;
-  /** Draw commands across active scene passes, each counted once however often its pass replays it */
+  /**
+   * Draw commands across active scene passes, each counted once however often its pass replays it, plus the draw
+   * calls of the view's other pipes, such as a `GrassPipe`
+   */
   drawCallCount: number;
   /** Batcher-assigned instances summed across batches */
   sourceInstanceCount: number;
@@ -735,6 +738,9 @@ function captureViewDebugSnapshot(
   summary.geometryCount = geometries.size;
   summary.materialCount = materials.size;
   summary.textureCount = textures.size;
+
+  const pipes = view._pipes;
+  for (let i = 0; i < pipes.length; i++) summary.drawCallCount += pipes[i].drawCallCount?.() ?? 0;
 
   return {
     snapshot: {

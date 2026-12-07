@@ -3,6 +3,7 @@ import { BufferImageSource, RenderTexture, Texture } from 'pixi.js';
 import type { Application, Buffer, Renderer, SCALE_MODE, TextureSource } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
+import { RenderGraphDebugger } from '~/extras/debug/GraphDebugSnapshot';
 import { GrassPipe } from '~/extras/grass/GrassPipe';
 import type { GrassPipeOptions } from '~/extras/grass/GrassPipe';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
@@ -340,6 +341,24 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         }
         linearTexture.destroy(true);
         texture.destroy(true);
+      });
+    });
+
+    it('counts its draw in a debug capture of the frame', async () => {
+      await withApp('debug-draws', async (app) => {
+        const grass = field();
+        const view3d = fieldView(grass);
+
+        app.stage.addChild(view3d);
+        await renderFrame(app);
+
+        expect(new RenderGraphDebugger({ view: view3d }).capture()!.summary.drawCallCount, 'one camera, one draw').toBe(
+          1,
+        );
+
+        view3d.destroy({ children: true });
+        grass.material.destroy();
+        grass.destroy();
       });
     });
 

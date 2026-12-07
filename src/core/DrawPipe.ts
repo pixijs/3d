@@ -210,6 +210,9 @@ export interface DrawPipe {
    */
   onShaderSettingsChanged?(): void;
 
+  /** How many draw calls the pipe made in the view's last frame, for debug tools that total a frame's draws */
+  drawCallCount?(): number;
+
   /**
    * Frees the pipe's GPU memory and keeps its CPU data, so the next frame rebuilds; the view
    * calls it from its own {@link View3D#unload | unload}, and {@link DrawPipe#init | init} again

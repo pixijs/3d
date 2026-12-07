@@ -271,6 +271,7 @@ export class GrassPipe implements DrawPipe {
   private _gpu: GrassDrawGpu | null = null;
   private _gl: GrassDrawGl | null = null;
   private _shaders: Partial<Record<number, Shader>> = {};
+  private _drawCallCount = 0;
 
   /**
    * @param options - The field, its blades, its material and its wind.
@@ -365,6 +366,7 @@ export class GrassPipe implements DrawPipe {
     (this._uniforms.uniforms.uGrassBlade as Float32Array)[3] = this._thinDistance();
     this._uniforms.update();
     this._gpu?.update();
+    this._drawCallCount = 0;
   }
 
   /** @ignore */
@@ -394,11 +396,17 @@ export class GrassPipe implements DrawPipe {
     const state = draw.passBit === RenderPassBit.SHADOW ? this._shadowState : this.material.state;
 
     material3d.bindMaterial(shader, this.material);
+    this._drawCallCount++;
     shader.groups[0] = session.globalBindGroup;
     shader.groups[1] = draw.cameraData.bindGroup;
 
     if (this._gpu) this._gpu.draw(draw, shader, state);
     else this._gl!.draw(draw, this._fillCull(draw, session), shader, state);
+  }
+
+  /** @ignore */
+  public drawCallCount(): number {
+    return this._drawCallCount;
   }
 
   /** @ignore */
