@@ -746,12 +746,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public readonly passByBit: Record<number, RenderPass> = Object.create(null);
 
   /**
-   * Every bit in `passByBit` ORed together
-   * @internal
-   */
-  public _dirtyHookBits = 0;
-
-  /**
    * Valid only while `_passesInitialized`; a teardown leaves the destroyed graph here
    * @internal
    */
@@ -1871,7 +1865,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       this._compositeRequested = composite;
 
       for (const k in this.passByBit) delete this.passByBit[k];
-      this._dirtyHookBits = 0;
       for (const graphPass of this._graph.passes) {
         const pass = graphPass as RenderPass;
         if (pass.bit === RenderPassBit.NONE) continue;
@@ -1882,7 +1875,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
           throw new Error(`Render pass "${pass.name}" is used twice in this view; give the second one a camera.`);
         }
         this.passByBit[pass.bit] = pass;
-        this._dirtyHookBits |= pass.bit;
       }
 
       for (const graphPass of this._graph.passes) {
@@ -2006,7 +1998,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     this.events.destroy();
 
     (this.passByBit as Record<number, RenderPass> | null) = null;
-    this._dirtyHookBits = 0;
 
     super.destroy(options);
 

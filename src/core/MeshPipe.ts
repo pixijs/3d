@@ -10,6 +10,7 @@ import { StableList } from '../utils/StableList';
 import { UnstableList } from '../utils/UnstableList';
 import { Mesh3DBatch } from './batcher/Mesh3DBatch';
 import type { Mesh3DData } from './batcher/Mesh3DData';
+import { updateMesh3DKeys } from './batcher/updateMesh3DKeys';
 import { MESH3D_LANE_GEOMETRY, MESH3D_LANE_MATERIAL, MESH3D_STORE_STRIDE } from './buffers/Mesh3DDataStoreBuffer';
 import { DrawModeBit } from './DrawPipe';
 import type { DrawPipe, PipeDraw } from './DrawPipe';
@@ -403,13 +404,14 @@ export class MeshPipe implements DrawPipe {
         }
         geomStore.set(geometry);
 
-        let bits = renderable.renderPassMask & view3d._dirtyHookBits;
+        let bits = renderable.renderPassMask;
         while (bits) {
           const bit = bits & -bits;
           const pass = view3d.passByBit[bit];
-          backend.ensurePassShader(renderable, sceneBatch, pass);
-          pass.onRenderableDirty(renderable, sceneBatch, rebuildsLists, backend);
           bits ^= bit;
+          if (!pass) continue;
+          backend.ensurePassShader(renderable, sceneBatch, pass);
+          this._rekeyInPass(pass, renderable, sceneBatch, rebuildsLists, backend);
         }
       }
 
@@ -466,13 +468,14 @@ export class MeshPipe implements DrawPipe {
           item.geometry._geometryDataIndex;
         batch.storeBuffer.markDirty(item._storeIndex);
 
-        let bits = passes & view3d._dirtyHookBits;
+        let bits = passes;
         while (bits) {
           const bit = bits & -bits;
           const pass = view3d.passByBit[bit];
-          backend.ensurePassShader(item, batch, pass);
-          pass.onRenderableDirty(item, batch, rebuildsLists, backend);
           bits ^= bit;
+          if (!pass) continue;
+          backend.ensurePassShader(item, batch, pass);
+          this._rekeyInPass(pass, item, batch, rebuildsLists, backend);
         }
       }
       batch._dirtyCount = 0;
@@ -494,6 +497,33 @@ export class MeshPipe implements DrawPipe {
       const morphedMeshes = this.morphedMeshes.items;
       for (let i = 0; i < morphedMeshes.length; i++) geomStore.set(morphedMeshes[i].geometry);
     }
+  }
+
+  /**
+   * Re-keys a mesh in a pass whose shader, material or geometry changed; `ensurePassShader` must have written its pass
+   * entry first, and a mesh with no entry gets no key
+   */
+  private _rekeyInPass(
+    pass: RenderPass,
+    item: Mesh3DData,
+    batch: Mesh3DBatch,
+    rebuildsLists: boolean,
+    backend: MeshPipeBackend,
+  ): void {
+    const bit = pass.bit;
+    const list = batch.drawLists[bit];
+
+    if (rebuildsLists || !pass._updatesViewKey) {
+      list.drawDirtyId++;
+    } else {
+      list.move(item);
+      batch._editsPending = true;
+    }
+
+    const cache = item._passCache[bit];
+    if (!cache) return;
+    updateMesh3DKeys(item, cache, backend.computeBatchKey(item, bit));
+    if (pass._updatesViewKey) list.view.updateKey(item.uid, item._sortKey);
   }
 
   /** Covers the view's own stores; `detectSharedCacheInvalidation` covers the shared atlas, material and morph stores */
