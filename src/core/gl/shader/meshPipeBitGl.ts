@@ -3,10 +3,12 @@ import { BindGroup, Texture } from 'pixi.js';
 import type { Mesh3DData } from '../../batcher/Mesh3DData';
 import { getPositionBit } from '../../shader/bits/positionBit';
 import type { ShaderBit } from '../../shader/ShaderBit';
+import type { ShaderCompilerPlugin } from '../../shader/ShaderCompilerPlugin';
 import { UINT_EMPTY } from '../../textures/DefaultTextures';
 import { meshPipeVertexBitGl } from '../bits/meshPipeVertexBitGl';
 import { morphTargetBitGl, morphTargetNormalBitGl } from '../bits/morphTargetBitGl';
 import { skinningBitGl } from '../bits/skinningBitGl';
+import { instanceAccessPluginGl } from '../codegen/instanceAccessPluginGl';
 import type { Mesh3DBatcherGl } from '../Mesh3DBatcherGl';
 
 const trailingBits: ShaderBit[] = [];
@@ -37,6 +39,13 @@ const meshPipeBitGl: ShaderBit = {
  * @internal
  */
 export const meshPipeBitsGl: readonly ShaderBit[] = [meshPipeBitGl, meshPipeVertexBitGl];
+
+/**
+ * What the mesh pipe gives `MaterialSystemGl.compileShader` to run before the default plugins: the instance reader,
+ * which only a `BatchedMesh3D` slot's instance data feeds
+ * @internal
+ */
+export const meshPipePluginsGl: readonly ShaderCompilerPlugin[] = [instanceAccessPluginGl];
 
 /**
  * What the mesh pipe gives `MaterialSystemGl.compileShader` to list last, for one mesh: its position, morph and

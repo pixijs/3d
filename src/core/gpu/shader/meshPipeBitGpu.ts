@@ -11,9 +11,11 @@ import {
   RenderableStruct,
 } from '../../shader/bits/shaderStructs';
 import type { ShaderBit } from '../../shader/ShaderBit';
+import type { ShaderCompilerPlugin } from '../../shader/ShaderCompilerPlugin';
 import { meshPipeVertexBitGpu } from '../bits/meshPipeVertexBitGpu';
 import { morphTargetBitGpu, morphTargetNormalBitGpu } from '../bits/morphTargetBitGpu';
 import { skinningBitGpu } from '../bits/skinningBitGpu';
+import { instanceAccessPlugin } from '../codegen/instanceAccessPlugin';
 
 const trailingBits: ShaderBit[] = [];
 
@@ -47,6 +49,13 @@ const meshPipeBitGpu: ShaderBit = {
  * @internal
  */
 export const meshPipeBitsGpu: readonly ShaderBit[] = [meshPipeBitGpu, meshPipeVertexBitGpu];
+
+/**
+ * What the mesh pipe gives `MaterialSystemGpu.compileShader` to run before the default plugins: the instance reader,
+ * which only a `BatchedMesh3D` slot's instance data feeds
+ * @internal
+ */
+export const meshPipePluginsGpu: readonly ShaderCompilerPlugin[] = [instanceAccessPlugin];
 
 /**
  * What the mesh pipe gives `MaterialSystemGpu.compileShader` to list last, for one mesh: its position, morph and

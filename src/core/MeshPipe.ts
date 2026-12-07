@@ -22,6 +22,7 @@ import type { View3DPipeGl } from './gl/View3DPipeGl';
 import type { View3DPipeGpu } from './gpu/View3DPipeGpu';
 import type { RenderPass } from './render-passes/RenderPass';
 import type { RenderSession } from './render-passes/RenderSession';
+import { getMeshBillboardBit } from './shader/bits/meshBillboardBits';
 import type { MaterialShaderInputs } from './shader/MaterialShaderInputs';
 
 const scratchSphere = new Sphere();
@@ -31,12 +32,13 @@ const scratchInputs: MaterialShaderInputs = {
   uv: undefined,
   tangent: false,
   color: false,
-  billboard: 'none',
+  billboard: undefined,
   receiveShadow: true,
 };
 
 /**
- * What a mesh gives its material's shader: the attributes its geometry has, and how it draws
+ * What a mesh gives its material's shader: the attributes its geometry has, and how it draws, with the billboard bit
+ * for its mode and its material's `lit`
  * @returns A scratch object, which the next call overwrites
  * @internal
  */
@@ -47,7 +49,8 @@ export function meshShaderInputs(mesh: Mesh3DData): MaterialShaderInputs {
   scratchInputs.uv = attributes.aUV?.format;
   scratchInputs.tangent = !!attributes.aTangent;
   scratchInputs.color = !!attributes.aColor;
-  scratchInputs.billboard = mesh.billboardMode;
+  scratchInputs.billboard =
+    mesh.billboardMode === 'none' ? undefined : getMeshBillboardBit(mesh.billboardMode, mesh.material.lit);
   scratchInputs.receiveShadow = mesh.receiveShadow;
 
   return scratchInputs;

@@ -8,7 +8,6 @@ import { resolveShaderBits } from '../../shader/resolveShaderBits';
 import type { ShaderBit, StructDefinition } from '../../shader/ShaderBit';
 import type { ShaderBitTemplate } from '../../shader/ShaderBitTemplate';
 import type { ShaderCompilerContext, ShaderCompilerPlugin } from '../../shader/ShaderCompilerPlugin';
-import { instanceAccessPlugin } from './instanceAccessPlugin';
 import { wgslAttributesPlugin } from './wgslAttributesPlugin';
 import { wgslBindingsPlugin } from './wgslBindingsPlugin';
 import { wgslFragmentOutputsPlugin } from './wgslFragmentOutputsPlugin';
@@ -21,6 +20,8 @@ interface CompileWgslSourceOptions {
   bits: ShaderBit[];
   template: ShaderBitTemplate;
   extraPlugins?: ShaderCompilerPlugin[];
+  /** The drawing pipe's plugins, after `extraPlugins` and before the defaults, so the defaults collect what they add */
+  pipePlugins?: readonly ShaderCompilerPlugin[];
   instanceLayout?: InstanceDataLayout;
   outputLocations?: readonly string[];
 }
@@ -69,15 +70,17 @@ function narrowGpuLayout(source: string, bits: ShaderBit[]): ReturnType<typeof g
  */
 const WGSL_DIRECTIVE = 'diagnostic(off, derivative_uniformity);\n';
 
-/**
- * Runs `instanceAccessPlugin` after any `extraPlugins` but before the default plugins, so the defaults
- * collect the bit it adds
- * @internal
- */
+/** @internal */
 export function compileWgslSource(options: CompileWgslSourceOptions): CompileWgslResult {
-  const { bits, template, extraPlugins, instanceLayout, outputLocations = DEFAULT_OUTPUT_LOCATIONS } = options;
+  const {
+    bits,
+    template,
+    extraPlugins = [],
+    pipePlugins = [],
+    instanceLayout,
+    outputLocations = DEFAULT_OUTPUT_LOCATIONS,
+  } = options;
   const defaultPlugins = [
-    instanceAccessPlugin,
     wgslOverridesPlugin,
     wgslBindingsPlugin,
     wgslAttributesPlugin,
@@ -86,7 +89,7 @@ export function compileWgslSource(options: CompileWgslSourceOptions): CompileWgs
     wgslHeadersPlugin,
     wgslStageSlotsPlugin,
   ];
-  const plugins = extraPlugins ? [...extraPlugins, ...defaultPlugins] : defaultPlugins;
+  const plugins = [...extraPlugins, ...pipePlugins, ...defaultPlugins];
 
   const resolvedBits = resolveShaderBits(bits);
 

@@ -1,6 +1,6 @@
 import type { VertexFormat } from 'pixi.js';
 
-import type { BillboardMode } from '../../scene/Mesh3D';
+import type { ShaderBit } from './ShaderBit';
 
 /**
  * What a pipe's draw gives a material's shader, as a mesh gives its own
@@ -20,8 +20,11 @@ export interface MaterialShaderInputs {
   tangent?: boolean;
   /** Whether the geometry has `aColor`, which tints a material that has `vertexColors` on */
   color?: boolean;
-  /** How the draw turns to face the camera; `'none'` when left out */
-  billboard?: BillboardMode;
+  /**
+   * A bit that turns the draw to face the camera, listed with the material's shape bits; none when left out. The mesh
+   * pipe passes its billboard bit for a mesh's `billboardMode`
+   */
+  billboard?: ShaderBit;
   /** Whether the draw receives shadows; `true` when left out */
   receiveShadow?: boolean;
 }

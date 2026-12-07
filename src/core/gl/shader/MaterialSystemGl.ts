@@ -22,7 +22,6 @@ import { decodeToLinearBit } from '../../shader/bits/decodeToLinearBit';
 import { doubleSidedNormalBit } from '../../shader/bits/doubleSidedNormalBit';
 import { flatShadingBit } from '../../shader/bits/flatShadingBit';
 import { firstBitReadingMaterial } from '../../shader/bits/materialBindingsBit';
-import { getMeshBillboardBit } from '../../shader/bits/meshBillboardBits';
 import { normalBit } from '../../shader/bits/normalBit';
 import { normalMappingBit } from '../../shader/bits/normalMappingBit';
 import { noShadowBit } from '../../shader/bits/noShadowBit';
@@ -30,7 +29,7 @@ import { tangentNormalMappingBit } from '../../shader/bits/tangentNormalMappingB
 import { srgbEncodeBit } from '../../shader/bits/tonemapping/srgbEncodeBit';
 import { getUvsBit } from '../../shader/bits/uvsBit';
 import { vertexColorBit } from '../../shader/bits/vertexColorBit';
-import { readsInstanceData } from '../../shader/codegen/instanceAccess';
+import { assertNoInstanceReads, readsInstanceData } from '../../shader/codegen/instanceAccess';
 import { materialStructPackPlugin } from '../../shader/codegen/materialStructPackPlugin';
 import { declaredOverrides } from '../../shader/collectOverrideDefs';
 import type { MaterialShaderInputs } from '../../shader/MaterialShaderInputs';
@@ -202,6 +201,8 @@ export class MaterialSystemGl {
     const descriptor = ownDescriptor?.template
       ? ownDescriptor
       : this._passShaderDescriptor(material, pass, view3d, materialRowBitGl, ownDescriptor, inputs);
+    assertNoInstanceReads(bits);
+    assertNoInstanceReads(descriptor.bitsGl);
     const store = this._renderer.renderPipes.view3d.materialStoreBuffer;
 
     store.register(material);
@@ -246,7 +247,8 @@ export class MaterialSystemGl {
    * Lists the pipe's bits first, which bring its stores and its vertex stage, and its trailing bits last, after the
    * descriptor's, as the mesh pipe's position, morph and skinning bits need. Every bit added here joins the cache
    * key. A shader whose bits read the material gets its layout bit. The bit's name joins the key, so the material
-   * is checked only when the shader compiles
+   * is checked only when the shader compiles. The pipe's plugins run after the material's and before the defaults,
+   * and don't join the key, as `MaterialSystemGpu.compileShader` says
    * @internal
    */
   public compileShader(
@@ -254,6 +256,7 @@ export class MaterialSystemGl {
     descriptor: ShaderDescriptor,
     material: BaseMaterial3D,
     pipeTrailingBits?: readonly ShaderBit[],
+    pipePlugins?: readonly ShaderCompilerPlugin[],
     instanceLayout?: InstanceDataLayout,
     glslOptions: CompileGlslSourceOptions = { useLocations: false },
   ): { shader: Shader; bindsMaterial: boolean } {
@@ -300,6 +303,7 @@ export class MaterialSystemGl {
       const gl = compileGlslSource({
         bits: finalBits,
         template: descriptor.template!,
+        pipePlugins,
         extraPlugins: readsMaterial ? MATERIAL_PLUGINS : undefined,
         instanceLayout,
         ...glslOptions,
@@ -372,11 +376,7 @@ export class MaterialSystemGl {
 
     const lit = material.lit;
 
-    const billboard = inputs?.billboard;
-
-    if (billboard && billboard !== 'none') {
-      bitsGl.push(getMeshBillboardBit(billboard, lit));
-    }
+    if (inputs?.billboard) bitsGl.push(inputs.billboard);
 
     for (let i = 0; i < materialDescriptor.bitsGl.length; i++) {
       const bit = materialDescriptor.bitsGl[i];

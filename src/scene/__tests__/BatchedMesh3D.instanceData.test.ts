@@ -7,10 +7,11 @@ import { PIPE_GROUP } from '~/core/batcher/batchConstants';
 import { createInstanceDataLayout } from '~/core/batcher/instanceDataLayout';
 import { EMPTY_BUFFER_RESOURCE } from '~/core/buffers/emptyBufferResource';
 import type { InstanceDataStoreBuffer } from '~/core/buffers/InstanceDataStoreBuffer';
-import { meshPipeBitsGl, meshPipeTrailingBitsGl } from '~/core/gl/shader/meshPipeBitGl';
+import { meshPipeBitsGl, meshPipePluginsGl, meshPipeTrailingBitsGl } from '~/core/gl/shader/meshPipeBitGl';
 import { GPU_VISIBILITY_MIN } from '~/core/gpu/cull';
-import { meshPipeBitsGpu, meshPipeTrailingBitsGpu } from '~/core/gpu/shader/meshPipeBitGpu';
+import { meshPipeBitsGpu, meshPipePluginsGpu, meshPipeTrailingBitsGpu } from '~/core/gpu/shader/meshPipeBitGpu';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
+import type { RenderSession } from '~/core/render-passes/RenderSession';
 import { instanceFetchBitGl } from '~/core/shader/bits/instanceFetchBitGl';
 import { resolveInstanceAccess } from '~/core/shader/codegen/instanceAccess';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
@@ -618,6 +619,29 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       }
     });
 
+    it('throws when a pipe from outside compiles a material that reads instance data, naming the bit', async () => {
+      const app = await getApp<Renderer>({ id: `batched-instance-outside-pipe-${preference}`, appOptions });
+
+      try {
+        const view3d = createView();
+        view3d.root.addChild(new Mesh3D({ geometry: new CubeGeometry(), material: new FlatMaterial() }));
+        app.stage.addChild(view3d);
+        await renderFrame(app);
+
+        const material = new FlatMaterial({ extraBits: [tintBit] });
+        const session = { view3d } as unknown as RenderSession;
+        const { material3d } = app.renderer as WebGLRenderer | WebGPURenderer;
+
+        expect(() => material3d.compileMaterialShader(material, RenderPassBit.OPAQUE, session, [])).toThrow(
+          /"testInstanceTint" reads instance data, but only the mesh pipe reads it/,
+        );
+
+        view3d.destroy({ children: true });
+      } finally {
+        app.destroy();
+      }
+    });
+
     it('throws when a bit reads instance data the mesh does not have, naming the bit', async () => {
       const app = await getApp<Renderer>({ id: `batched-instance-errors-${preference}`, appOptions });
 
@@ -806,6 +830,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
               descriptor: ShaderDescriptor,
               material: unknown,
               pipeTrailingBits: readonly ShaderBit[],
+              pipePlugins: readonly unknown[],
               instanceLayout: unknown,
             ): { shader: Shader };
           };
@@ -824,6 +849,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
             descriptor(slots),
             material,
             preference === 'webgpu' ? meshPipeTrailingBitsGpu(item) : meshPipeTrailingBitsGl(item),
+            preference === 'webgpu' ? meshPipePluginsGpu : meshPipePluginsGl,
             batched.batch.instanceStoreBuffer!.layout,
           );
 

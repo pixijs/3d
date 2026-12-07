@@ -18,7 +18,12 @@ import type { RenderSession } from '../render-passes/RenderSession';
 import { calculateTransparentDistances } from '../render-passes/transparent/transparentSortUtils';
 import { produceCpuCompaction, produceVisibilityCompaction } from './cull';
 import type { MeshPipeSharedGpu } from './MeshPipeSharedGpu';
-import { createMeshPipeBindGroupGpu, meshPipeBitsGpu, meshPipeTrailingBitsGpu } from './shader/meshPipeBitGpu';
+import {
+  createMeshPipeBindGroupGpu,
+  meshPipeBitsGpu,
+  meshPipePluginsGpu,
+  meshPipeTrailingBitsGpu,
+} from './shader/meshPipeBitGpu';
 import type { View3DPipeGpu } from './View3DPipeGpu';
 
 /** Pixi's `getPipelineKey` reads `overrides.id`, so a shader without overrides would key as NaN */
@@ -115,6 +120,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
       descriptor,
       material,
       meshPipeTrailingBitsGpu(mesh),
+      meshPipePluginsGpu,
       batch.instanceStoreBuffer?.layout,
     );
 
@@ -154,6 +160,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
       descriptor,
       mesh.material,
       meshPipeTrailingBitsGpu(mesh),
+      meshPipePluginsGpu,
       batch.instanceStoreBuffer?.layout,
       'merged',
     ).shader;

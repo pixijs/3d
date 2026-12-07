@@ -18,7 +18,12 @@ import {
 import { instanceFetchMaterialBitGl } from '../shader/bits/instanceFetchBitGl';
 import { UINT_EMPTY } from '../textures/DefaultTextures';
 import type { MeshPipeSharedGl } from './MeshPipeSharedGl';
-import { createMeshPipeBindGroupGl, meshPipeBitsGl, meshPipeTrailingBitsGl } from './shader/meshPipeBitGl';
+import {
+  createMeshPipeBindGroupGl,
+  meshPipeBitsGl,
+  meshPipePluginsGl,
+  meshPipeTrailingBitsGl,
+} from './shader/meshPipeBitGl';
 import { packGlBatchKey } from './shader/packGlBatchKey';
 import type { View3DPipeGl } from './View3DPipeGl';
 
@@ -112,6 +117,7 @@ export class MeshPipeGl implements MeshPipeBackend {
       descriptor,
       material,
       meshPipeTrailingBitsGl(mesh),
+      meshPipePluginsGl,
       batch.instanceStoreBuffer?.layout,
     );
 
