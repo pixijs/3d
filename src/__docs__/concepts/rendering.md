@@ -2,6 +2,8 @@
 title: How a frame renders
 description: The passes a view runs each frame, which of them draw a mesh, and the settings that make the view compile new shaders.
 category: core-concepts
+children:
+  - ./pipes.md
 ---
 
 # How a frame renders
@@ -88,6 +90,7 @@ const view3d = new View3D({
 
 ## Next steps
 
+- [Draw pipes](./pipes.md): drawing what meshes can't, such as grass, in the same passes.
 - [Performance](./performance.md): draw calls, culling and a checklist for phones.
 - [Debugging](../../extras/__docs__/debugging.md#recording-frames): recording a view's frames to see its passes and draws.
 - [WebGL and WebGPU](./webgl-and-webgpu.md): where the two backends differ.
