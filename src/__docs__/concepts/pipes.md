@@ -120,7 +120,7 @@ On WebGPU a pipe can run its own compute pass each frame, on the device pixi alr
 - Work that depends on the camera, such as culling, goes in {@link DrawPipe#prepare | prepare}, which runs before each pass binds its target. It runs once per forward pass and once per shadow cascade, so remember which cameras you've done this frame.
 - Encode the pass on a command encoder of your own and submit it straight away. Pixi records the frame's draws on one encoder and submits it at the end of the frame. WebGPU runs submitted work in order, so your compute pass finishes before every draw of the frame, even draws pixi recorded before it.
 - So a pass per camera writes buffers of its own. If two cameras share one output buffer, every draw reads the last camera's result.
-- A pixi `Buffer` you changed uploads only when pixi next binds it, which is after your submit. Call `renderer.buffer.updateBuffer` on it before you dispatch.
+- Call a changed pixi `Buffer`'s `update()` before you submit. It uploads at once if the buffer has a GPU copy, so the pass reads the new data. `renderer.buffer.getGPUBuffer` makes that copy, which is also how your bind group gets the buffer.
 
 ```ts
 import { RendererType } from 'pixi.js';
@@ -129,10 +129,9 @@ import type { WebGPURenderer } from 'pixi.js';
 function moveSwarm(session: RenderSession): void {
   if (session.renderer.type !== RendererType.WEBGPU) return;
 
-  const renderer = session.renderer as WebGPURenderer;
-  const device = renderer.gpu.device;
+  const device = (session.renderer as WebGPURenderer).gpu.device;
 
-  renderer.buffer.updateBuffer(swarmParams);
+  swarmParams.update();
 
   const encoder = device.createCommandEncoder();
   const pass = encoder.beginComputePass();

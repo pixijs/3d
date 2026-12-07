@@ -418,7 +418,7 @@ Written on 7 December as `src/__docs__/concepts/pipes.md`, with grass as the wor
 
 ### 4e: a minimal compute hook
 
-No public change is needed. A pipe already runs its own compute pass on pixi's device, in `update` for work done once a frame and in `prepare` for work per camera, as grass culls. On 7 December the guide got a section on it, "A compute pass of your own": submit straight away, keep one output buffer per camera, and upload a changed pixi `Buffer` before the dispatch. The example is next.
+No public change is needed. A pipe already runs its own compute pass on pixi's device, in `update` for work done once a frame and in `prepare` for work per camera, as grass culls. On 7 December the guide got a section on it, "A compute pass of your own": submit straight away, keep one output buffer per camera, and call a changed pixi `Buffer`'s `update()` before submitting, which uploads it at once. The example is next.
 
 - [ ] A pipe can run its own compute pass each frame, before the render submit, with the smallest public change. If a pipe can already do that safely with the device today, 4e is only a doc and an example
 
