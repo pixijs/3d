@@ -10,8 +10,8 @@ import type { ShadowFilter } from './shadowPassUtils';
 export const MAX_CASCADES = 4;
 
 /**
- * Fraction of each cascade's depth range spent fading into the next, by filter; both shadow bits read it. `'hard'`
- * switches at the split, since two cascades put one edge up to half the coarser texel apart and a fade draws both
+ * Fraction of each cascade's depth range spent fading into the next; the shadow bits leave the fade out at 0. `'hard'`
+ * stays 0, since two cascades' maps put a hard edge in different places and a fade between them draws it twice
  * @internal
  */
 export const CASCADE_BLEND_FRACTION: Record<ShadowFilter, number> = { hard: 0, pcf: 0.1, 'pcf-high': 0.1 };

@@ -27,13 +27,34 @@ function pcfBody(taps: readonly ShadowTap[]): string {
   return lines.join('\n');
 }
 
+function cascadeBlend(fraction: number): string {
+  if (fraction === 0) return '      return shadow;';
+
+  return /*wgsl*/ `      if (cascadeIndex == last) {
+        return shadow;
+      }
+
+      let hot = vec3<f32>(f32(cascadeIndex == 0), f32(cascadeIndex == 1), f32(cascadeIndex == 2));
+      let splitFar = dot(splits, hot);
+      let splitNear = dot(splits, vec3<f32>(hot.y, hot.z, 0.0));
+
+      let band = max((splitFar - splitNear) * ${fmt(fraction)}, 1e-4);
+      let blend = saturate((viewDepth - splitFar + band) / band);
+
+      if (blend <= 0.0) {
+        return shadow;
+      }
+
+      let next = sampleShadowAtIndex(baseIndex + cascadeIndex + 1, worldPos, normal, NdotL);
+
+      return mix(shadow, next, blend);`;
+}
+
 /**
  * Reads `uShadowData` as `ShadowDataList` lays it out. `calculateShadow` takes two floats, not the
  * `Light` struct, which an Adreno 8xx phone in Chrome misread when passed by value, drawing black.
  */
 function createShadowBitGpu(filter: ShadowFilter): ShaderBit {
-  const blendFraction = CASCADE_BLEND_FRACTION[filter];
-
   return {
     name: `shadow:${filter}`,
     bindings: {
@@ -101,29 +122,8 @@ ${pcfBody(SHADOW_TAPS[filter])}
       let cascadeIndex = i32(min(dot(crossed, vec3<f32>(1.0)), f32(last)));
 
       let shadow = sampleShadowAtIndex(baseIndex + cascadeIndex, worldPos, normal, NdotL);
-${
-  blendFraction === 0
-    ? '\n      return shadow;'
-    : /*wgsl*/ `
-      if (cascadeIndex == last) {
-        return shadow;
-      }
 
-      let hot = vec3<f32>(f32(cascadeIndex == 0), f32(cascadeIndex == 1), f32(cascadeIndex == 2));
-      let splitFar = dot(splits, hot);
-      let splitNear = dot(splits, vec3<f32>(hot.y, hot.z, 0.0));
-
-      let band = max((splitFar - splitNear) * ${fmt(blendFraction)}, 1e-4);
-      let blend = saturate((viewDepth - splitFar + band) / band);
-
-      if (blend <= 0.0) {
-        return shadow;
-      }
-
-      let next = sampleShadowAtIndex(baseIndex + cascadeIndex + 1, worldPos, normal, NdotL);
-
-      return mix(shadow, next, blend);`
-}
+${cascadeBlend(CASCADE_BLEND_FRACTION[filter])}
     }
   `,
     },
