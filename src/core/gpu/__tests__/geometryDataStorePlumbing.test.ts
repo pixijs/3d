@@ -38,7 +38,7 @@ describe('geometry-data plumbing the GPU cull reads (bounds sphere + geometry la
       ).toBe(geometry._geometryDataIndex);
 
       const base = geometry._geometryDataIndex * GEOMETRY_DATA_STRIDE;
-      const s = pipe.geometryDataStoreBuffer.data;
+      const s = pipe.meshShared!.geometryDataStoreBuffer.data;
       expect(s[base], 'centre x').toBeCloseTo(0, 4);
       expect(s[base + 1], 'centre y').toBeCloseTo(0, 4);
       expect(s[base + 2], 'centre z').toBeCloseTo(0, 4);

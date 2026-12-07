@@ -9,7 +9,7 @@ Drawing already lives in pipes. Mesh state does not: the view, the two view pipe
 **4. Mesh stores on the view pipes.**
 
 - `src/core/gpu/View3DPipeGpu.ts:88-95` and `src/core/gl/View3DPipeGl.ts:78-85` hold the morph store, the geometry store, the atlas pool and the batcher, one of each per renderer. Line 86 and line 76 hold the material store, which stays.
-- `View3DPipeGpu.ts:328-330` and `View3DPipeGl.ts:275-277` upload them each frame. `View3DPipeGpu.ts:332-342` and `View3DPipeGl.ts:279-281` compare their versions through `detectSharedCacheInvalidation` and, on any growth, rebuild every pipe's draw data. The watermarks are on `View3DGlobalData` (`src/scene/View3DGlobalData.ts:19-23`).
+- `View3DPipeGpu.ts:328-330` and `View3DPipeGl.ts:275-277` upload them each frame. `View3DPipeGpu.ts:332-342` and `View3DPipeGl.ts:279-281` compare their versions through a shared check, detectSharedCacheInvalidation, and, on any growth, rebuild every pipe's draw data. The watermarks are on `View3DGlobalData` (`src/scene/View3DGlobalData.ts:19-23`).
 - `src/core/MeshPipe.ts:200-207` and `:366-500` reach all of them through `session.renderer.renderPipes.view3d`. So do `MeshPipeGpu.ts:161-163`, `MeshPipeGl.ts:131-133` and `src/core/gl/shader/meshPipeBitGl.ts:71`.
 
 **5. Mesh state on the view.**

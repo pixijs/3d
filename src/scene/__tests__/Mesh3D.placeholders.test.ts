@@ -315,7 +315,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           view3d._meshPipe.sceneBatch.storeBuffer.u32Data[
             mesh._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_MORPH_WEIGHT
           ];
-        const morphStore = app.renderer.renderPipes.view3d._morphStoreBuffer;
+        const morphStore = app.renderer.renderPipes.view3d.meshShared!._morphStoreBuffer;
 
         expect(morph._slot).toBeGreaterThanOrEqual(0);
         expect(lane).toBe(morph._weightIndex);

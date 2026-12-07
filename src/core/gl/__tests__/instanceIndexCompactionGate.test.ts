@@ -9,7 +9,9 @@ import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
 
 function spyOnCompaction(renderer: WebGLRenderer) {
-  const batcher = renderer.renderPipes.view3d.batcher as unknown as { _compact: (...args: unknown[]) => void };
+  const batcher = renderer.renderPipes.view3d.meshShared!.batcher as unknown as {
+    _compact: (...args: unknown[]) => void;
+  };
 
   return vi.spyOn(batcher, '_compact');
 }

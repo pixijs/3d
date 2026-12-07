@@ -1,5 +1,4 @@
 import { BindGroup, Texture } from 'pixi.js';
-import type { WebGLRenderer } from 'pixi.js';
 
 import type { Mesh3DData } from '../../batcher/Mesh3DData';
 import { getPositionBit } from '../../shader/bits/positionBit';
@@ -8,6 +7,7 @@ import { UINT_EMPTY } from '../../textures/DefaultTextures';
 import { meshPipeVertexBitGl } from '../bits/meshPipeVertexBitGl';
 import { morphTargetBitGl, morphTargetNormalBitGl } from '../bits/morphTargetBitGl';
 import { skinningBitGl } from '../bits/skinningBitGl';
+import type { Mesh3DBatcherGl } from '../Mesh3DBatcherGl';
 
 const trailingBits: ShaderBit[] = [];
 
@@ -61,14 +61,14 @@ export function meshPipeTrailingBitsGl(mesh: Mesh3DData): readonly ShaderBit[] {
  * `uInstanceStoreTexture` is the slot `instanceAccessPluginGl` declares, only in shaders that read it
  * @internal
  */
-export function createMeshPipeBindGroupGl(renderer: WebGLRenderer): BindGroup {
+export function createMeshPipeBindGroupGl(batcher: Mesh3DBatcherGl): BindGroup {
   return new BindGroup({
     uMeshStoreTexture: UINT_EMPTY.source,
     uRenderInstanceTexture: UINT_EMPTY.source,
     uBonePitTexture: Texture.EMPTY.source,
     uMorphTexture: Texture.EMPTY.source,
     uGeometryTexture: UINT_EMPTY.source,
-    batchTransform: renderer.renderPipes.view3d.batcher.batchTransform,
+    batchTransform: batcher.batchTransform,
     uInstanceStoreTexture: UINT_EMPTY.source,
   });
 }

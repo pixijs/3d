@@ -15,12 +15,8 @@ export class View3DGlobalData<TExtra extends Record<string, UniformData> = Recor
 
   public readonly globalTextureBindings: GlobalTextureBindings;
 
-  /** Last-seen `bufferVersion` of each shared store; `-1` makes the first render rebuild the draw caches */
+  /** Last-seen `bufferVersion` of the material store; `-1` makes the first render rebuild the draw caches */
   public lastMaterialStoreBufferVersion = -1;
-  /** Separate from `MeshPipe`'s own atlas watermark on purpose; that field says why */
-  public lastAtlasBufferVersion = -1;
-  public lastMorphStoreBufferVersion = -1;
-  public lastGeometryStoreBufferVersion = -1;
 
   private _destroyed = false;
 

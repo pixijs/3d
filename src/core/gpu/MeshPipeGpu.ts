@@ -17,6 +17,7 @@ import type { RenderPass } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
 import { calculateTransparentDistances } from '../render-passes/transparent/transparentSortUtils';
 import { produceCpuCompaction, produceVisibilityCompaction } from './cull';
+import type { MeshPipeSharedGpu } from './MeshPipeSharedGpu';
 import { createMeshPipeBindGroupGpu, meshPipeBitsGpu, meshPipeTrailingBitsGpu } from './shader/meshPipeBitGpu';
 import type { View3DPipeGpu } from './View3DPipeGpu';
 
@@ -30,15 +31,23 @@ const NO_OVERRIDES = new ShaderOverrides({});
 export class MeshPipeGpu implements MeshPipeBackend {
   public readonly bindGroup: BindGroup;
 
+  public readonly shared: MeshPipeSharedGpu;
+
   private readonly _meshPipe: MeshPipe;
   private readonly _view3d: View3D;
   private readonly _viewPipe: View3DPipeGpu;
   private readonly _indirectFirstInstance: boolean;
 
-  constructor(meshPipe: MeshPipe, viewPipe: View3DPipeGpu) {
+  /** Last-seen `bufferVersion` of each shared store; `-1` makes the first update rebuild the draw data */
+  private _lastAtlasBufferVersion = -1;
+  private _lastMorphStoreBufferVersion = -1;
+  private _lastGeometryStoreBufferVersion = -1;
+
+  constructor(meshPipe: MeshPipe, viewPipe: View3DPipeGpu, shared: MeshPipeSharedGpu) {
     this._meshPipe = meshPipe;
     this._view3d = meshPipe.view3d;
     this._viewPipe = viewPipe;
+    this.shared = shared;
     this._indirectFirstInstance = viewPipe.renderer.gpu.device.features.has('indirect-first-instance');
     this.bindGroup = createMeshPipeBindGroupGpu(meshPipe);
   }
@@ -152,14 +161,27 @@ export class MeshPipeGpu implements MeshPipeBackend {
     return cache.mergedShader;
   }
 
-  /** Re-binds the stores every frame, after the scene update may have grown them */
+  /** A reallocated store rebuilds the draw data, since the cached draws bound the old buffer */
   public update(): void {
-    const viewPipe = this._viewPipe;
-    const pipeBindGroup = this.bindGroup;
+    const { atlasPool, geometryDataStoreBuffer: geometryStore, _morphStoreBuffer: morphStore } = this.shared;
+    geometryStore.update();
+    atlasPool.update();
 
+    if (
+      this._lastAtlasBufferVersion !== atlasPool.bufferVersion ||
+      this._lastMorphStoreBufferVersion !== morphStore.bufferVersion ||
+      this._lastGeometryStoreBufferVersion !== geometryStore.bufferVersion
+    ) {
+      this._lastAtlasBufferVersion = atlasPool.bufferVersion;
+      this._lastMorphStoreBufferVersion = morphStore.bufferVersion;
+      this._lastGeometryStoreBufferVersion = geometryStore.bufferVersion;
+      this._meshPipe.invalidateDrawCaches();
+    }
+
+    const pipeBindGroup = this.bindGroup;
     pipeBindGroup.setResource(this._meshPipe.bonePit.bufferResource, 'uBonePitStorage');
-    pipeBindGroup.setResource(viewPipe._morphStoreBuffer.bufferResource, 'uMorphStorage');
-    pipeBindGroup.setResource(viewPipe.geometryDataStoreBuffer.bufferResource, 'uGeometryStorage');
+    pipeBindGroup.setResource(morphStore.bufferResource, 'uMorphStorage');
+    pipeBindGroup.setResource(geometryStore.bufferResource, 'uGeometryStorage');
   }
 
   /**
@@ -172,7 +194,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
 
     const view3d = this._view3d;
     const renderer = this._viewPipe.renderer;
-    const batcher = this._viewPipe.batcher;
+    const batcher = this.shared.batcher;
     const { passBit, cullResults } = draw;
 
     for (const batch of this._meshPipe.batches) {
@@ -202,7 +224,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
     }
 
     const cpuSubmission = cpuSubmissionLimit(draw.mode === DrawModeBit.DEPTH ? 'shadow' : 'forward');
-    const boundsBuffer = this._viewPipe.geometryDataStoreBuffer.buffer;
+    const boundsBuffer = this.shared.geometryDataStoreBuffer.buffer;
     const planes = draw.cullFrustum.planesData;
 
     cullResults.removeDetached(this._meshPipe);
@@ -251,12 +273,12 @@ export class MeshPipeGpu implements MeshPipeBackend {
     const view3d = this._view3d;
     const renderer = this._viewPipe.renderer;
     const encoder = renderer.encoder;
-    const batcher = this._viewPipe.batcher;
+    const batcher = this.shared.batcher;
     const gcNow = renderer.gc.now;
     const { passBit, cameraData, cullResults, cullIndex, cache } = draw;
     const sortByDistance = draw.sort === 'distance';
     const planes = draw.cullFrustum.planesData;
-    const boundsBuffer = this._viewPipe.geometryDataStoreBuffer.buffer;
+    const boundsBuffer = this.shared.geometryDataStoreBuffer.buffer;
     const cpuSubmission = cpuSubmissionLimit(draw.mode === DrawModeBit.DEPTH ? 'shadow' : 'forward');
     const pipeBindGroup = this.bindGroup;
 

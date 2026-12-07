@@ -163,8 +163,8 @@ function engineResources(app: Application<Renderer>, view3d: View3D): GcResource
   const stores = [
     view3d._meshPipe.bonePit,
     view3d._meshPipe.sceneBatch.storeBuffer,
-    pipe.geometryDataStoreBuffer,
-    pipe._morphStoreBuffer,
+    pipe.meshShared!.geometryDataStoreBuffer,
+    pipe.meshShared!._morphStoreBuffer,
   ];
 
   const resources: GcResource[] = [];

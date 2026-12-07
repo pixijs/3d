@@ -131,20 +131,23 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           const pipe = (app.renderer as WebGLRenderer | WebGPURenderer).renderPipes.view3d;
           const { view3d } = buildEarly(app);
           app.render();
-          const morphFloats = pipe._morphStoreBuffer.data.length;
-          const geometryFloats = pipe.geometryDataStoreBuffer.data.length;
-          const atlasVersion = pipe.atlasPool.bufferVersion;
+          const morphFloats = pipe.meshShared!._morphStoreBuffer.data.length;
+          const geometryFloats = pipe.meshShared!.geometryDataStoreBuffer.data.length;
+          const atlasVersion = pipe.meshShared!.atlasPool.bufferVersion;
 
           addLate(view3d, lateCastShadow);
           const drawn = await renderFrame(app);
-          expect(pipe._morphStoreBuffer.data.length, 'the later wall outgrows the morph store').toBeGreaterThan(
-            morphFloats,
-          );
           expect(
-            pipe.geometryDataStoreBuffer.data.length,
+            pipe.meshShared!._morphStoreBuffer.data.length,
+            'the later wall outgrows the morph store',
+          ).toBeGreaterThan(morphFloats);
+          expect(
+            pipe.meshShared!.geometryDataStoreBuffer.data.length,
             'the later geometries outgrow the geometry store',
           ).toBeGreaterThan(geometryFloats);
-          expect(pipe.atlasPool.bufferVersion, 'the atlas stays put, so only the stores grew').toBe(atlasVersion);
+          expect(pipe.meshShared!.atlasPool.bufferVersion, 'the atlas stays put, so only the stores grew').toBe(
+            atlasVersion,
+          );
 
           const fresh = buildEarly(reference);
           addLate(fresh.view3d, lateCastShadow);

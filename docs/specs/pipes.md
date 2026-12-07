@@ -170,16 +170,16 @@ There is no `cull` method. Culling is not a phase in the code. A cached WebGPU p
 
 Where each method's code comes from:
 
-| Method                            | Today                                                                                                    |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| update                            | The mesh half of `updateView3DScene`, the store rebinds and `detectSharedCacheInvalidation` in `execute` |
-| hasDraws                          | `ForwardRenderPass.condition` and the shadow pass's `_hasCasters`                                        |
-| prepare                           | prepareForwardBatchesGpu, computeForwardBatchesGpu, `ShadowRenderPassGpu.prepare`. Nothing on WebGL.     |
-| draw                              | renderForwardBatchesGpu, renderForwardBatchesGl, the per-cascade loops of both shadow passes             |
-| renderableCount                   | `_countSceneCasters` in `ShadowRenderPassBase`                                                           |
-| renderableBounds                  | `_ensureSceneCasterBounds` in `ShadowRenderPassBase`                                                     |
-| invalidateBundleCaches, one pass  | The loop in `RenderGraph.ts` that bumps `bundleDirtyId` for a pass whose sampled texture changed         |
-| the other invalidates, and unload | The loops over `_meshBatches` in `View3D`                                                                |
+| Method                            | Today                                                                                                |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| update                            | The mesh half of `updateView3DScene`, the store rebinds and the store growth check in `execute`      |
+| hasDraws                          | `ForwardRenderPass.condition` and the shadow pass's `_hasCasters`                                    |
+| prepare                           | prepareForwardBatchesGpu, computeForwardBatchesGpu, `ShadowRenderPassGpu.prepare`. Nothing on WebGL. |
+| draw                              | renderForwardBatchesGpu, renderForwardBatchesGl, the per-cascade loops of both shadow passes         |
+| renderableCount                   | `_countSceneCasters` in `ShadowRenderPassBase`                                                       |
+| renderableBounds                  | `_ensureSceneCasterBounds` in `ShadowRenderPassBase`                                                 |
+| invalidateBundleCaches, one pass  | The loop in `RenderGraph.ts` that bumps `bundleDirtyId` for a pass whose sampled texture changed     |
+| the other invalidates, and unload | The loops over `_meshBatches` in `View3D`                                                            |
 
 Changes:
 

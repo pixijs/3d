@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { GEOMETRY_DATA_STRIDE } from '~/core/buffers/GeometryDataStoreBuffer';
 import type { View3DPipeGpu } from '~/core/gpu/View3DPipeGpu';
 import { Geometry3D } from '~/geometry/Geometry3D';
+import { GeometryAtlasPool } from '~/geometry/GeometryAtlasPool';
 import { Material3D } from '~/materials/pbr/Material3D';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
@@ -46,10 +47,10 @@ describe('morph geometry rows across an atlas compaction, which moves baseVertex
       app.stage.addChild(view3d);
       view3d.camera.position.set(0, 0, 5);
 
-      const pipe = getPipe(app);
+      const atlasPool = GeometryAtlasPool.from({ rebaseIndices: false });
 
       const filler = makeGeometry(false);
-      pipe.atlasPool.allocate(filler);
+      atlasPool.allocate(filler);
 
       const geometry = makeGeometry(true);
       const mesh = new Mesh3D({ geometry, material: new Material3D({ baseColor: 0xffffff }) });
@@ -62,13 +63,13 @@ describe('morph geometry rows across an atlas compaction, which moves baseVertex
       expect(alloc.atlas).toBe(filler._geometryAtlasAllocation!.atlas);
       expect(alloc.baseVertex).toBe(VERTS);
 
-      const geomStore = pipe.geometryDataStoreBuffer;
+      const geomStore = getPipe(app).meshShared!.geometryDataStoreBuffer;
       const rowBase = geometry._geometryDataIndex * GEOMETRY_DATA_STRIDE;
       expect(geomStore.u32Data[rowBase + BASE_VERTEX_LANE]).toBe(VERTS);
 
       filler.destroy();
       const pastHighWatermark = makeGeometry(false);
-      pipe.atlasPool.allocate(pastHighWatermark);
+      atlasPool.allocate(pastHighWatermark);
 
       expect(alloc.baseVertex, 'the compaction slid the morphed allocation to the front').toBe(0);
       expect(
