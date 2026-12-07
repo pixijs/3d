@@ -75,6 +75,8 @@ brickMaterial.textures.baseColor = await Assets.load('bricks-wet.png');
 
 Every mesh that uses the material shows the new texture. On a {@link PlaneGeometry} or a {@link CubeGeometry} an image appears upside down until you flip it. [Geometry](../../geometry/__docs__/geometry.md#textures-on-the-built-in-shapes) shows how.
 
+A texture you fill with your own pixels, through pixi's `BufferImageSource`, draws differently on the two backends when its colour is straight alpha: WebGL premultiplies it as it uploads and WebGPU doesn't, and the lit materials divide colour by alpha, so its soft edges come out too bright on WebGPU. Write the pixels premultiplied, each colour channel multiplied by alpha, and build the source with `alphaMode: 'premultiplied-alpha'`.
+
 Each slot uses one of the GPU's texture inputs. Some devices allow only 16 per shader, and the engine uses a few of them itself. Most option groups take their slots whether or not you give them a texture, so leave out the groups a material doesn't use.
 
 ## What's fixed when you create a material

@@ -20,6 +20,7 @@ const CATEGORIES = new Set([
   'extras:debug',
   'extras:materials',
   'extras:particles',
+  'extras:grass',
   'extras:post-processing',
 ]);
 

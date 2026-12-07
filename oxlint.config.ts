@@ -11,7 +11,7 @@ const relativeImportOf = (segment: string): string => `^\\.{1,2}/(\\.\\./)*${seg
  * In engine code, runtime imports of a backend stay inside its `gl` or `gpu` folder, so each backend loads only when
  * its renderer does (`npm run test:bundle` checks the built chunks). Shared code programs against `View3DPipe` and
  * types. `src/init.ts` loads the backends by dynamic import. `src/extras` is exempt, as a user's pipe is: an extra
- * may import both of its own backend parts.
+ * may import both of its own backend parts, as `GrassPipe` does.
  */
 const BACKEND_IMPORTS = {
   regex: relativeImportOf('([\\w-]+/)*(gl|gpu)'),

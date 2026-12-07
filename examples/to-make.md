@@ -422,6 +422,12 @@ draw-call count from `RenderGraphDebugger`.
 `BatchedMesh3D` for 100k instances: per-item geometry and material, `setVisibleAt`, and writing `matrices` in place.
 Scene: a clay swarm. Pane: count, visible share.
 
+### instancing_grass: Grass
+
+`GrassPipe` from `@pixi/3d/extras`: a field of blades the GPU culls per patch and sways, drawn by a pipe in the view's
+opaque and shadow passes. Scene: a lilac meadow under the floating logo. Pane: wind strength and direction, sway,
+draw distance, blade count.
+
 ### instancing_instance-data: Per-instance data
 
 `instanceData` fields read by a shader bit, so thousands of items animate without rewriting matrices. Scene: a clay
