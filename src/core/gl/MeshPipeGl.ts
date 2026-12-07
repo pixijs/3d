@@ -1,4 +1,4 @@
-import type { BindGroup } from 'pixi.js';
+import type { BindGroup, WebGLRenderer } from 'pixi.js';
 
 import type { View3D } from '../../scene/View3D';
 import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
@@ -25,7 +25,6 @@ import {
   meshPipeTrailingBitsGl,
 } from './shader/meshPipeBitGl';
 import { packGlBatchKey } from './shader/packGlBatchKey';
-import type { View3DPipeGl } from './View3DPipeGl';
 
 /**
  * The WebGL half of a view's mesh pipe, which draws its batches; `MeshPipe.update` makes it
@@ -38,16 +37,16 @@ export class MeshPipeGl implements MeshPipeBackend {
 
   private readonly _meshPipe: MeshPipe;
   private readonly _view3d: View3D;
-  private readonly _viewPipe: View3DPipeGl;
+  private readonly _renderer: WebGLRenderer;
 
   /** Last-seen `bufferVersion` of the atlas pool and the morph store; `-1` makes the first update rebuild the draw data */
   private _lastAtlasBufferVersion = -1;
   private _lastMorphStoreBufferVersion = -1;
 
-  constructor(meshPipe: MeshPipe, viewPipe: View3DPipeGl, shared: MeshPipeSharedGl) {
+  constructor(meshPipe: MeshPipe, renderer: WebGLRenderer, shared: MeshPipeSharedGl) {
     this._meshPipe = meshPipe;
     this._view3d = meshPipe.view3d;
-    this._viewPipe = viewPipe;
+    this._renderer = renderer;
     this.shared = shared;
     this.bindGroup = createMeshPipeBindGroupGl(shared.batcher);
   }
@@ -65,7 +64,7 @@ export class MeshPipeGl implements MeshPipeBackend {
    */
   public ensurePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass): void {
     const view3d = this._view3d;
-    const material3d = this._viewPipe.renderer.material3d;
+    const material3d = this._renderer.material3d;
     const bit = pass.bit;
     const material = mesh.material;
     const materialEntry = material._passes[bit];
@@ -163,7 +162,7 @@ export class MeshPipeGl implements MeshPipeBackend {
   /** Binds each batch's store textures from `.texture.source` every frame, which picks up a texture that growth replaced */
   public draw(draw: PipeDraw, session: RenderSession): void {
     const view3d = this._view3d;
-    const renderer = this._viewPipe.renderer;
+    const renderer = this._renderer;
     const batcher = this.shared.batcher;
     const { passBit, cameraData, cullFrustum } = draw;
     const sortByDistance = draw.sort === 'distance';

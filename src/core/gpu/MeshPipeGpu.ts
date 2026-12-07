@@ -1,5 +1,5 @@
 import { GlobalResourceRegistry, ShaderOverrides } from 'pixi.js';
-import type { BindGroup, RenderBundle, Shader } from 'pixi.js';
+import type { BindGroup, RenderBundle, Shader, WebGPURenderer } from 'pixi.js';
 
 import type { View3D } from '../../scene/View3D';
 import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
@@ -26,7 +26,6 @@ import {
   meshPipePluginsGpu,
   meshPipeTrailingBitsGpu,
 } from './shader/meshPipeBitGpu';
-import type { View3DPipeGpu } from './View3DPipeGpu';
 
 /** Pixi's `getPipelineKey` reads `overrides.id`, so a shader without overrides would key as NaN */
 const NO_OVERRIDES = new ShaderOverrides({});
@@ -42,7 +41,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
 
   private readonly _meshPipe: MeshPipe;
   private readonly _view3d: View3D;
-  private readonly _viewPipe: View3DPipeGpu;
+  private readonly _renderer: WebGPURenderer;
   private readonly _indirectFirstInstance: boolean;
 
   /** Last-seen `bufferVersion` of each shared store; `-1` makes the first update rebuild the draw data */
@@ -57,19 +56,19 @@ export class MeshPipeGpu implements MeshPipeBackend {
   );
   private readonly _removeDetached = (results: CullResults): void => results.removeDetached(this._meshPipe);
 
-  constructor(meshPipe: MeshPipe, viewPipe: View3DPipeGpu, shared: MeshPipeSharedGpu) {
+  constructor(meshPipe: MeshPipe, renderer: WebGPURenderer, shared: MeshPipeSharedGpu) {
     this._meshPipe = meshPipe;
     this._view3d = meshPipe.view3d;
-    this._viewPipe = viewPipe;
+    this._renderer = renderer;
     this.shared = shared;
-    this._indirectFirstInstance = viewPipe.renderer.gpu.device.features.has('indirect-first-instance');
+    this._indirectFirstInstance = renderer.gpu.device.features.has('indirect-first-instance');
     this.bindGroup = createMeshPipeBindGroupGpu(meshPipe);
   }
 
   /** The pipeline key of the mesh's entry for the pass, from pixi: the batcher splits its runs on it */
   public computeBatchKey(item: Mesh3DData, bit: number): number {
     const cache = item._passCache[bit];
-    return this._viewPipe.renderer.pipeline.getPipelineKey(
+    return this._renderer.pipeline.getPipelineKey(
       item.geometry,
       cache.shader.gpuProgram,
       cache.state,
@@ -84,7 +83,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
    */
   public ensurePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass): void {
     const view3d = this._view3d;
-    const material3d = this._viewPipe.renderer.material3d;
+    const material3d = this._renderer.material3d;
     const bit = pass.bit;
     const material = mesh.material;
     const materialEntry = material._passes[bit];
@@ -151,7 +150,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
   /** Call after `ensurePassShader` has built the mesh's entry for `pass` this frame */
   public ensureMergedShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass): Shader {
     const view3d = this._view3d;
-    const material3d = this._viewPipe.renderer.material3d;
+    const material3d = this._renderer.material3d;
     const cache = mesh._passCache[pass.bit];
     if (cache.mergedShader) return cache.mergedShader;
 
@@ -219,7 +218,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
     if (!draw.cache) return;
 
     const view3d = this._view3d;
-    const renderer = this._viewPipe.renderer;
+    const renderer = this._renderer;
     const batcher = this.shared.batcher;
     const passBit = draw.passBit;
     const cullResults = this._culls.use(draw.owner);
@@ -296,7 +295,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
    */
   public draw(draw: PipeDraw, session: RenderSession): void {
     const view3d = this._view3d;
-    const renderer = this._viewPipe.renderer;
+    const renderer = this._renderer;
     const encoder = renderer.encoder;
     const batcher = this.shared.batcher;
     const gcNow = renderer.gc.now;

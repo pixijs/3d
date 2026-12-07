@@ -94,7 +94,7 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
   }
 
   public createMeshPipe(meshPipe: MeshPipe): MeshPipeGl {
-    return new MeshPipeGl(meshPipe, this, (this.meshShared ??= new MeshPipeSharedGl()));
+    return new MeshPipeGl(meshPipe, this.renderer, (this.meshShared ??= new MeshPipeSharedGl()));
   }
 
   public prepareForward(desc: RenderForwardDescriptor, session: RenderSession): void {
