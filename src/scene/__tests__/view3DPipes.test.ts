@@ -9,6 +9,7 @@ import type { RenderGraph } from '~/core/render-graph/RenderGraph';
 import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { RenderSession } from '~/core/render-passes/RenderSession';
+import { Geometry3D } from '~/geometry/Geometry3D';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Pass3D } from '~/post-processing/Pass3D';
@@ -291,6 +292,54 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const back = await renderFrame(app);
 
         expect([...back.subarray(CENTER, CENTER + 4)], 'the mesh pipe draws it again').toEqual(GREEN);
+
+        view3d.destroy({ children: true });
+      } finally {
+        app.destroy();
+      }
+    });
+
+    it('keeps a mesh on another pipe out of the mesh stores while it hides and gains morph targets, then draws it back', async () => {
+      const app = await getApp<Renderer>({
+        id: `view3d-pipes-away-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE },
+      });
+
+      try {
+        const pipe = new NodePipe();
+        const view3d = new View3D({ width: SIZE, height: SIZE, pipes: [pipe] });
+        const ball = greenBall();
+        view3d.camera.position.set(0, 0, 5);
+        view3d.root.addChild(ball);
+        app.stage.addChild(view3d);
+        await renderFrame(app);
+
+        ball.renderPipeId = 'nodes';
+        ball.visible = false;
+        ball.position.x = 0.01;
+        await renderFrame(app);
+
+        const sphere = new SphereGeometry();
+        ball.geometry = new Geometry3D({
+          positions: sphere.positions as Float32Array,
+          indices: sphere.indices,
+          morphTargets: [{ positions: new Float32Array(sphere.positions.length) }],
+        });
+        await renderFrame(app);
+
+        const morphed = view3d._meshPipe.morphedMeshes.items;
+        expect(morphed, 'only the mesh pipe lists its morphed meshes').not.toContain(ball);
+
+        ball.renderPipeId = 'mesh';
+        const hidden = await renderFrame(app);
+
+        expect(morphed).toContain(ball);
+        expect([...hidden.subarray(CENTER, CENTER + 4)], 'it comes back hidden').not.toEqual(GREEN);
+
+        ball.visible = true;
+        const shown = await renderFrame(app);
+
+        expect([...shown.subarray(CENTER, CENTER + 4)], 'and draws once shown').toEqual(GREEN);
 
         view3d.destroy({ children: true });
       } finally {

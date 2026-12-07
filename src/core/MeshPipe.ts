@@ -171,7 +171,8 @@ export class MeshPipe implements DrawPipe {
 
   /**
    * Registers a mesh or a batch of the view's scene; its subtree is the view's to walk. A mesh asks for its store row
-   * here, since one switched in from another pipe has no transform update queued to ask for it
+   * here, since one switched in from another pipe has no transform update queued to ask for it. The row is written
+   * with the mesh's current visibility, so `_lastWorldVisible` takes it too, and the next flip writes the lane
    */
   public attach(node: Mesh3D | BatchedMesh3D): void {
     if (!(node instanceof Mesh3D)) {
@@ -184,6 +185,7 @@ export class MeshPipe implements DrawPipe {
     this.meshes.add(node);
     this.meshSlots.add(node);
     node._sceneBatch = this.sceneBatch;
+    node._lastWorldVisible = node._worldVisible;
 
     if (node.skeleton) {
       this.skinnedMeshes.add(node);
@@ -198,7 +200,7 @@ export class MeshPipe implements DrawPipe {
     node._markStoreDirty();
   }
 
-  /** Unregisters a mesh or a batch; a mesh's `_lastWorldVisible` resets so one that comes back hidden still writes its store row */
+  /** Unregisters a mesh or a batch */
   public detach(node: Mesh3D | BatchedMesh3D): void {
     if (!(node instanceof Mesh3D)) {
       const idx = this.batches.indexOf(node.batch);
@@ -218,7 +220,6 @@ export class MeshPipe implements DrawPipe {
     this.sceneBatch.storeBuffer.remove(node);
     node.geometry._users.remove(node);
     node.material._users.remove(node);
-    node._lastWorldVisible = 1;
     node._lastBonePitIndex = -1;
     node._sceneBatch = null;
 

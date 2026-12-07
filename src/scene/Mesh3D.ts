@@ -272,7 +272,8 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
   public _allMeshIndex = -1;
 
   /**
-   * Its view's scene batch, which holds its store row; the mesh pipe sets it on attach and clears it on detach
+   * Its view's scene batch, which holds its store row; the mesh pipe sets it on attach and clears it on detach, so
+   * it is `null` for a mesh another pipe holds
    * @internal
    */
   public _sceneBatch: Mesh3DBatch | null = null;
@@ -395,10 +396,10 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
     const morph = count > 0 ? new Morph(new Float32Array(count)) : undefined;
     this._morph = morph;
 
-    const view = this._view3d;
-    if (!view) return;
-    if (old && !morph) view._meshPipe.morphedMeshes.remove(this);
-    else if (!old && morph) view._meshPipe.morphedMeshes.add(this);
+    if (!this._sceneBatch) return;
+    const morphedMeshes = this._view3d!._meshPipe.morphedMeshes;
+    if (old && !morph) morphedMeshes.remove(this);
+    else if (!old && morph) morphedMeshes.add(this);
   }
 
   /** @internal */
@@ -664,6 +665,8 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
 
   /** @internal */
   public override _storeWorldTransform(): void {
+    const batch = this._sceneBatch;
+    if (!batch) return;
     const index = this._storeIndex;
 
     if (index < 0) {
@@ -672,7 +675,7 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
       return;
     }
 
-    const store = this._sceneBatch!.storeBuffer;
+    const store = batch.storeBuffer;
     const worldTransform = this.worldTransform;
     store.writeWorldTransform(index, worldTransform.elements64);
     if (store.writesSpheres) {
@@ -689,9 +692,9 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
 
   /** @internal */
   public override _storeWorldVisible(): void {
-    if (this._worldVisible === this._lastWorldVisible) return;
+    const batch = this._sceneBatch;
+    if (!batch || this._worldVisible === this._lastWorldVisible) return;
     this._lastWorldVisible = this._worldVisible;
-    const batch = this._sceneBatch!;
     if (this._storeIndex < 0) this._markStoreDirty();
     else batch.storeBuffer.writeVisibility(this._storeIndex, this._worldVisible);
     batch._visibilityDirtyId++;
