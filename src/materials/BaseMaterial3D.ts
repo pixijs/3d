@@ -1573,7 +1573,8 @@ export class BaseMaterial3D<
 
   /**
    * The bind groups hold their resources unwatched, since a listener per material on a shared texture
-   * makes teardown N²; `DrawCommandList.refreshMaterialBindings` calls this once a texture changes
+   * makes teardown N²; `DrawCommandList.refreshMaterialBindings` calls this once a texture changes, and each
+   * material system's `bindMaterial` before every draw outside a mesh draw list, where no list watches the textures
    * @internal
    */
   public _refreshTextureBindings(): void {

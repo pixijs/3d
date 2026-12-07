@@ -228,6 +228,7 @@ export class MaterialSystemGl {
     const renderer = this._renderer;
     const shaderSys = renderer.shader;
 
+    material._refreshTextureBindings();
     shader.groups[MATERIAL_GROUP] = material._getMergedBindGroup();
     shaderSys.bind(shader, true);
 

@@ -1,6 +1,6 @@
 import { getApp, renderFrame } from '@test-utils';
 import { BufferImageSource, RenderTexture, Texture } from 'pixi.js';
-import type { Application, Buffer, Renderer, TextureSource } from 'pixi.js';
+import type { Application, Buffer, Renderer, SCALE_MODE, TextureSource } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { GrassPipe } from '~/extras/grass/GrassPipe';
@@ -55,14 +55,14 @@ function grassMaterial(texture?: Texture): Material3D {
   });
 }
 
-function halfBladeTexture(): Texture {
+function halfBladeTexture(scaleMode: SCALE_MODE = 'nearest'): Texture {
   return new Texture({
     source: new BufferImageSource({
       resource: new Uint8Array([255, 255, 255, 255, 0, 0, 0, 0]),
       width: 2,
       height: 1,
       format: 'rgba8unorm',
-      scaleMode: 'nearest',
+      scaleMode,
       alphaMode: 'premultiplied-alpha',
     }),
   });
@@ -310,6 +310,35 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           pipe.destroy();
           pipe.material.destroy();
         }
+        texture.destroy(true);
+      });
+    });
+
+    it("draws with its texture's new sampler", async () => {
+      await withApp('sampler', async (app) => {
+        const tall = { size: 4, density: 30, bladeHeight: 1, bladeWidth: 0.1 };
+        const linearTexture = halfBladeTexture('linear');
+        const linear = field({ ...tall, material: grassMaterial(linearTexture) });
+        const expected = [...(await drawOnce(app, linear, fieldView))];
+        const texture = halfBladeTexture();
+        const grass = field({ ...tall, material: grassMaterial(texture) });
+        const view3d = fieldView(grass);
+
+        app.stage.addChild(view3d);
+
+        expect([...(await renderFrame(app))], 'nearest sampling draws hard edges').not.toEqual(expected);
+
+        texture.source.scaleMode = 'linear';
+        texture.source.style.update();
+
+        expect([...(await renderFrame(app))], 'the linear field').toEqual(expected);
+
+        view3d.destroy({ children: true });
+        for (const pipe of [linear, grass]) {
+          pipe.destroy();
+          pipe.material.destroy();
+        }
+        linearTexture.destroy(true);
         texture.destroy(true);
       });
     });

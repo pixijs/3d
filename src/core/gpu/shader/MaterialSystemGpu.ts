@@ -442,8 +442,10 @@ export class MaterialSystemGpu {
    */
   public bindMaterial(shader: Shader, material: BaseMaterial3D): void {
     const readsMaterial = !!shader.groups[MATERIAL_GROUP];
+    if (!readsMaterial) return;
 
-    if (readsMaterial) shader.groups[MATERIAL_GROUP] = material._getBindGroup();
+    material._refreshTextureBindings();
+    shader.groups[MATERIAL_GROUP] = material._getBindGroup();
   }
 
   /** @internal */
