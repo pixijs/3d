@@ -181,6 +181,51 @@ describe('View3D pipe ids', () => {
   });
 });
 
+describe('View3D root teardown', () => {
+  class CountingPipe extends NodePipe {
+    public detaches = 0;
+
+    public override detach(node: Container3D): void {
+      this.detaches++;
+      super.detach(node);
+    }
+  }
+
+  it.each([
+    [
+      'the root, then the view',
+      (root: Container3D, view3d: View3D) => {
+        root.destroy();
+        view3d.destroy();
+      },
+    ],
+    ['the view, flagless', (_root: Container3D, view3d: View3D) => view3d.destroy()],
+    ['the view with its children', (_root: Container3D, view3d: View3D) => view3d.destroy({ children: true })],
+  ])('gives the root exactly one detach when destroying %s', (_order, destroy) => {
+    const pipe = new CountingPipe();
+    const root = new Container3D();
+    root.renderPipeId = 'nodes';
+    const view3d = new View3D({ root, pipes: [pipe] });
+    expect(pipe.nodes).toEqual([root]);
+
+    destroy(root, view3d);
+
+    expect(pipe.detaches).toBe(1);
+    expect(pipe.nodes).toEqual([]);
+  });
+
+  it('takes a mesh root destroyed before its view out of the mesh pipe', () => {
+    const root = greenBall();
+    const view3d = new View3D({ root });
+    expect(view3d._meshPipe.meshes.items).toEqual([root]);
+
+    root.destroy();
+
+    expect(view3d._meshPipe.meshes.items).toEqual([]);
+    view3d.destroy();
+  });
+});
+
 class EmptyablePipe extends NodePipe {
   public empty = true;
   public updates = 0;

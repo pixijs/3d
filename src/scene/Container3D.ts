@@ -1815,6 +1815,7 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
     this.removeChildren(0, this.children.length);
 
     this.removeFromParent();
+    if (this._view3d?.root === this) this._view3d._detach(this);
 
     this.emit('destroyed', this);
     this.removeAllListeners();

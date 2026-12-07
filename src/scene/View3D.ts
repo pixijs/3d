@@ -1659,7 +1659,8 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   }
 
   /**
-   * Unregisters `child` and its subtree; the root never detaches, so `destroy` hands it to its pipe's `detach`
+   * Unregisters `child` and its subtree. The root has no parent to detach it, so its own `destroy` does, or the
+   * view's `destroy` hands it to its pipe's `detach`
    * @internal
    */
   public _detach(child: Container3D) {
@@ -1976,7 +1977,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
     this.unload();
 
-    if (!this.root.destroyed) this._detachFromPipe(this.root);
+    this._detachFromPipe(this.root);
 
     if (resolveDestroy3DFlag(options, 'children')) {
       this.root.destroy(options);
