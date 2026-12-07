@@ -259,10 +259,10 @@ export interface LightShadow {
   /**
    * Depth offset that keeps a surface from shadowing itself, or `undefined` for 0.001
    *
-   * For a directional light it is a fraction of the shadow map's depth range; for a spot light, a
-   * fraction of the surface's distance from the light, so 0.001 is about 0.1 units at 100 units away.
-   * Raise it if lit surfaces show stripes of shadow (shadow acne); too much makes shadows start away
-   * from their casters.
+   * For a directional light it is a fraction of the shadow map's depth range. For a spot light it
+   * is a fraction of the surface's distance from the light, so 0.001 is about 0.1 units at 100
+   * units away. Raise it if lit surfaces show stripes of shadow (shadow acne); too much makes
+   * shadows start away from their casters.
    * @example
    * ```ts
    * sun.shadow.bias = 0.002;
