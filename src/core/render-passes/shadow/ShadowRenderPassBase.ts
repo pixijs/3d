@@ -106,8 +106,7 @@ export abstract class ShadowRenderPassBase<
     mode: DrawModeBit.DEPTH,
     cameraData: null!,
     cullFrustum: null!,
-    cullResults: null!,
-    cullIndex: 0,
+    owner: null!,
     sort: 'key',
     cache: true,
   };

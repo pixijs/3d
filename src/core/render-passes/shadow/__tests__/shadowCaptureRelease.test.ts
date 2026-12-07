@@ -1,10 +1,8 @@
-import { expectCleanRender, getApp } from '@test-utils';
+import { cullResultFor, expectCleanRender, getApp } from '@test-utils';
 import type { Application, Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import type { ShadowDataGpu } from '~/core/gpu/ShadowRenderPassGpu';
 import type { CullResult } from '~/core/render-passes/CullResult';
-import type { CullResults } from '~/core/render-passes/CullResults';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { cascadeCountFor } from '~/core/render-passes/shadow/shadowPassUtils';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
@@ -67,13 +65,8 @@ function gpuCopies(resource: { _gpuData: Record<number, unknown> }): number {
   return n;
 }
 
-interface CullResultsProbe {
-  _byBatch: Record<number, (CullResult | undefined)[]>;
-}
-
-function shadowCullResults(light: Light): CullResults | undefined {
-  const data: ShadowDataGpu | null = light._gpuShadowData;
-  return data?.cullResults;
+function cascadeOf(light: Light, c: number): object | undefined {
+  return light._gpuShadowData?.cascades?.[c];
 }
 
 function resultResidency(result: CullResult): number {
@@ -212,7 +205,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       }
     });
 
-    it('frees the cull results the light holds on unload and re-mints them next render', async () => {
+    it("frees the light's cascades' cull results on unload and re-mints them next render", async () => {
       const app = await getApp<Renderer>({
         id: `shadow-cull-result-unload-${preference}`,
         appOptions: { preference, width: SIZE, height: SIZE },
@@ -234,16 +227,14 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         app.render();
 
         const cascadeCount = cascadeCountFor(light);
-        const results = shadowCullResults(light);
-        expect(
-          results !== undefined,
-          'WebGPU culls the scene batch per cascade into results on the light; WebGL holds none',
-        ).toBe(preference === 'webgpu');
-
+        const batch = view3d._meshPipe.sceneBatch;
         const held: CullResult[] = [];
         for (let c = 0; c < cascadeCount; c++) {
-          const result = results?.get(view3d._meshPipe.sceneBatch, c);
-          expect(result !== undefined).toBe(preference === 'webgpu');
+          const result = cullResultFor(view3d, cascadeOf(light, c), batch);
+          expect(
+            result !== undefined,
+            'WebGPU culls the scene batch per cascade, into results the mesh pipe keeps; WebGL keeps none',
+          ).toBe(preference === 'webgpu');
           if (result) held.push(result);
         }
         expect(held.length).toBe(preference === 'webgpu' ? cascadeCount : 0);
@@ -258,19 +249,14 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           held.map(resultResidency),
           'a pooled result holds no GPU memory, or a warm pool would keep buffers no unload reaches',
         ).toEqual(held.map(() => 0));
-        expect(
-          Object.keys((results as unknown as CullResultsProbe | undefined)?._byBatch ?? {}),
-          '`release()` empties the container',
-        ).toEqual([]);
-        expect(light._gpuShadowData, 'and the light drops the shadow data that held it').toBeNull();
+        expect(view3d._meshPipe.backend, 'the mesh pipe let go of the half that kept them').toBeNull();
+        expect(light._gpuShadowData, 'and the light drops its shadow data').toBeNull();
 
         app.render();
 
-        const reminted = shadowCullResults(light);
-        expect(reminted !== undefined).toBe(preference === 'webgpu');
         const revived: CullResult[] = [];
         for (let c = 0; c < cascadeCount; c++) {
-          const result = reminted?.get(view3d._meshPipe.sceneBatch, c);
+          const result = cullResultFor(view3d, cascadeOf(light, c), batch);
           if (result) revived.push(result);
         }
         expect(revived.length).toBe(held.length);
@@ -306,8 +292,9 @@ describe('shadow cull results (webgpu)', () => {
       frame(view3d);
 
       app.render();
-      const results = shadowCullResults(light) as unknown as CullResultsProbe;
-      expect(Object.keys(results._byBatch)).toContain(String(batched.batch.uid));
+      const cascade = cascadeOf(light, 0);
+      const removed = cullResultFor(view3d, cascade, batched.batch)!;
+      expect(removed).toBeDefined();
 
       light.visible = false;
       batched.removeFromParent();
@@ -315,9 +302,14 @@ describe('shadow cull results (webgpu)', () => {
       app.render();
 
       expect(
-        Object.keys(results._byBatch),
-        'the cube still casts, so the pass runs and the hidden light lets go of the removed batch',
-      ).toEqual([String(view3d._meshPipe.sceneBatch.uid)]);
+        cullResultFor(view3d, cascade, batched.batch),
+        "the hidden light's cascade lets go of the removed batch",
+      ).toBeUndefined();
+      expect(resultResidency(removed), 'whose result went back to the pool, holding no GPU memory').toBe(0);
+      expect(
+        cullResultFor(view3d, cascade, view3d._meshPipe.sceneBatch),
+        "it keeps the scene batch's, as it has not gone unused for long",
+      ).toBeDefined();
     } finally {
       app.destroy();
     }

@@ -1,11 +1,10 @@
-import { getApp } from '@test-utils';
+import { cullResultFor, getApp } from '@test-utils';
 import type { Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { Mesh3DBatch } from '~/core/batcher/Mesh3DBatch';
 import { MESH3D_SPHERE_STRIDE, Mesh3DDataStoreBuffer } from '~/core/buffers/Mesh3DDataStoreBuffer';
 import { cpuSubmissionLimit, gpuCull, transformFrustumToBatch } from '~/core/cull';
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Geometry3D } from '~/geometry/Geometry3D';
@@ -52,7 +51,7 @@ const morphedGeometry = (): Geometry3D => {
 function survivors(preference: 'webgl' | 'webgpu', view3d: View3D, batch: Mesh3DBatch): Set<number> {
   const list = batch.drawLists[RenderPassBit.OPAQUE];
   const gl = preference === 'webgl';
-  const result = gl ? null : (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(batch)!;
+  const result = gl ? null : cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], batch)!;
   const drawCalls = gl ? list.drawData.drawCalls : result!.indirectDrawData.drawCalls;
   const texels = gl ? list.glData.indexTexture!.data : result!.survivors.data;
   const kept = new Set<number>();

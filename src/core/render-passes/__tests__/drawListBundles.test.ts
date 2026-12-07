@@ -1,10 +1,9 @@
-import { expectCleanRender, getApp, renderFrame } from '@test-utils';
+import { cullResultFor, expectCleanRender, getApp, renderFrame } from '@test-utils';
 import { CanvasSource, Texture } from 'pixi.js';
 import type { Application, Renderer, WebGPURenderer } from 'pixi.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cpuSubmission } from '~/core/cull';
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import type { Geometry3D } from '~/geometry/Geometry3D';
@@ -91,9 +90,7 @@ describe('draw list edits with WebGPU bundles', () => {
     const { app, view3d, meshes } = await threeKinds('edit-bundle-indirect');
     try {
       app.render();
-      const result = (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(
-        view3d._meshPipe.sceneBatch,
-      )!;
+      const result = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], view3d._meshPipe.sceneBatch)!;
       expect(result.bundle, 'the pass records an indirect bundle').not.toBeNull();
       const recordings = watchBundles(app);
 
@@ -111,9 +108,7 @@ describe('draw list edits with WebGPU bundles', () => {
     const { app, view3d, meshes } = await threeKinds('tail-bundle');
     try {
       app.render();
-      const result = (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(
-        view3d._meshPipe.sceneBatch,
-      )!;
+      const result = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], view3d._meshPipe.sceneBatch)!;
       expect(result.bundle, 'the pass records an indirect bundle').not.toBeNull();
       const recordings = watchBundles(app);
       const drawIndirect = vi.spyOn((app.renderer as WebGPURenderer).encoder, 'drawIndirect');
@@ -140,9 +135,7 @@ describe('draw list edits with WebGPU bundles', () => {
     try {
       view3d.root.addChild(stranger(meshes[0].geometry, 0x00ff00));
       app.render();
-      const result = (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(
-        view3d._meshPipe.sceneBatch,
-      )!;
+      const result = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], view3d._meshPipe.sceneBatch)!;
       expect(result.bundle, 'the pass records an indirect bundle').not.toBeNull();
       const recordings = watchBundles(app);
 

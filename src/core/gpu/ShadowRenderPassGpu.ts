@@ -1,9 +1,7 @@
 import type { WebGPURenderer } from 'pixi.js';
 
 import { stateFor3D } from '../../materials/BaseMaterial3D';
-import type { ShadowData } from '../../scene/lights/Light';
 import type { DepthHandle } from '../render-graph/ResourceHandle';
-import { CullResults } from '../render-passes/CullResults';
 import { RenderPassBit } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
 import { cascadeCountFor, castsShadowThisFrame } from '../render-passes/shadow/shadowPassUtils';
@@ -17,13 +15,7 @@ interface ShadowRenderPassGpuOptions {
 }
 
 /** @internal */
-export interface ShadowDataGpu extends ShadowData {
-  /** One per batch per cascade, owned by the light and released with it by `releaseShadowCascades` */
-  cullResults?: CullResults;
-}
-
-/** @internal */
-export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, ShadowDataGpu> {
+export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu> {
   constructor(options: ShadowRenderPassGpuOptions) {
     const shadowState = stateFor3D();
     shadowState.depthTest = true;
@@ -49,7 +41,7 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
 
   /**
    * Binds the shadow map before anything claims a bundle version, since binding a new map re-records
-   * every bundle, and drops detached batches' results for every light, casting this frame or not
+   * every bundle. Each cascade is the draw's `owner`, so the mesh pipe keeps a cull per cascade
    */
   public override prepare(session: RenderSession): void {
     const { view3d, lights } = session;
@@ -60,26 +52,18 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
 
     for (let i = 0; i < lights.length; i++) {
       const light = lights[i];
-      const data: ShadowDataGpu | null = light._gpuShadowData;
-      if (!data) continue;
-
-      data.cullResults?.removeDetached(view3d._meshPipe);
-
       if (!castsShadowThisFrame(light)) continue;
 
       const cascadeCount = cascadeCountFor(light);
-      const cascades = data.cascades;
-
-      draw.cullResults = data.cullResults ??= new CullResults();
-      draw.cullResults.trim(cascadeCount);
+      const cascades = light._gpuShadowData!.cascades;
 
       for (let c = 0; c < cascadeCount; c++) {
         const slot = cascades?.[c];
         if (!slot || !slot.needsRender) continue;
 
+        draw.owner = slot;
         draw.cameraData = slot.cameraData;
         draw.cullFrustum = slot.cameraData.frustum;
-        draw.cullIndex = c;
 
         for (let p = 0; p < pipes.length; p++) {
           if (pipes[p].modes & draw.mode) pipes[p].prepare?.(draw, session);
@@ -109,13 +93,8 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
 
     for (const light of lights) {
       if (!castsShadowThisFrame(light)) continue;
-      const data = this.getShadowGPUData(light);
-      const results = data.cullResults;
-      if (!results) continue;
 
       const cascadeCount = cascadeCountFor(light);
-
-      draw.cullResults = results;
 
       for (let c = 0; c < cascadeCount; c++) {
         const cascade = this._cascadeSlot(light, c);
@@ -127,9 +106,9 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
         renderer.ubo.updateUniformGroup(cascade.cameraData.uniformGroup);
         cascade.cameraData.uniformGroup.buffer!.autoGarbageCollect = false;
 
+        draw.owner = cascade;
         draw.cameraData = cascade.cameraData;
         draw.cullFrustum = cascade.cameraData.frustum;
-        draw.cullIndex = c;
 
         for (let p = 0; p < pipes.length; p++) {
           if (pipes[p].modes & draw.mode) pipes[p].draw(draw, session);

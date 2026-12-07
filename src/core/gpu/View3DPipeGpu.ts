@@ -72,8 +72,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     mode: DrawModeBit.SHADED,
     cameraData: null!,
     cullFrustum: null!,
-    cullResults: null!,
-    cullIndex: 0,
+    owner: null!,
     sort: 'key',
     cache: false,
   };

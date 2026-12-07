@@ -1,4 +1,4 @@
-import { getApp } from '@test-utils';
+import { cullResultFor, getApp } from '@test-utils';
 import type { Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
@@ -8,7 +8,6 @@ import { Matrix4 } from '~/math/matrix/Matrix4';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import { View3D } from '~/scene/View3D';
 
-import type { ForwardRenderPass } from '../../render-passes/ForwardRenderPass';
 import { RenderPassBit } from '../../render-passes/RenderPass';
 
 function createBatch(geometry: CubeGeometry, material: Material3D): BatchedMesh3D {
@@ -85,8 +84,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         const list = batch.batch.drawLists[RenderPassBit.OPAQUE];
         const commandDirtyId = list.commandList.dirtyId;
-        const pass = view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass;
-        const result = pass.cullResults.get(batch.batch);
+        const result = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], batch.batch);
         const bundle = result?.bundle ?? null;
 
         list.gpuData.bundleDirtyId++;

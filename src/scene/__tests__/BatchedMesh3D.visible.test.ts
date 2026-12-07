@@ -1,12 +1,10 @@
-import { getApp } from '@test-utils';
+import { cullResultFor, getApp } from '@test-utils';
 import type { Buffer, Renderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { MESH3D_LANE_VISIBILITY, MESH3D_STORE_STRIDE } from '~/core/buffers/Mesh3DDataStoreBuffer';
 import { GPU_VISIBILITY_MIN } from '~/core/gpu/cull';
 import type { CullResult } from '~/core/render-passes/CullResult';
-import type { CullResults } from '~/core/render-passes/CullResults';
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
@@ -48,7 +46,7 @@ async function drawn(
   const list = batched.batch.drawLists[RenderPassBit.OPAQUE];
   const commandCount = list.commandList.count;
   if (preference === 'webgpu') {
-    const result = (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(batched.batch)!;
+    const result = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], batched.batch)!;
     return readCounts(renderer, result, commandCount);
   }
   let n = 0;
@@ -182,7 +180,7 @@ describe('BatchedMesh3D.setVisibleAt', () => {
 
       const list = batched.batch.drawLists[RenderPassBit.SHADOW];
       expect(batched.cull).toBe('off');
-      const result = (spot!._gpuShadowData as { cullResults?: CullResults }).cullResults!.get(batched.batch)!;
+      const result = cullResultFor(view3d, spot!._gpuShadowData!.cascades![0], batched.batch)!;
       expect(await readCounts(app.renderer, result, list.commandList.count)).toBe(slots);
 
       batched.setVisibleAt(0, false);
@@ -220,7 +218,7 @@ describe('BatchedMesh3D.setVisibleAt', () => {
         if (store[id * MESH3D_STORE_STRIDE + MESH3D_LANE_VISIBILITY] !== 0) expected.push(id);
       }
 
-      const result = (view3d.passByBit[RenderPassBit.TRANSPARENT] as ForwardRenderPass).cullResults.get(batched.batch)!;
+      const result = cullResultFor(view3d, view3d.passByBit[RenderPassBit.TRANSPARENT], batched.batch)!;
       const survivors = await readGpuU32(app.renderer, result.survivors.buffer, expected.length * 4);
       expect(Array.from(survivors)).toEqual(expected);
     } finally {

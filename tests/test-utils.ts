@@ -5,10 +5,14 @@ import { describe, expect, test, vi } from 'vitest';
 import type { TestContext } from 'vitest';
 import { page, server } from 'vitest/browser';
 
+import type { Mesh3DBatch } from '../src/core/batcher/Mesh3DBatch';
+import type { MeshPipeGpu } from '../src/core/gpu/MeshPipeGpu';
 import type { GlobalTextureBindings } from '../src/core/render-graph/TextureBinding';
+import type { CullResult } from '../src/core/render-passes/CullResult';
 import { PostEffect } from '../src/post-processing/effects/PostEffect';
 import type { EffectFragment } from '../src/post-processing/effects/PostEffect';
 import type { EffectStage } from '../src/post-processing/Pass3D';
+import type { View3D } from '../src/scene/View3D';
 
 export interface TestScene {
   /** Assets `Assets.load` loads before `create` runs */
@@ -242,6 +246,14 @@ export function defineSceneTests(name: string, scene: TestScene): void {
  * Global texture bindings over a bind group that declares the three names and holds nothing, for
  * a graph built without a view: the stub passes sample nothing global.
  */
+/**
+ * The WebGPU cull result the view's mesh pipe keeps for `owner` and `batch`. The owner is a forward
+ * pass, or a shadow cascade: `light._gpuShadowData.cascades[c]`. `undefined` on WebGL, which keeps none
+ */
+export function cullResultFor(view3d: View3D, owner: object | undefined, batch: Mesh3DBatch): CullResult | undefined {
+  return owner && (view3d._meshPipe.backend as MeshPipeGpu | null)?.cullResultFor?.(owner, batch);
+}
+
 export function stubGlobalTextureBindings(): GlobalTextureBindings {
   const group = new BindGroup({ uOpaqueColorTexture: null, uOpaqueDepthTexture: null, uShadowMap: null });
   return {

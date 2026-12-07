@@ -1,10 +1,9 @@
 import { DEG_TO_RAD, TextureSource, RenderTarget } from 'pixi.js';
 
 import type { Matrix4 } from '../../../math/matrix/Matrix4';
-import type { Light } from '../../../scene/lights/Light';
+import type { Light, ShadowData } from '../../../scene/lights/Light';
 import type { SpotLight } from '../../../scene/lights/SpotLight';
 import type { CameraData } from '../../CameraData';
-import type { ShadowDataGpu } from '../../gpu/ShadowRenderPassGpu';
 import { MAX_CASCADES } from './csmUtils';
 
 const MAX_SHADOW_LIGHTS = 4;
@@ -84,17 +83,15 @@ export function castsShadowThisFrame(light: Light): boolean {
 }
 
 /**
- * Frees a light's cascade camera buffers, which pixi's GC skips on WebGPU, and pools its cull results;
- * `Light._releaseShadowState` drops the data after, so no result goes back to the pool twice
+ * Frees a light's cascade camera buffers, which pixi's GC skips on WebGPU. The mesh pipe frees each
+ * cascade's cull once it has gone unused for 120 frames
  * @internal
  */
-export function releaseShadowCascades(data: ShadowDataGpu): void {
+export function releaseShadowCascades(data: ShadowData): void {
   const cascades = data.cascades;
   if (cascades) {
     for (let i = 0; i < cascades.length; i++) cascades[i]?.cameraData.destroy();
   }
-
-  data.cullResults?.release();
 }
 
 /**

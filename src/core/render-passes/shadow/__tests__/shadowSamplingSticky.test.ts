@@ -1,10 +1,9 @@
-import { getApp } from '@test-utils';
+import { cullResultFor, getApp } from '@test-utils';
 import type { Application, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { Mesh3DData } from '~/core/batcher/Mesh3DData';
 import { MAX_LIGHTS } from '~/core/lightLimits';
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
@@ -109,8 +108,8 @@ for (const preference of RENDERERS) {
       const commandDirtyId = drawList.commandList.dirtyId;
       const rangesDirtyId = drawList.rangesDirtyId;
       const bundleDirtyId = drawList.gpuData.bundleDirtyId;
-      const pass = view.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass;
-      const originalBundle = pass.cullResults.get(batch.batch)?.bundle ?? null;
+      const pass = view.passByBit[RenderPassBit.OPAQUE];
+      const originalBundle = cullResultFor(view, pass, batch.batch)?.bundle ?? null;
 
       sun.visible = true;
       app.render();
@@ -123,7 +122,7 @@ for (const preference of RENDERERS) {
         'the cached draw work changed, rebuilt or edited',
       ).toBe(true);
 
-      const nextBundle = pass.cullResults.get(batch.batch)?.bundle ?? null;
+      const nextBundle = cullResultFor(view, pass, batch.batch)?.bundle ?? null;
 
       expect(originalBundle !== null).toBe(preference === 'webgpu');
       expect(

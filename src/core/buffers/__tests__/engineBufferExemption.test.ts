@@ -1,8 +1,7 @@
-import { getApp } from '@test-utils';
+import { cullResultFor, getApp } from '@test-utils';
 import type { Buffer, Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
@@ -37,8 +36,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         const sceneStore = (view3d._meshPipe.sceneBatch.storeBuffer as unknown as { _buffer: Buffer | null })._buffer;
         if (sceneStore) check('scene store', sceneStore);
-        const opaque = view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass;
-        const result = opaque.cullResults.get(view3d._meshPipe.sceneBatch);
+        const result = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], view3d._meshPipe.sceneBatch);
         if (result) check('draw calls', result.indirectDrawData.drawCallsBuffer);
         const atlas = geometry._geometryAtlasAllocation!.atlas;
         atlas.geometry.buffers.forEach((buffer, i) => check(`atlas buffer ${i}`, buffer));

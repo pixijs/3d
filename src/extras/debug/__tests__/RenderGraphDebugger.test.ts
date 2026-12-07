@@ -454,7 +454,6 @@ function makeFixture(): Fixture {
     bit: PASS_BIT,
     _forward: { bit: PASS_BIT, sort: 'key' },
     pipe: { renderer: { type: RendererType.WEBGPU } },
-    cullResults: { get: () => result },
     setup() {},
     render() {},
   } as unknown as GraphRenderPass;
@@ -490,7 +489,7 @@ function makeFixture(): Fixture {
   const frustum = { planesData: planes };
   const view = {
     _graph: graph,
-    _meshPipe: { batches: [batch] },
+    _meshPipe: { batches: [batch], backend: { cullResultFor: () => result } },
     _pipes: [],
     camera: { frustum, cullFrustum: frustum },
   } as unknown as View3D;

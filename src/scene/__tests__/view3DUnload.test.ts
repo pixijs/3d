@@ -1,4 +1,4 @@
-import { expectCleanRender, getApp } from '@test-utils';
+import { cullResultFor, expectCleanRender, getApp } from '@test-utils';
 import { CanvasSource, Texture } from 'pixi.js';
 import type { Application, BindGroup, Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
@@ -8,7 +8,6 @@ import type { DrawCommandList } from '~/core/batcher/DrawCommandList';
 import type { Mesh3DBatch } from '~/core/batcher/Mesh3DBatch';
 import { getCameraData } from '~/core/CameraData';
 import type { CullResult } from '~/core/render-passes/CullResult';
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Geometry3D } from '~/geometry/Geometry3D';
@@ -334,8 +333,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect(pass._renderTarget).not.toBeNull();
         expect(opaque.commandList.count).toBeGreaterThan(0);
         const data = globalData(view3d, uid);
-        const forward = view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass;
-        const result = forward.cullResults.get(view3d._meshPipe.sceneBatch);
+        const result = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], view3d._meshPipe.sceneBatch);
         expect(result !== undefined).toBe(preference === 'webgpu');
         expect(resultResidency(result)).toBe(result ? 2 : 0);
 
@@ -358,8 +356,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect(pipeGroupOf.get(reminted)!.resources, 'with a pipe group of its own').not.toBeNull();
         expect(pipeGroupOf.get(reminted)).not.toBe(pipeGroupOf.get(data));
 
-        const revivedPass = view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass;
-        const revived = revivedPass.cullResults.get(view3d._meshPipe.sceneBatch);
+        const revived = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], view3d._meshPipe.sceneBatch);
         expect(revived === undefined).toBe(preference !== 'webgpu');
         expect(resultResidency(revived)).toBe(revived ? 2 : 0);
       });

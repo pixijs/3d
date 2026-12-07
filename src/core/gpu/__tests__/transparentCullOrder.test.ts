@@ -1,8 +1,7 @@
-import { getApp } from '@test-utils';
+import { cullResultFor, getApp } from '@test-utils';
 import type { Buffer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
@@ -60,8 +59,8 @@ describe("transparent culling under 'gpu'", () => {
 
       const count = transparent.view.count;
       const sorted = transparent.gpuData.instanceBuffer.data;
-      const pass = view3d.passByBit[RenderPassBit.TRANSPARENT] as ForwardRenderPass;
-      const survivors = await readGpuU32(app.renderer, pass.cullResults.get(batch)!.survivors.buffer, count * 4);
+      const pass = view3d.passByBit[RenderPassBit.TRANSPARENT];
+      const survivors = await readGpuU32(app.renderer, cullResultFor(view3d, pass, batch)!.survivors.buffer, count * 4);
 
       let misplaced = 0;
       for (let i = 0; i < count; i++) if (survivors[i] !== sorted[i]) misplaced++;

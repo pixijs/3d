@@ -12,6 +12,7 @@ import type { PipeDraw } from '../DrawPipe';
 import { meshShaderInputs } from '../MeshPipe';
 import type { MeshPipe, MeshPipeBackend } from '../MeshPipe';
 import type { CullResult } from '../render-passes/CullResult';
+import { CullResults } from '../render-passes/CullResults';
 import { RenderPassBit } from '../render-passes/RenderPass';
 import type { RenderPass } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
@@ -28,6 +29,9 @@ import type { View3DPipeGpu } from './View3DPipeGpu';
 
 /** Pixi's `getPipelineKey` reads `overrides.id`, so a shader without overrides would key as NaN */
 const NO_OVERRIDES = new ShaderOverrides({});
+
+/** Frames an owner's cull results outlive its last draw, as grass keeps its per-camera culls */
+const IDLE_FRAMES = 120;
 
 /**
  * The WebGPU half of a view's mesh pipe, which draws its batches; `MeshPipe.update` makes it
@@ -47,6 +51,18 @@ export class MeshPipeGpu implements MeshPipeBackend {
   private _lastAtlasBufferVersion = -1;
   private _lastMorphStoreBufferVersion = -1;
   private _lastGeometryStoreBufferVersion = -1;
+
+  /** Each draw owner's cull results: a forward pass's, or a shadow cascade's */
+  private readonly _culls = new Map<object, CullResults>();
+  private _frame = 0;
+  private readonly _sweepCulls = (results: CullResults, owner: object): void => {
+    if (this._frame - results.usedFrame > IDLE_FRAMES) {
+      results.release();
+      this._culls.delete(owner);
+      return;
+    }
+    results.removeDetached(this._meshPipe);
+  };
 
   constructor(meshPipe: MeshPipe, viewPipe: View3DPipeGpu, shared: MeshPipeSharedGpu) {
     this._meshPipe = meshPipe;
@@ -168,7 +184,10 @@ export class MeshPipeGpu implements MeshPipeBackend {
     return cache.mergedShader;
   }
 
-  /** A reallocated store rebuilds the draw data, since the cached draws bound the old buffer */
+  /**
+   * A reallocated store rebuilds the draw data, since the cached draws bound the old buffer. Then each owner's cull
+   * results drop the batches that left, and an owner unused for {@link IDLE_FRAMES} frames loses its results
+   */
   public update(): void {
     const { atlasPool, geometryDataStoreBuffer: geometryStore, _morphStoreBuffer: morphStore } = this.shared;
     geometryStore.update();
@@ -189,6 +208,14 @@ export class MeshPipeGpu implements MeshPipeBackend {
     pipeBindGroup.setResource(this._meshPipe.bonePit.bufferResource, 'uBonePitStorage');
     pipeBindGroup.setResource(morphStore.bufferResource, 'uMorphStorage');
     pipeBindGroup.setResource(geometryStore.bufferResource, 'uGeometryStorage');
+
+    this._frame++;
+    this._culls.forEach(this._sweepCulls);
+  }
+
+  /** The owner's cull result for `batch`, if it has one; it mints nothing, and leaves the owner's idle count alone */
+  public cullResultFor(owner: object, batch: Mesh3DBatch): CullResult | undefined {
+    return this._culls.get(owner)?.get(batch);
   }
 
   /**
@@ -202,7 +229,8 @@ export class MeshPipeGpu implements MeshPipeBackend {
     const view3d = this._view3d;
     const renderer = this._viewPipe.renderer;
     const batcher = this.shared.batcher;
-    const { passBit, cullResults } = draw;
+    const passBit = draw.passBit;
+    const cullResults = this._cullResultsFor(draw.owner);
 
     for (const batch of this._meshPipe.batches) {
       if (!batch.renderData._worldVisible) continue;
@@ -234,8 +262,6 @@ export class MeshPipeGpu implements MeshPipeBackend {
     const boundsBuffer = this.shared.geometryDataStoreBuffer.buffer;
     const planes = draw.cullFrustum.planesData;
 
-    cullResults.removeDetached(this._meshPipe);
-
     for (const batch of this._meshPipe.batches) {
       if (!batch.renderData._worldVisible) continue;
       const list = batch.drawLists[passBit];
@@ -245,7 +271,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
 
       const direct = list.view.count <= cpuSubmission;
       this._checkIndirect(direct);
-      const result = cullResults.ensure(batch, draw.cullIndex);
+      const result = cullResults.ensure(batch);
       result.sync(list, direct);
 
       const producer = resolveCullProducer(batch, !direct);
@@ -282,14 +308,13 @@ export class MeshPipeGpu implements MeshPipeBackend {
     const encoder = renderer.encoder;
     const batcher = this.shared.batcher;
     const gcNow = renderer.gc.now;
-    const { passBit, cameraData, cullResults, cullIndex, cache } = draw;
+    const { passBit, cameraData, cache } = draw;
+    const cullResults = this._cullResultsFor(draw.owner);
     const sortByDistance = draw.sort === 'distance';
     const planes = draw.cullFrustum.planesData;
     const boundsBuffer = this.shared.geometryDataStoreBuffer.buffer;
     const cpuSubmission = cpuSubmissionLimit(draw.mode === DrawModeBit.DEPTH ? 'shadow' : 'forward');
     const pipeBindGroup = this.bindGroup;
-
-    if (!cache) cullResults.removeDetached(this._meshPipe);
 
     let bundleIndex = 0;
 
@@ -302,7 +327,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
       if (renderables.count === 0) {
         list.claimDrawEmpty();
         if (cache) {
-          const result = cullResults.get(batch, cullIndex);
+          const result = cullResults.get(batch);
           if (result) {
             result.bundle = null;
             result.claimBundleRecorded(list, cameraData.bindGroup);
@@ -311,7 +336,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
         continue;
       }
 
-      const result = cullResults.ensure(batch, cullIndex);
+      const result = cullResults.ensure(batch);
 
       if (cache) {
         const recorded = result.bundle;
@@ -320,7 +345,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
           bindBatchStorage(pipeBindGroup, batch, result);
           encoder.beginBundle(
             draw.mode === DrawModeBit.DEPTH
-              ? `shadow cascade ${cullIndex} batch ${batch.uid}`
+              ? `shadow cascade batch ${batch.uid}`
               : `view3d pass ${passBit} batch ${batch.uid}`,
           );
           if (result.direct) {
@@ -422,6 +447,16 @@ export class MeshPipeGpu implements MeshPipeBackend {
 
   public destroy(): void {
     this.bindGroup.destroy();
+    for (const results of this._culls.values()) results.release();
+    (this._culls as Map<object, CullResults> | null) = null;
+  }
+
+  /** Marks the owner used this frame, so the sweep in `update` keeps its results */
+  private _cullResultsFor(owner: object): CullResults {
+    let results = this._culls.get(owner);
+    if (!results) this._culls.set(owner, (results = new CullResults()));
+    results.usedFrame = this._frame;
+    return results;
   }
 
   /** Only a mesh batch's indirect draw needs `indirect-first-instance`, so a view that draws no mesh runs without it */

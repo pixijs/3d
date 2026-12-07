@@ -5,13 +5,12 @@ import type { Mesh3DBatch } from '../../core/batcher/Mesh3DBatch';
 import type { Mesh3DData, MeshPassCache } from '../../core/batcher/Mesh3DData';
 import { MESH3D_LANE_VISIBILITY } from '../../core/buffers/Mesh3DDataStoreBuffer';
 import { resolveCullProducer, transformFrustumToBatch } from '../../core/cull';
-import type { ShadowDataGpu } from '../../core/gpu/ShadowRenderPassGpu';
+import type { MeshPipeGpu } from '../../core/gpu/MeshPipeGpu';
 import type { GraphRenderPass } from '../../core/render-graph/GraphRenderPass';
 import type { ResourceAccess } from '../../core/render-graph/PassBuilder';
 import type { RenderGraph } from '../../core/render-graph/RenderGraph';
 import type { ResourceHandle, ResourceKind } from '../../core/render-graph/ResourceHandle';
 import type { CullResult } from '../../core/render-passes/CullResult';
-import type { CullResults } from '../../core/render-passes/CullResults';
 import type { DrawList } from '../../core/render-passes/DrawList';
 import { cachesDrawWork } from '../../core/render-passes/RenderForwardDescriptor';
 import type { RenderForwardDescriptor } from '../../core/render-passes/RenderForwardDescriptor';
@@ -780,18 +779,19 @@ function captureBatchPass(
   const tailMeshIds = drawn.slice(tailStart).flatMap((mesh) => (mesh ? [mesh.uid] : []));
 
   const webGpu = pass.pipe.renderer.type === RendererType.WEBGPU;
+  const culls = webGpu ? (view._meshPipe.backend as MeshPipeGpu | null) : null;
   const result =
-    cullResultFor(pass, batch) ??
-    (webGpu && bit === RenderPassBit.SHADOW ? lastCulledShadowResult(view.lights, batch) : undefined);
+    culls?.cullResultFor(pass, batch) ??
+    (culls && bit === RenderPassBit.SHADOW ? lastCulledShadowResult(culls, view.lights, batch) : undefined);
   const args = result ? result.indirectDrawData.drawCalls : passData.drawData.drawCalls;
   const forward = forwardConfig(pass);
   let lastBundleDirtyId: number | null = null;
   let scheduledBundleDirtyId: number | null = null;
   let lastBundleCountsDirtyId: number | null = null;
   if (webGpu && bit === RenderPassBit.SHADOW) {
-    lastBundleDirtyId = shadowBundleWatermark(view.lights, batch, passData, true);
-    scheduledBundleDirtyId = shadowBundleWatermark(view.lights, batch, passData, false);
-    lastBundleCountsDirtyId = shadowBundleCountsDirtyId(view.lights, batch);
+    lastBundleDirtyId = culls && shadowBundleWatermark(culls, view.lights, batch, passData, true);
+    scheduledBundleDirtyId = culls && shadowBundleWatermark(culls, view.lights, batch, passData, false);
+    lastBundleCountsDirtyId = culls && shadowBundleCountsDirtyId(culls, view.lights, batch);
   } else if (webGpu && forward && cachesDrawWork(forward)) {
     lastBundleDirtyId = result?.lastBundleDirtyId ?? -1;
     scheduledBundleDirtyId = lastBundleDirtyId;
@@ -848,32 +848,24 @@ function captureBatchPass(
   };
 }
 
-/** Mirror of `ForwardRenderPass.cullResults` */
-interface CullingPass {
-  cullResults?: CullResults;
-}
-
-/**
- * The pass's cull result for `batch`; none on WebGL, which culls the draw list's args in place, or
- * in the shadow pass, whose results live on each light
- */
-function cullResultFor(pass: GraphRenderPass, batch: Mesh3DBatch): CullResult | undefined {
-  return (pass as CullingPass).cullResults?.get(batch);
-}
-
 /**
  * The result of the last cascade drawn this frame, to match WebGL, whose draws rewrite the counts in place so they
  * end the frame as that cascade's
  */
-function lastCulledShadowResult(lights: readonly Light[], batch: Mesh3DBatch): CullResult | undefined {
+function lastCulledShadowResult(
+  culls: MeshPipeGpu,
+  lights: readonly Light[],
+  batch: Mesh3DBatch,
+): CullResult | undefined {
   let last: CullResult | undefined;
   for (let i = 0; i < lights.length; i++) {
     const light = lights[i];
-    const data: ShadowDataGpu | null = light._gpuShadowData;
-    if (!data?.cullResults || !castsShadowThisFrame(light)) continue;
+    if (!castsShadowThisFrame(light)) continue;
+    const cascades = light._gpuShadowData!.cascades;
     const cascadeCount = cascadeCountFor(light);
     for (let c = 0; c < cascadeCount; c++) {
-      if (data.cascades?.[c]?.needsRender) last = data.cullResults.get(batch, c);
+      const slot = cascades?.[c];
+      if (slot?.needsRender) last = culls.cullResultFor(slot, batch);
     }
   }
   return last;
@@ -884,6 +876,7 @@ function lastCulledShadowResult(lights: readonly Light[], batch: Mesh3DBatch): C
  * re-records them; `null` when no counted cascade has a result for `batch`
  */
 function shadowBundleWatermark(
+  culls: MeshPipeGpu,
   lights: readonly Light[],
   batch: Mesh3DBatch,
   list: DrawList,
@@ -893,13 +886,14 @@ function shadowBundleWatermark(
   let watermark: number | null = null;
   for (let i = 0; i < lights.length; i++) {
     const light = lights[i];
-    const data: ShadowDataGpu | null = light._gpuShadowData;
-    if (!data?.cullResults || !castsShadowThisFrame(light)) continue;
+    if (!castsShadowThisFrame(light)) continue;
+    const cascades = light._gpuShadowData!.cascades;
     const cascadeCount = cascadeCountFor(light);
     for (let c = 0; c < cascadeCount; c++) {
-      const result = data.cullResults.get(batch, c);
+      const slot = cascades?.[c];
+      const result = slot && culls.cullResultFor(slot, batch);
       if (!result) continue;
-      if (!includeWaiting && !data.cascades?.[c]?.needsRender && updateRateFor(light.shadow.update, c) === 0) {
+      if (!includeWaiting && !slot.needsRender && updateRateFor(light.shadow.update, c) === 0) {
         continue;
       }
       const recorded = result.lastCommandListDirtyId === commandListDirtyId ? result.lastBundleDirtyId : -1;
@@ -913,15 +907,16 @@ function shadowBundleWatermark(
  * Sum of `lastBundleCountsDirtyId` over every shadow light's cascades for `batch`, casting this frame
  * or not, so hiding or showing a light leaves the sum alone
  */
-function shadowBundleCountsDirtyId(lights: readonly Light[], batch: Mesh3DBatch): number | null {
+function shadowBundleCountsDirtyId(culls: MeshPipeGpu, lights: readonly Light[], batch: Mesh3DBatch): number | null {
   let sum: number | null = null;
   for (let i = 0; i < lights.length; i++) {
     const light = lights[i];
-    const data: ShadowDataGpu | null = light._gpuShadowData;
-    if (!data?.cullResults) continue;
+    const cascades = light._gpuShadowData?.cascades;
+    if (!cascades) continue;
     const cascadeCount = cascadeCountFor(light);
     for (let c = 0; c < cascadeCount; c++) {
-      const result = data.cullResults.get(batch, c);
+      const slot = cascades[c];
+      const result = slot && culls.cullResultFor(slot, batch);
       if (result?.direct) sum = (sum ?? 0) + result.lastBundleCountsDirtyId;
     }
   }

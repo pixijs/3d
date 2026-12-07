@@ -1,11 +1,9 @@
-import { getApp } from '@test-utils';
+import { cullResultFor, getApp } from '@test-utils';
 import type { Buffer, Renderer, WebGPURenderer } from 'pixi.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Mesh3DBatch } from '~/core/batcher/Mesh3DBatch';
 import { gpuCull } from '~/core/cull';
-import type { CullResults } from '~/core/render-passes/CullResults';
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
@@ -80,11 +78,8 @@ async function drawn(
   const commandCount = list.commandList.count;
   let counts = list.drawData.drawCalls;
   if (preference === 'webgpu') {
-    const results =
-      bit === RenderPassBit.SHADOW
-        ? (spot._gpuShadowData as { cullResults?: CullResults }).cullResults!
-        : (view3d.passByBit[bit] as ForwardRenderPass).cullResults;
-    const result = results.get(batch)!;
+    const owner = bit === RenderPassBit.SHADOW ? spot._gpuShadowData!.cascades![0] : view3d.passByBit[bit];
+    const result = cullResultFor(view3d, owner, batch)!;
     counts = result.direct
       ? result.indirectDrawData.drawCalls
       : await readGpuU32(renderer as WebGPURenderer, result.indirectDrawData.drawCallsBuffer, commandCount * 5 * 4);

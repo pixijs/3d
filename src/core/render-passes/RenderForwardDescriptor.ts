@@ -1,15 +1,14 @@
 import type { Camera3D } from '../../scene/cameras/Camera3D';
 import { getCameraData } from '../CameraData';
 import type { PipeDraw } from '../DrawPipe';
-import type { CullResults } from './CullResults';
 import type { RenderSession } from './RenderSession';
 
 /** @internal */
 export interface RenderForwardDescriptor {
   readonly bit: number;
 
-  /** Per pass, since passes on one bit share each batch's draw list but can each have their own camera */
-  readonly cullResults: CullResults;
+  /** The pass: passes on one bit share each batch's draw list, so a pipe keys what it keeps per pass by this */
+  readonly owner: object;
 
   /** `null` for the view's own camera */
   readonly camera: Camera3D | null;
@@ -35,7 +34,7 @@ export function fillForwardDraw(draw: PipeDraw, desc: RenderForwardDescriptor, s
   draw.passBit = desc.bit;
   draw.cameraData = getCameraData(camera);
   draw.cullFrustum = camera.cullFrustum;
-  draw.cullResults = desc.cullResults;
+  draw.owner = desc.owner;
   draw.sort = desc.sort;
   draw.cache = cachesDrawWork(desc);
 

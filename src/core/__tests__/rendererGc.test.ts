@@ -1,4 +1,4 @@
-import { captureWarnings, expectCleanRender, getApp, readCanvasPixels } from '@test-utils';
+import { captureWarnings, cullResultFor, expectCleanRender, getApp, readCanvasPixels } from '@test-utils';
 import { BufferImageSource, CanvasSource, CubeTexture, Sprite, Texture } from 'pixi.js';
 import type { Application, ApplicationOptions, BindGroup, Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { DrawCommandList } from '~/core/batcher/DrawCommandList';
 import type { PipeDraw } from '~/core/DrawPipe';
 import type { View3DPipeGl } from '~/core/gl/View3DPipeGl';
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
+import type { CullResult } from '~/core/render-passes/CullResult';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { TintEffect } from '~/extras/post-processing/effects/TintEffect';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
@@ -28,10 +28,6 @@ interface ShadowPassProbe {
 
 function shadowPass(view3d: View3D): ShadowPassProbe {
   return view3d.passByBit[RenderPassBit.SHADOW] as unknown as ShadowPassProbe;
-}
-
-function opaquePass(view3d: View3D): ForwardRenderPass {
-  return view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass;
 }
 
 function makeCollectableTexture(color: string): Texture {
@@ -188,6 +184,10 @@ function gpuCopies(resource: { _gpuData: Record<number, unknown> }): number {
   return n;
 }
 
+function residency(result: CullResult): number {
+  return gpuCopies(result.survivors.buffer) + gpuCopies(result.indirectDrawData.drawCallsBuffer);
+}
+
 function captures(list: DrawCommandList): Map<unknown, unknown> {
   return (list as unknown as { _captures: Map<unknown, unknown> })._captures;
 }
@@ -271,8 +271,8 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
       expect(opaque.commandList.count).toBe(0);
       expect(
-        opaquePass(view3d).cullResults.get(view3d._meshPipe.sceneBatch)?.bundle ?? null,
-        "the opaque pass's WebGPU bundle for the batch went (WebGL records none)",
+        view3d._meshPipe.backend,
+        'the mesh pipe let go of the half that draws, and with it every WebGPU cull result and bundle',
       ).toBeNull();
       expect(shadowPass(view3d)._renderTarget).toBeNull();
       expect(captures(opaque.commandList).size, "the build's captures went with it").toBe(0);
@@ -619,13 +619,13 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       });
     });
 
-    it('keeps no camera, cull state or target in its reused draw and bind options once a frame has drawn', async () => {
+    it('keeps no camera, pass or target in its reused draw and bind options once a frame has drawn', async () => {
       await withApp('gc-reused-options', (app) => {
         const { view3d } = buildScene(app);
         const forward = (app.renderer.renderPipes as unknown as Record<string, ForwardDrawProbe>).view3d._forwardDraw;
         expect(forward.cameraData).toBeNull();
         expect(forward.cullFrustum).toBeNull();
-        expect(forward.cullResults).toBeNull();
+        expect(forward.owner).toBeNull();
 
         const bind = (view3d._graph as unknown as BindOptionsProbe)._bindOptions;
         expect(bind.target).toBeNull();
@@ -659,3 +659,61 @@ for (const preference of ['webgpu', 'webgl'] as const) {
     });
   });
 }
+
+describe('renderer gc of cull results (webgpu)', () => {
+  it("frees a pass's and a cascade's cull results once they go 120 frames unused, and draws clean after", async () => {
+    const app = await getApp<Renderer>({
+      id: 'gc-cull-results-idle',
+      appOptions: { preference: 'webgpu', width: SIZE, height: SIZE, backgroundColor: 0x101018 },
+    });
+    try {
+      const { view3d, sun } = buildScene(app, false);
+      const glass = view3d.root.addChild(
+        new Mesh3D({
+          geometry: new CubeGeometry(),
+          material: new Material3D({ baseColor: 0xc06c4a, alphaMode: 'blend', alpha: 0.5 }),
+        }),
+      );
+      app.render();
+
+      const batch = view3d._meshPipe.sceneBatch;
+      const opaque = view3d.passByBit[RenderPassBit.OPAQUE];
+      const transparent = view3d.passByBit[RenderPassBit.TRANSPARENT];
+      const cascade = sun._gpuShadowData!.cascades![0];
+      const blended = cullResultFor(view3d, transparent, batch)!;
+      const shadow = cullResultFor(view3d, cascade, batch)!;
+      expect([blended, shadow].map(residency), 'the blended pass and the cascade each cull the batch').toEqual([2, 2]);
+
+      glass.removeFromParent();
+      sun.castShadow = false;
+      for (let i = 0; i < 120; i++) app.render();
+      expect(cullResultFor(view3d, transparent, batch), 'a pass that skips a while keeps its results').toBe(blended);
+      expect(cullResultFor(view3d, cascade, batch), 'and so does a cascade').toBe(shadow);
+
+      app.render();
+      expect(cullResultFor(view3d, transparent, batch), 'past 120 frames unused, the pass lets go').toBeUndefined();
+      expect(cullResultFor(view3d, cascade, batch), 'and so does the cascade').toBeUndefined();
+      expect([blended, shadow].map(residency), 'the results went back to the pool, holding no GPU memory').toEqual([
+        0, 0,
+      ]);
+      expect(
+        cullResultFor(view3d, opaque, batch)?.bundle,
+        'the opaque pass, drawn every frame, keeps its bundle',
+      ).not.toBeNull();
+
+      view3d.root.addChild(glass);
+      sun.castShadow = true;
+      await expectCleanRender(app);
+      const revived = [
+        cullResultFor(view3d, transparent, batch),
+        cullResultFor(view3d, sun._gpuShadowData!.cascades![0], batch),
+      ];
+      expect(
+        revived.map((result) => (result ? residency(result) : 0)),
+        'both cull again, from the pool',
+      ).toEqual([2, 2]);
+    } finally {
+      app.destroy();
+    }
+  });
+});

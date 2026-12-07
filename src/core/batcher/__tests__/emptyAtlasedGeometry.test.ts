@@ -1,9 +1,8 @@
-import { expectCleanRender, getApp } from '@test-utils';
+import { cullResultFor, expectCleanRender, getApp } from '@test-utils';
 import type { Renderer, WebGLRenderer } from 'pixi.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { cpuSubmission } from '~/core/cull';
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { Geometry3D } from '~/geometry/Geometry3D';
 import { Material3D } from '~/materials/pbr/Material3D';
@@ -95,9 +94,7 @@ describe('an atlased geometry with no indices (webgpu direct draws)', () => {
       view3d.cull = 'off';
       await expectCleanRender(app);
 
-      const result = (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(
-        view3d._meshPipe.sceneBatch,
-      );
+      const result = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], view3d._meshPipe.sceneBatch);
       expect(result?.direct, 'the pass draws the batch direct').toBe(true);
       const args = result!.indirectDrawData.drawCalls;
       let emptyWithInstances = 0;

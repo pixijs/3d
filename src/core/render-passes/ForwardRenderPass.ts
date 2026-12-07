@@ -1,6 +1,5 @@
 import { DrawModeBit } from '../DrawPipe';
 import type { PassBuilder } from '../render-graph/PassBuilder';
-import { CullResults } from './CullResults';
 import type { RenderForwardDescriptor } from './RenderForwardDescriptor';
 import { RenderPass } from './RenderPass';
 import type { RenderPassOptions } from './RenderPass';
@@ -48,14 +47,11 @@ export class ForwardRenderPass extends RenderPass {
   /** Declarative draw description handed to the pipe every frame */
   protected readonly _forward: RenderForwardDescriptor;
 
-  /** @internal */
-  public readonly cullResults = new CullResults();
-
   constructor(options: ForwardRenderPassOptions) {
     super(options);
     this._forward = {
       bit: this.bit,
-      cullResults: this.cullResults,
+      owner: this,
       camera: this.camera,
       sort: options.sort,
       cache: options.cache,
@@ -102,16 +98,5 @@ export class ForwardRenderPass extends RenderPass {
    */
   public override render(session: RenderSession): void {
     this.pipe.renderForward(this._forward, session);
-  }
-
-  /** Gives back the GPU memory this pass recorded for its draws; the next render rebuilds it */
-  public unload(): void {
-    this.cullResults.unload();
-  }
-
-  /** Releases what this pass recorded for its draws */
-  public override destroy(): void {
-    this.cullResults.release();
-    super.destroy();
   }
 }

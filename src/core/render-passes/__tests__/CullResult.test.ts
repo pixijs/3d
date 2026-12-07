@@ -69,37 +69,27 @@ describe('CullResult', () => {
     results.release();
   });
 
-  it('removes results for detached batches, once per batch-list change, and results past a count', () => {
+  it('removes results for detached batches, once per batch-list change', () => {
     const results = new CullResults();
     const kept = batch(1);
     const gone = batch(2);
     const meshPipe = { batchesDirtyId: 1, batches: [kept, gone] };
     const reconcile = () => results.removeDetached(meshPipe as unknown as MeshPipe);
     const r1 = results.ensure(kept);
-    const r2 = results.ensure(gone, 1);
+    const r2 = results.ensure(gone);
 
     reconcile();
     expect(results.get(kept)).toBe(r1);
-    expect(results.get(gone, 1)).toBe(r2);
+    expect(results.get(gone)).toBe(r2);
 
     meshPipe.batches = [kept];
     reconcile();
-    expect(results.get(gone, 1), 'same dirty id: the sweep is skipped although the batch list shrank').toBe(r2);
+    expect(results.get(gone), 'same dirty id: the sweep is skipped although the batch list shrank').toBe(r2);
 
     meshPipe.batchesDirtyId++;
     reconcile();
-    expect(results.get(gone, 1)).toBeUndefined();
+    expect(results.get(gone)).toBeUndefined();
     expect(results.get(kept)).toBe(r1);
-
-    results.ensure(kept, 1);
-    results.ensure(kept, 2);
-    results.trim(3);
-    expect(results.get(kept, 2), 'nothing sits at 3 or above, so the trim removes nothing').toBeDefined();
-    results.trim(1);
-    expect(results.get(kept, 2)).toBeUndefined();
-    expect(results.get(kept, 1)).toBeUndefined();
-    expect(results.get(kept)).toBe(r1);
-    expect(results.ensure(kept, 1), 'a trimmed index mints again').toBeDefined();
 
     results.release();
     expect(results.get(kept)).toBeUndefined();

@@ -5,41 +5,25 @@ import type { MeshPipe } from '../MeshPipe';
 import { CullResult } from './CullResult';
 
 /**
- * Pooled {@link CullResult}s by batch uid, any number per batch. The owner hands them back with
- * {@link CullResults.release} when it goes, so no bundle outlives it bound to a freed survivor buffer.
+ * One pass's or one shadow cascade's pooled {@link CullResult}s, one per batch. The mesh pipe's WebGPU
+ * half keeps one per draw `owner` and hands them back with {@link CullResults.release}, so no bundle
+ * outlives its survivor buffer.
  * @internal
  */
 export class CullResults {
-  private readonly _byBatch: Record<number, (CullResult | undefined)[]> = Object.create(null);
+  /** The backend's frame count when its owner last drew; the backend frees the results once it falls far behind */
+  public usedFrame = 0;
+
+  private readonly _byBatch: Record<number, CullResult | undefined> = Object.create(null);
   private _lastMeshBatchesDirtyId = -1;
 
-  /** One past the highest index {@link ensure} has minted, so a {@link trim} that removes nothing costs one compare */
-  private _indexCount = 0;
-
-  public ensure(batch: Mesh3DBatch, index = 0): CullResult {
-    if (index >= this._indexCount) this._indexCount = index + 1;
-    const results = (this._byBatch[batch.uid] ??= []);
-    return (results[index] ??= BigPool.get(CullResult));
+  public ensure(batch: Mesh3DBatch): CullResult {
+    return (this._byBatch[batch.uid] ??= BigPool.get(CullResult));
   }
 
   /** Never mints; `undefined` means prepare never minted one, so there is nothing to draw */
-  public get(batch: Mesh3DBatch, index = 0): CullResult | undefined {
-    return this._byBatch[batch.uid]?.[index];
-  }
-
-  /** Pools every batch's results from `count` up, for an owner that keeps fewer now, as a light with fewer cascades */
-  public trim(count: number): void {
-    if (this._indexCount <= count) return;
-    this._indexCount = count;
-
-    for (const key in this._byBatch) {
-      const results = this._byBatch[key];
-      for (let i = count; i < results.length; i++) {
-        const result = results[i];
-        if (result) BigPool.return(result);
-      }
-      if (results.length > count) results.length = count;
-    }
+  public get(batch: Mesh3DBatch): CullResult | undefined {
+    return this._byBatch[batch.uid];
   }
 
   /** Sweeps only when the mesh pipe's `batchesDirtyId` has moved, so a steady frame costs one compare */
@@ -59,20 +43,14 @@ export class CullResults {
         }
       }
       if (present) continue;
-      for (const result of this._byBatch[uid]) if (result) BigPool.return(result);
+      BigPool.return(this._byBatch[uid]!);
       delete this._byBatch[uid];
-    }
-  }
-
-  public unload(): void {
-    for (const key in this._byBatch) {
-      for (const result of this._byBatch[key]) result?.unload();
     }
   }
 
   public release(): void {
     for (const key in this._byBatch) {
-      for (const result of this._byBatch[key]) if (result) BigPool.return(result);
+      BigPool.return(this._byBatch[key]!);
       delete this._byBatch[key];
     }
     this._lastMeshBatchesDirtyId = -1;

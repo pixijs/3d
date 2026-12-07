@@ -34,7 +34,7 @@ Drawing already lives in pipes. Mesh state does not: the view, the two view pipe
 
 **Culling.**
 
-- `src/core/DrawPipe.ts:52` and `:57` are `PipeDraw.cullResults` and `cullIndex`, both `@internal`.
+- `src/core/DrawPipe.ts:52` and `:57` were PipeDraw.cullResults and cullIndex, both `@internal`.
 - `src/core/render-passes/ForwardRenderPass.ts:52` makes a `CullResults` per forward pass, hands it over at `:58` and frees it at `:109` and `:114`.
 - `src/core/gpu/ShadowRenderPassGpu.ts:22` keeps one per light. `:66` sweeps detached batches from it, `:73-74` makes and trims it, and `shadowPassUtils.ts:97` frees it.
 - Only `MeshPipeGpu` reads them (`MeshPipeGpu.ts:209`, `:220`, `:264`, `:277`, `:286`). WebGL never does. `GraphDebugSnapshot.ts:851-924` reads them for the debug overlay.
@@ -88,7 +88,7 @@ As built in step 3, the setter switches the node at once: the view calls the old
 
 ### `PipeDraw`
 
-`cullResults` and `cullIndex` go. One field replaces them:
+PipeDraw.cullResults and cullIndex go. One field replaces them:
 
 ```ts
 /** The pass or the shadow cascade that asks: the same object every frame */
@@ -96,6 +96,8 @@ owner: object;
 ```
 
 `MeshPipeGpu` keeps a `Map` from owner to `CullResults`. Its `update` sweeps detached batches once a frame and frees an owner unused for 120 frames, as `GrassDrawGpu.ts:12` does. `cullFrustum` stays.
+
+As built in step 9, a forward pass is its own owner and a shadow cascade's slot is the cascade's. Three things follow from the 120 frames. A cascade that redraws less often than that, such as one with `update: 0`, culls and records its bundle again when it next draws. A light that goes keeps its cascades' results for 120 frames, where before it gave them back at once. A view with nothing to draw runs no update, so its results wait for the next frame it draws or for the renderer's GC to unload it.
 
 ### Resources
 
@@ -119,7 +121,7 @@ A GeometryUser is the same, with an _onGeometryChanged() hook. The resource call
 
 - `Container3D.renderPipeId` and `Mesh3DOptions.renderPipeId`: new.
 - `DrawPipe.id`, `attach`, `detach`, `isEmpty`: new and optional.
-- `PipeDraw.owner`: new. `cullResults` and `cullIndex` go; both were `@internal`.
+- `PipeDraw.owner`: new. PipeDraw.cullResults and cullIndex go; both were `@internal`.
 - **Breaking for pipe authors:** `MaterialShaderInputs.billboard` takes a bit, not a mode.
 - `View3D.meshes` goes. It is `@internal` today, so this breaks no user. `bench/attach.bench.ts:30` and four test files read it.
 - `View3D.cull` and the `cull` option stay. They already only forward to the mesh pipe (`View3D.ts:864`, `:1292-1302`).
