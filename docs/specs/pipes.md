@@ -290,7 +290,7 @@ Already waiting for the second pipe elsewhere in this spec:
 
 - Splitting the engine template into a pipe's vertex half and a shared fragment half. Section 3. It is 4b.
 - Making `DrawPipe` public and letting a view take pipes from outside. Section 2. It is 4a.
-- The "no meshes" early return in both `execute` methods. Section 2. It is 4a.
+- The "no meshes" early return in both `execute` methods. Section 2. It is 4a. It went on 7 December: a view with no meshes runs its frame, and its background draws.
 
 ## Proof that nothing changed
 

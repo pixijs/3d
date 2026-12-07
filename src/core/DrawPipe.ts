@@ -149,15 +149,6 @@ export interface DrawPipe {
   init?(renderer: WebGLRenderer | WebGPURenderer, view3d: View3D): void;
 
   /**
-   * Whether the pipe has nothing to draw in any pass
-   *
-   * The view asks every frame before {@link DrawPipe#update | update}, so answer from what the pipe holds, not from
-   * lists `update` fills. While every pipe answers `true`, the view draws nothing, background included. Left out, the
-   * pipe always has something to draw.
-   */
-  isEmpty?(): boolean;
-
-  /**
    * Called once a frame before any pass runs, to upload or rebuild what changed; nothing is bound yet
    * @param {RenderSession} session - The frame being drawn.
    */

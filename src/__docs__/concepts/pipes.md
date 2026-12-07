@@ -142,8 +142,6 @@ view3d.root.addChild(new Mesh3D({ geometry, material, renderPipeId: 'markers' })
 
 The mesh pipe's id is `'mesh'`, which every `Mesh3D` and `BatchedMesh3D` has unless you name another. Setting a node's `renderPipeId` moves it to the other pipe at once, as removing and adding it would. A node whose id names no pipe of its view stays in the scene and draws nothing, and the view warns once.
 
-A pipe whose nodes can all leave can say when it holds none with {@link DrawPipe#isEmpty | isEmpty}. While every pipe of a view answers `true`, the view skips its frame and draws nothing, not even its background. A pipe without `isEmpty` always counts as having something to draw.
-
 ## A compute pass of your own
 
 On WebGPU a pipe can run its own compute pass each frame, on the device pixi already holds, `renderer.gpu.device`. Grass culls its patches this way.

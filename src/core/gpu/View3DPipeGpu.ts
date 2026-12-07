@@ -293,8 +293,6 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     }
 
     const lights = view3d.lights;
-    if (view3d._drawsNothing()) return;
-
     const renderSession: RenderSession = {
       view3d,
       lights,

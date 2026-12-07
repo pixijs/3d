@@ -1474,8 +1474,8 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    *
    * Exposure and tone mapping apply to it. Set it to the same object as the
    * {@link View3D#environment | environment} and the sky you see matches the light and reflections
-   * the scene receives. A hemisphere's fields are read every frame, so changing them is free. A view
-   * with no meshes draws nothing, background included, until a mesh joins its scene.
+   * the scene receives. A hemisphere's fields are read every frame, so changing them is free. It
+   * draws in a view with no meshes too.
    *
    * A colour takes any `ColorSource` in display (sRGB) space and reads back as a hex number; its
    * alpha is ignored. Exposure and the tone curve shift it on screen: under `'aces'`, white draws
@@ -1540,20 +1540,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
       return;
     }
-  }
-
-  /**
-   * Whether every pipe says, through its optional `isEmpty`, that it has nothing to draw; asked before the scene update,
-   * since `validateCamera` there throws on a hidden camera and an empty view must not
-   * @internal
-   */
-  public _drawsNothing(): boolean {
-    const pipes = this._pipes;
-    for (let i = 0; i < pipes.length; i++) {
-      if (!pipes[i].isEmpty?.()) return false;
-    }
-
-    return true;
   }
 
   private _notifyShaderSettingsChanged(): void {

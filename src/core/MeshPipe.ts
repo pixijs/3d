@@ -170,9 +170,9 @@ export class MeshPipe implements DrawPipe {
     this.view3d = view3d;
   }
 
-  /** Whether the view has no mesh and no batch of its own to draw */
-  public isEmpty(): boolean {
-    return this.meshSlots.count === 0 && this.batches.length === 1;
+  /** Whether the pipe holds no mesh and no batch now; `meshSlots.count` would count the holes meshes leave */
+  private _holdsNothing(): boolean {
+    return this.meshes.items.length === 0 && this.batches.length === 1;
   }
 
   /**
@@ -253,7 +253,7 @@ export class MeshPipe implements DrawPipe {
     const viewPipe = session.renderer.renderPipes.view3d;
 
     if (!this.backend) {
-      if (this.isEmpty()) {
+      if (this._holdsNothing()) {
         const queue = this.renderablesToUpdate;
         clearList(queue.list, queue.index);
         queue.index = 0;

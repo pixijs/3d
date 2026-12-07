@@ -63,7 +63,7 @@ public _pipe: DrawPipe | null = null;
 
 ### `DrawPipe`
 
-Routing needs attach and detach on pipes. This reverses the 5 December line that `DrawPipe` gets none until a second pipe needs scene nodes. Four optional members:
+Routing needs attach and detach on pipes. This reverses the 5 December line that `DrawPipe` gets none until a second pipe needs scene nodes. Four optional members, of which three were built (see "The first-frame problem" for `isEmpty`):
 
 ```ts
 /** The `renderPipeId` this pipe takes scene nodes for */
@@ -122,13 +122,13 @@ A GeometryUser is the same, with an _onGeometryChanged() hook. The resource call
 ## Public API changes
 
 - `Container3D.renderPipeId` and `Mesh3DOptions.renderPipeId`: new.
-- `DrawPipe.id`, `attach`, `detach`, `isEmpty`: new and optional.
+- `DrawPipe.id`, `attach`, `detach`: new and optional. `isEmpty` was built in step 4 and taken out after review.
 - `PipeDraw.owner`: new. PipeDraw.cullResults and cullIndex go; both were `@internal`.
 - **Breaking for pipe authors:** `MaterialShaderInputs.billboard` takes a bit, not a mode.
 - `View3D.meshes` goes. It is `@internal` today, so this breaks no user. `bench/attach.bench.ts:30` and four test files read it.
 - `View3D.cull` and the `cull` option stay. They already only forward to the mesh pipe (`View3D.ts:864`, `:1292-1302`).
 - New behaviour: a mesh whose id has no pipe in its view draws nothing.
-- Unchanged: a view whose pipes are all empty draws nothing, background included.
+- New behaviour: a view with no meshes runs its frame, so its background draws. It drew nothing before, background included.
 
 ## Steps
 
@@ -155,6 +155,8 @@ Steps 3, 6 and 9 touch per-frame code. Each needs a `benchy` reading, taken with
 The early return runs before `updateView3DScene`. It has to: `validateCamera` throws on a hidden camera, and an empty view must not throw. `hasDraws` can't answer there, because draw lists fill in `update`.
 
 A pipe has two levels. Its storage list changes on attach. Its per-pass lists fill in `update`. `isEmpty` asks the storage list, so it is right on the first frame. The view returns early when every pipe has `isEmpty` and answers true. Only `MeshPipe` has it, so the test equals today's. A pipe without it, such as grass, always draws.
+
+After review the early return went, with `isEmpty` (Mat's call, 7 December: less code). A view with no meshes runs its frame. Its background draws if it has one, and nothing else does. A hidden camera now throws on an empty view as it does on a full one. The mesh pipe keeps a private check of its own lists, so it still makes its backend only once it holds a mesh. No test needed the early return.
 
 ## Risks
 
