@@ -65,7 +65,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
     });
 
     afterAll(() => {
-      app.stage.removeChildren();
+      app.destroy();
     });
 
     async function renderClean(view3d: View3D, what: string): Promise<void> {
