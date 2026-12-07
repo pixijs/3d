@@ -46,7 +46,6 @@ import { Container3D } from './Container3D';
 import { DirectionalLight } from './lights/DirectionalLight';
 import type { Hemisphere } from './lights/environment/Hemisphere';
 import { Light } from './lights/Light';
-import type { Mesh3D } from './Mesh3D';
 import { Model3D } from './Model3D';
 import type { Model3DOptions } from './Model3D';
 import { createDefaultGraph3D } from './utils/createDefaultGraph3D';
@@ -782,11 +781,11 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public readonly _childrenToUpdate: Record<number, { list: Container3D[]; index: number }> = Object.create(null);
 
   /**
-   * Meshes queued for the next scene update; only the first `index` entries are live, and the
-   * drain skips one the mesh pipe doesn't hold, such as one that left the view
+   * One update queue per pipe id, which that pipe drains in its `update`; only the first `index` entries are live, and
+   * the drain skips a node that has left the pipe
    * @internal
    */
-  public readonly _renderablesToUpdate: { list: Mesh3D[]; index: number } = { list: [], index: 0 };
+  public readonly _renderablesToUpdate: Record<string, { list: Container3D[]; index: number }> = Object.create(null);
   /** @internal */
   public _updateTick = 0;
 
@@ -833,7 +832,9 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     if (pipes) this._pipes.push(...pipes);
     for (let i = 0; i < this._pipes.length; i++) {
       const pipe = this._pipes[i];
-      if (pipe.id !== undefined) this._pipeById[pipe.id] = pipe;
+      if (pipe.id === undefined) continue;
+      this._pipeById[pipe.id] = pipe;
+      this._renderablesToUpdate[pipe.id] = { list: [], index: 0 };
     }
 
     if (fog) this.fog = fog;
@@ -1553,12 +1554,43 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   }
 
   /**
-   * Queues a mesh for the next scene update; `Mesh3D._queueMeshUpdate` makes sure it isn't queued already
+   * Moves a node in this view to the pipe its new `renderPipeId` names
    * @internal
    */
-  public _onRenderableUpdate(mesh: Mesh3D): void {
-    const queue = this._renderablesToUpdate;
-    queue.list[queue.index++] = mesh;
+  public _switchPipe(node: Container3D): void {
+    this._detachFromPipe(node);
+    this._attachToPipe(node);
+  }
+
+  /** Hands the node to the pipe its id names, which must be set before the pipe's `attach` queues it */
+  private _attachToPipe(node: Container3D): void {
+    const pipeId = node._renderPipeId;
+    if (pipeId === null) return;
+
+    const pipe = this._pipeById[pipeId];
+    if (!pipe) {
+      warnOnce(
+        `View3D.renderPipeId:${pipeId}`,
+        `View3D: no pipe of this view has the id '${pipeId}', so a node with that renderPipeId draws nothing.`,
+      );
+
+      return;
+    }
+
+    node._pipe = pipe;
+    node._renderQueue = this._renderablesToUpdate[pipeId];
+    pipe.attach?.(node);
+  }
+
+  /** Takes the node back from its pipe; a queue entry it leaves behind is skipped by the drain */
+  private _detachFromPipe(node: Container3D): void {
+    const pipe = node._pipe;
+    if (!pipe) return;
+
+    pipe.detach?.(node);
+    node._pipe = null;
+    node._renderQueue = null;
+    node.didRenderableUpdate = false;
   }
 
   /** @internal */
@@ -1609,21 +1641,8 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       this._attach(children[i], childPickState);
     }
 
-    const pipeId = child._renderPipeId;
-    if (pipeId !== null) {
-      const pipe = this._pipeById[pipeId];
-      if (pipe) {
-        child._pipe = pipe;
-        pipe.attach?.(child);
-      } else {
-        warnOnce(
-          `View3D.renderPipeId:${pipeId}`,
-          `View3D: no pipe of this view has the id '${pipeId}', so a node with that renderPipeId draws nothing.`,
-        );
-      }
-    } else if (child instanceof Light) {
-      this.lights.push(child);
-    }
+    this._attachToPipe(child);
+    if (child instanceof Light) this.lights.push(child);
 
     if (
       ancestorPickState !== PICK_BLOCKED &&
@@ -1646,11 +1665,8 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       this._detach(children[i]);
     }
 
-    const pipe = child._pipe;
-    if (pipe) {
-      pipe.detach?.(child);
-      child._pipe = null;
-    } else if (child instanceof Light) {
+    this._detachFromPipe(child);
+    if (child instanceof Light) {
       const index = this.lights.indexOf(child);
 
       if (index > -1) {
@@ -1956,11 +1972,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
     this.unload();
 
-    const root = this.root;
-    if (root._pipe && !root.destroyed) {
-      root._pipe.detach?.(root);
-      root._pipe = null;
-    }
+    if (!this.root.destroyed) this._detachFromPipe(this.root);
 
     if (resolveDestroy3DFlag(options, 'children')) {
       this.root.destroy(options);

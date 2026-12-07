@@ -245,12 +245,6 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    */
   public _batchDirty = true;
 
-  /**
-   * Whether the mesh is in its view's update queue
-   * @internal
-   */
-  public didRenderableUpdate = false;
-
   /** @internal */
   // unused-internal-disable-next-line -- `Geometry3D._meshes` reads and writes it through its UnstableList index key
   public _geometryMeshIndex = -1;
@@ -452,20 +446,13 @@ export class Mesh3D extends Container3D implements Mesh3DData {
   /** @internal */
   public _markBatchDirty(): void {
     this._batchDirty = true;
-    this._queueMeshUpdate();
+    this._queueRenderableUpdate();
   }
 
   /** @internal */
   public _markStoreDirty(): void {
     this._storeDirty = true;
-    this._queueMeshUpdate();
-  }
-
-  /** @internal */
-  public _queueMeshUpdate(): void {
-    if (this.didRenderableUpdate || !this._view3d) return;
-    this.didRenderableUpdate = true;
-    this._view3d._onRenderableUpdate(this);
+    this._queueRenderableUpdate();
   }
 
   /**
@@ -537,7 +524,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     if (this._disabledPassBits & bit) return;
     this._enabledPassBits &= ~bit;
     this._disabledPassBits |= bit;
-    this._queueMeshUpdate();
+    this._queueRenderableUpdate();
   }
 
   /**

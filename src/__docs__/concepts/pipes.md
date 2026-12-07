@@ -152,7 +152,7 @@ const view3d = new View3D({ pipes: [new MarkerPipe()] });
 view3d.root.addChild(new Mesh3D({ geometry, material, renderPipeId: 'markers' }));
 ```
 
-The mesh pipe's id is `'mesh'`, which every `Mesh3D` and `BatchedMesh3D` has unless you name another. A node whose id names no pipe of its view stays in the scene and draws nothing, and the view warns once.
+The mesh pipe's id is `'mesh'`, which every `Mesh3D` and `BatchedMesh3D` has unless you name another. Setting a node's `renderPipeId` moves it to the other pipe at once, as removing and adding it would. A node whose id names no pipe of its view stays in the scene and draws nothing, and the view warns once.
 
 ## A compute pass of your own
 

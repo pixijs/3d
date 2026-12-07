@@ -1067,7 +1067,7 @@ export class BaseMaterial3D<
     if (bit === undefined || (this._passBit & bit) === 0) return;
     this._passBit &= ~bit;
     const meshes = this._meshes.items;
-    for (let i = 0; i < meshes.length; i++) meshes[i]._queueMeshUpdate();
+    for (let i = 0; i < meshes.length; i++) meshes[i]._queueRenderableUpdate();
   }
 
   private _markDescriptorDirty(): void {

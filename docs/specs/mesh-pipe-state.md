@@ -82,9 +82,9 @@ A node whose id has no pipe stays in the tree. Transforms, picking and raycasts 
 
 ### Switching at runtime
 
-The update queue stays on the view and becomes one list per pipe id, the way `_childrenToUpdate` is one list per depth. A node holds its list from attach, so a push costs what it costs now. `didRenderableUpdate` and `_queueMeshUpdate` move down to `Container3D`. Each pipe drains its own list.
+The update queue stays on the view and becomes one list per pipe id, the way `_childrenToUpdate` is one list per depth. A node holds its list from attach, so a push costs what it costs now. `didRenderableUpdate` and the queue call move down to `Container3D`, as `_queueRenderableUpdate`. Each pipe drains its own list, and skips a node it no longer holds.
 
-The setter records the id, queues the node and raises a flag on the view. Before any pipe's `update`, the view checks the flag. If it is set, the view walks the lists once, detaches each node whose id no longer matches and attaches it to the new pipe. A frame with no switch pays one compare.
+As built in step 3, the setter switches the node at once: the view calls the old pipe's `detach` and the new pipe's `attach`, as removing and adding the node would. An earlier draft had the setter raise a flag and the view walk the lists before the next update. That missed a node whose old id named no pipe, since it sits in no list, and it cost a check every frame. Switching at once costs nothing on a frame with no switch.
 
 ### `PipeDraw`
 
@@ -155,7 +155,7 @@ A pipe has two levels. Its storage list changes on attach. Its per-pass lists fi
 ## Risks
 
 - **Mesh visit order changes.** Draw submissions differ in the capture, because joiners get tail commands in visit order. Steps 1 and 5 move each list as it is and keep its order.
-- **A switched node draws a frame late, or twice.** `attach` queues the node while the view walks the lists. Step 3 tests that the next render draws the node from its new pipe and not from its old one.
+- **A switched node draws a frame late, or twice.** Its entry in the old pipe's list stays until that pipe drains, which skips it. Step 3 tests that the next render draws the node from its new pipe and not from its old one.
 - **Code reads a backend that isn't there.** A null read throws in a view with grass and no mesh. `view3DPipes.test.ts` draws that view on both backends.
 - **A store grows and the mesh pipe misses it.** WebGPU reports a destroyed buffer, or pixels go stale. The `store-buffer-grow` scene, `shadowStoreGrowth.test.ts` and `bonePitGrowth.test.ts` catch it.
 - **A bit or plugin lands in another place.** The shader capture differs. Step 8 touches nothing else, so the diff names the cause.

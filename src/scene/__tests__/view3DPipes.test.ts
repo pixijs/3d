@@ -215,6 +215,46 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       }
     });
 
+    it('moves a mesh to the pipe its new renderPipeId names, and the next render draws it from there only', async () => {
+      const app = await getApp<Renderer>({
+        id: `view3d-pipes-switch-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE },
+      });
+
+      try {
+        const pipe = new NodePipe();
+        const view3d = new View3D({ width: SIZE, height: SIZE, pipes: [pipe] });
+        const ball = greenBall();
+        view3d.camera.position.set(0, 0, 5);
+        view3d.root.addChild(ball);
+        app.stage.addChild(view3d);
+
+        const before = await renderFrame(app);
+
+        expect([...before.subarray(CENTER, CENTER + 4)]).toEqual(GREEN);
+
+        ball.renderPipeId = 'nodes';
+
+        expect(pipe.nodes).toEqual([ball]);
+
+        const moved = await renderFrame(app);
+
+        expect([...moved.subarray(CENTER, CENTER + 4)], 'the mesh pipe no longer draws it').not.toEqual(GREEN);
+
+        ball.renderPipeId = 'mesh';
+
+        expect(pipe.nodes).toEqual([]);
+
+        const back = await renderFrame(app);
+
+        expect([...back.subarray(CENTER, CENTER + 4)], 'the mesh pipe draws it again').toEqual(GREEN);
+
+        view3d.destroy({ children: true });
+      } finally {
+        app.destroy();
+      }
+    });
+
     it('draws an added pipe from the view camera in a view that has no meshes', async () => {
       const app = await getApp<Renderer>({
         id: `view3d-pipes-draw-${preference}`,

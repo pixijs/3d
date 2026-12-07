@@ -472,6 +472,18 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   public _pipe: DrawPipe | null = null;
 
   /**
+   * Its pipe's update queue in its view, set with `_pipe`; `null` while no pipe has the node
+   * @internal
+   */
+  public _renderQueue: { list: Container3D[]; index: number } | null = null;
+
+  /**
+   * Whether the node is in its pipe's update queue
+   * @internal
+   */
+  public didRenderableUpdate = false;
+
+  /**
    * A fixed local-space box measured in place of this container and its subtree, or `null` to
    * measure the geometry
    *
@@ -552,10 +564,34 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
    * A {@link Mesh3D} and a {@link BatchedMesh3D} have `'mesh'`, the view's own mesh pipe, and a mesh can name another
    * pipe in its {@link Mesh3DOptions#renderPipeId | options}. A node whose id names no pipe of its view stays in the
    * scene and draws nothing, and the view warns once.
+   *
+   * Setting it moves the node to the other pipe at once, as removing and adding it would, and the next render draws it
+   * there.
    * @advanced
    */
   public get renderPipeId(): string | null {
     return this._renderPipeId;
+  }
+
+  /**
+   * Moves the node to another of its view's pipes
+   * @param value - The pipe's id, or `null` to draw nothing
+   */
+  public set renderPipeId(value: string | null) {
+    if (value === this._renderPipeId) return;
+    this._renderPipeId = value;
+    this._view3d?._switchPipe(this);
+  }
+
+  /**
+   * Puts the node in its pipe's update queue for the next render, once
+   * @internal
+   */
+  public _queueRenderableUpdate(): void {
+    const queue = this._renderQueue;
+    if (this.didRenderableUpdate || !queue) return;
+    this.didRenderableUpdate = true;
+    queue.list[queue.index++] = this;
   }
 
   /**

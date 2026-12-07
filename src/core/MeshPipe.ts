@@ -146,7 +146,10 @@ export class MeshPipe implements DrawPipe {
     return this.meshSlots.count === 0 && this.batches.length === 1;
   }
 
-  /** Registers a mesh or a batch of the view's scene; its subtree is the view's to walk */
+  /**
+   * Registers a mesh or a batch of the view's scene; its subtree is the view's to walk. A mesh asks for its store row
+   * here, since one switched in from another pipe has no transform update queued to ask for it
+   */
   public attach(node: Mesh3D | BatchedMesh3D): void {
     if (!(node instanceof Mesh3D)) {
       this.batches.push(node.batch);
@@ -169,6 +172,7 @@ export class MeshPipe implements DrawPipe {
     node.geometry._meshes.add(node);
     node.material._meshes.add(node);
     node._markBatchDirty();
+    node._markStoreDirty();
   }
 
   /** Unregisters a mesh or a batch; a mesh's `_lastWorldVisible` resets so one that comes back hidden still writes its store row */
@@ -191,7 +195,6 @@ export class MeshPipe implements DrawPipe {
     this.sceneBatch.storeBuffer.remove(node);
     node.geometry._meshes.remove(node);
     node.material._meshes.remove(node);
-    node.didRenderableUpdate = false;
     node._lastWorldVisible = 1;
     node._lastBonePitIndex = -1;
     node._sceneBatch = null;
@@ -389,13 +392,13 @@ export class MeshPipe implements DrawPipe {
     const view3d = this.view3d;
     const sceneBatch = this.sceneBatch;
     const geomStore = pipe.geometryDataStoreBuffer;
-    const queue = view3d._renderablesToUpdate;
+    const queue = view3d._renderablesToUpdate[this.id];
     const queued = queue.list;
     const queuedCount = queue.index;
     for (let i = 0; i < queuedCount; i++) {
-      const renderable = queued[i];
-      renderable.didRenderableUpdate = false;
+      const renderable = queued[i] as Mesh3D;
       if (renderable._pipe !== this) continue;
+      renderable.didRenderableUpdate = false;
 
       const material = renderable.material;
 
