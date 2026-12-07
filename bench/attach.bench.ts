@@ -27,9 +27,9 @@ cpu('remove and re-add 100 of 5k meshes', function* () {
     bench: () => {
       for (let k = 0; k < CHURN; k++) view.root.removeChild(churned[k]);
       for (let k = 0; k < CHURN; k++) view.root.addChild(churned[k]);
-      return view.meshes.items.length;
+      return view._meshPipe.meshes.items.length;
     },
-    snapshot: () => view.meshes.items.length,
+    snapshot: () => view._meshPipe.meshes.items.length,
   };
   view.destroy();
 });

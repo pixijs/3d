@@ -74,15 +74,15 @@ describe.skipIf(isCI)('WebGPU cascade shadow bundles, which bake the bone pit th
       expect(await bundlesRecorded(app, () => app.render()), 'a steady frame replays what it recorded').toBe(0);
 
       const pipeBindGroup = view3d._meshPipe.backend!.bindGroup;
-      const staleResource = view3d._bonePit.bufferResource;
+      const staleResource = view3d._meshPipe.bonePit.bufferResource;
       expect(pipeBindGroup.getResource('uBonePitStorage')).toBe(staleResource);
 
-      (view3d._bonePit as unknown as GrowableBonePit)._ensureCapacity(4096);
-      expect(view3d._bonePit.bufferResource).not.toBe(staleResource);
+      (view3d._meshPipe.bonePit as unknown as GrowableBonePit)._ensureCapacity(4096);
+      expect(view3d._meshPipe.bonePit.bufferResource).not.toBe(staleResource);
 
       const afterGrowth = await bundlesRecorded(app, () => expectCleanRender(app));
 
-      expect(pipeBindGroup.getResource('uBonePitStorage')).toBe(view3d._bonePit.bufferResource);
+      expect(pipeBindGroup.getResource('uBonePitStorage')).toBe(view3d._meshPipe.bonePit.bufferResource);
       expect(afterGrowth, 'a bundle left alone keeps drawing from the retired buffer').toBe(all);
       expect(await bundlesRecorded(app, () => app.render()), 'growth re-records each bundle once').toBe(0);
     } finally {

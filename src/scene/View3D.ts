@@ -12,7 +12,6 @@ import type {
 import { Color, CubeTexture, definedProps, Matrix, ObservablePoint, Point, ViewContainer } from 'pixi.js';
 
 import type { Scene3DSource } from '../assets/Scene3DSource';
-import { BonePit } from '../core/buffers/BonePit';
 import type { DrawPipe } from '../core/DrawPipe';
 import { LightDataList } from '../core/LightDataList';
 import { MAX_LIGHTS } from '../core/lightLimits';
@@ -41,7 +40,6 @@ import { Vector3 } from '../math/vector/Vector3';
 import type { Pass3D } from '../post-processing/Pass3D';
 import type { Destroy3DOptions } from '../utils/Destroy3DOptions';
 import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
-import { UnstableList } from '../utils/UnstableList';
 import { warnOnce } from '../utils/warnOnce';
 import { BatchedMesh3D } from './BatchedMesh3D';
 import { Camera3D } from './cameras/Camera3D';
@@ -716,12 +714,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public _envBit: ShaderBit = envSourceDefaultBit;
 
   /**
-   * Every mesh in the scene, dense; the mesh pipe's `meshSlots` holds them by slot
-   * @internal
-   */
-  public meshes = new UnstableList<Mesh3D>('_allMeshIndex');
-
-  /**
    * The view's own pipe for its meshes and batches, made with the view; its `init` makes the half that draws
    *
    * `destroy` destroys it after pixi's own `destroy`, which calls `unload` again.
@@ -781,19 +773,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    * @internal
    */
   public _hasShadows = false;
-  /** @internal */
-  public _bonePit = new BonePit();
-
-  /** @internal */
-  public _lastBonePitBufferVersion = 0;
-
-  /**
-   * A watermark of its own, apart from `View3DGlobalData.lastAtlasBufferVersion`: with one shared
-   * watermark, whichever check read it first would hide the change from the other
-   * @internal
-   */
-  public _lastAtlasBufferVersion = 0;
-
   /**
    * Transform update queue, bucketed by `_relativeSceneDepth` so parents update before children
    * @internal
@@ -1627,7 +1606,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     if (child instanceof BatchedMesh3D) {
       this._meshPipe.attach(child);
     } else if (child instanceof Mesh3D) {
-      this.meshes.add(child);
       this._meshPipe.attach(child);
     } else if (child instanceof Light) {
       this.lights.push(child);
@@ -1658,7 +1636,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     if (child instanceof BatchedMesh3D) {
       this._meshPipe.detach(child);
     } else if (child instanceof Mesh3D) {
-      this.meshes.remove(child);
       this._meshPipe.detach(child);
     } else if (child instanceof Light) {
       const index = this.lights.indexOf(child);
@@ -1940,8 +1917,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       light.refreshShadows();
     }
 
-    this._bonePit.unload();
-
     if (this._passesInitialized) this._teardownGraph();
 
     this._initializedPipes.clear();
@@ -1985,13 +1960,10 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
     if (this._passesInitialized && this._graph) this._graph.destroy();
 
-    this._bonePit.destroy();
-
     for (let i = 0; i < this._pipes.length; i++) {
       if (pipeOwners.get(this._pipes[i]) === this) pipeOwners.delete(this._pipes[i]);
     }
 
-    (this.meshes as UnstableList<Mesh3D> | null) = null;
     (this._childrenToUpdate as View3D['_childrenToUpdate'] | null) = null;
     (this._renderablesToUpdate as View3D['_renderablesToUpdate'] | null) = null;
 

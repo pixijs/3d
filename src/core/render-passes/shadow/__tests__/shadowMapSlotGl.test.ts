@@ -47,7 +47,9 @@ describe('GL global bind group shadow slot, which only the shadow pass binds, so
 
       app.render();
       expect(group.getResource(shadowMap), 'no light claims a slot, so the pass never runs').toBe(DEPTH_EMPTY.source);
-      expect(view3d._meshPipe.backend!.bindGroup.getResource('uBonePitTexture')).toBe(view3d._bonePit.texture.source);
+      expect(view3d._meshPipe.backend!.bindGroup.getResource('uBonePitTexture')).toBe(
+        view3d._meshPipe.bonePit.texture.source,
+      );
 
       const caster = new Mesh3D({
         geometry: new CubeGeometry({ width: 1, height: 1, depth: 1 }),

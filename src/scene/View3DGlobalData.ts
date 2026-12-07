@@ -17,7 +17,7 @@ export class View3DGlobalData<TExtra extends Record<string, UniformData> = Recor
 
   /** Last-seen `bufferVersion` of each shared store; `-1` makes the first render rebuild the draw caches */
   public lastMaterialStoreBufferVersion = -1;
-  /** Separate from `View3D._lastAtlasBufferVersion` on purpose; that field says why */
+  /** Separate from `MeshPipe`'s own atlas watermark on purpose; that field says why */
   public lastAtlasBufferVersion = -1;
   public lastMorphStoreBufferVersion = -1;
   public lastGeometryStoreBufferVersion = -1;

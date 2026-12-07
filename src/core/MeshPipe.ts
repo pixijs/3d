@@ -11,6 +11,7 @@ import { UnstableList } from '../utils/UnstableList';
 import { Mesh3DBatch } from './batcher/Mesh3DBatch';
 import type { Mesh3DData } from './batcher/Mesh3DData';
 import { updateMesh3DKeys } from './batcher/updateMesh3DKeys';
+import { BonePit } from './buffers/BonePit';
 import { MESH3D_LANE_GEOMETRY, MESH3D_LANE_MATERIAL, MESH3D_STORE_STRIDE } from './buffers/Mesh3DDataStoreBuffer';
 import { DrawModeBit } from './DrawPipe';
 import type { DrawPipe, PipeDraw } from './DrawPipe';
@@ -80,14 +81,17 @@ let shaderVersionCount = 0;
 /**
  * A view's meshes, and the pipe that draws them
  *
- * This half is made with the view and needs no renderer: the batches, the mesh lists, what attaches to them and the
- * mesh half of the frame's update. Its backend, made in `init`, draws.
+ * This half is made with the view and needs no renderer: the batches, the mesh lists, the bone pit, what attaches to
+ * them and the mesh half of the frame's update. Its backend, made in `init`, draws.
  * @internal
  */
 export class MeshPipe implements DrawPipe {
   public readonly modes = DrawModeBit.DEPTH | DrawModeBit.SHADED;
 
   public readonly view3d: View3D;
+
+  /** Every mesh in the scene, dense; `meshSlots` holds them by slot */
+  public readonly meshes = new UnstableList<Mesh3D>('_allMeshIndex');
 
   /** Indices never move, since ID buffers and store rows refer to a mesh by its slot */
   public readonly meshSlots = new StableList<Mesh3D>();
@@ -105,6 +109,9 @@ export class MeshPipe implements DrawPipe {
     items: this.meshSlots.items as Mesh3DData[],
   });
 
+  /** Every skinned mesh's bones, refilled each frame */
+  public readonly bonePit = new BonePit();
+
   /** `[0]` is always the scene batch, and user batches follow */
   public readonly batches: Mesh3DBatch[] = [this.sceneBatch];
 
@@ -119,6 +126,14 @@ export class MeshPipe implements DrawPipe {
    * entry (`MeshPassCache.isStaleFor`) goes stale on a change or a move to another view
    */
   public shaderVersion = ++shaderVersionCount;
+
+  private _lastBonePitBufferVersion = 0;
+
+  /**
+   * A watermark of its own, apart from `View3DGlobalData.lastAtlasBufferVersion`: with one shared watermark, whichever
+   * check read it first would hide the change from the other
+   */
+  private _lastAtlasBufferVersion = 0;
 
   constructor(view3d: View3D) {
     this.view3d = view3d;
@@ -138,6 +153,7 @@ export class MeshPipe implements DrawPipe {
       return;
     }
 
+    this.meshes.add(node);
     this.meshSlots.add(node);
     node._sceneBatch = this.sceneBatch;
 
@@ -165,6 +181,7 @@ export class MeshPipe implements DrawPipe {
       return;
     }
 
+    this.meshes.remove(node);
     const slotIndex = this.meshSlots.getIndex(node);
     this.sceneBatch.setPassesAt(slotIndex, 0);
 
@@ -277,7 +294,7 @@ export class MeshPipe implements DrawPipe {
   /** Refills each user batch's `_dirtyIndices` from the start, since appending every index could run past its end */
   public onShaderSettingsChanged(): void {
     this.shaderVersion = ++shaderVersionCount;
-    const meshes = this.view3d.meshes.items;
+    const meshes = this.meshes.items;
     for (let i = 0; i < meshes.length; i++) meshes[i]._markBatchDirty();
 
     const batches = this.batches;
@@ -311,7 +328,7 @@ export class MeshPipe implements DrawPipe {
     }
   }
 
-  /** Frees the batches' GPU state and the backend, which the next `init` makes again */
+  /** Frees the batches' GPU state, the backend and the bone pit's buffers, which the next render makes again */
   public unload(): void {
     const batches = this.batches;
 
@@ -319,6 +336,7 @@ export class MeshPipe implements DrawPipe {
 
     this.backend?.destroy();
     this.backend = null;
+    this.bonePit.unload();
   }
 
   /** The view calls it once its scene has detached through it, and after the last of its `unload` calls */
@@ -330,7 +348,9 @@ export class MeshPipe implements DrawPipe {
     }
 
     this.sceneBatch.destroy();
+    this.bonePit.destroy();
 
+    (this.meshes as UnstableList<Mesh3D> | null) = null;
     this.meshSlots.items.length = 0;
     this.meshSlots.count = 0;
     (this.skinnedMeshes as UnstableList<Mesh3D> | null) = null;
@@ -343,7 +363,7 @@ export class MeshPipe implements DrawPipe {
    * bakes the base is re-emitted when it moves
    */
   private _refillBonePit(): void {
-    const bonePit = this.view3d._bonePit;
+    const bonePit = this.bonePit;
     bonePit.clear();
     const skinnedMeshes = this.skinnedMeshes.items;
     for (let i = 0; i < skinnedMeshes.length; i++) {
@@ -489,11 +509,10 @@ export class MeshPipe implements DrawPipe {
    * after the batch walks, so this frame's allocations are in place
    */
   private _restampMorphedGeometry(pipe: View3DPipeGpu | View3DPipeGl): void {
-    const view3d = this.view3d;
     const geomStore = pipe.geometryDataStoreBuffer;
     const atlasBufferVersion = pipe.atlasPool.bufferVersion;
-    if (view3d._lastAtlasBufferVersion !== atlasBufferVersion) {
-      view3d._lastAtlasBufferVersion = atlasBufferVersion;
+    if (this._lastAtlasBufferVersion !== atlasBufferVersion) {
+      this._lastAtlasBufferVersion = atlasBufferVersion;
       const morphedMeshes = this.morphedMeshes.items;
       for (let i = 0; i < morphedMeshes.length; i++) geomStore.set(morphedMeshes[i].geometry);
     }
@@ -526,9 +545,8 @@ export class MeshPipe implements DrawPipe {
     if (pass._updatesViewKey) list.view.updateKey(item.uid, item._sortKey);
   }
 
-  /** Covers the view's own stores; `detectSharedCacheInvalidation` covers the shared atlas, material and morph stores */
+  /** Covers the pipe's own stores; `detectSharedCacheInvalidation` covers the shared atlas, material and morph stores */
   private _invalidateGrownStores(): void {
-    const view3d = this.view3d;
     for (let b = 0; b < this.batches.length; b++) {
       const batch = this.batches[b];
       const storeVersion = batch.storeBuffer.bufferVersion;
@@ -537,10 +555,10 @@ export class MeshPipe implements DrawPipe {
         batch.invalidateDrawCaches();
       }
     }
-    const boneVersion = view3d._bonePit.bufferVersion;
-    if (view3d._lastBonePitBufferVersion !== boneVersion) {
-      view3d._lastBonePitBufferVersion = boneVersion;
-      view3d._invalidateDrawCaches();
+    const boneVersion = this.bonePit.bufferVersion;
+    if (this._lastBonePitBufferVersion !== boneVersion) {
+      this._lastBonePitBufferVersion = boneVersion;
+      this.invalidateDrawCaches();
     }
   }
 }

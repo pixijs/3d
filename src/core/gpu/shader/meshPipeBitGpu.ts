@@ -1,8 +1,8 @@
 import { BindGroup } from 'pixi.js';
 
-import type { View3D } from '../../../scene/View3D';
 import type { Mesh3DData } from '../../batcher/Mesh3DData';
 import { EMPTY_BUFFER_RESOURCE } from '../../buffers/emptyBufferResource';
+import type { MeshPipe } from '../../MeshPipe';
 import { getPositionBit } from '../../shader/bits/positionBit';
 import {
   BoneMatrixStruct,
@@ -70,11 +70,11 @@ export function meshPipeTrailingBitsGpu(mesh: Mesh3DData): readonly ShaderBit[] 
  * `uInstanceStorage` is the slot `instanceAccessPlugin` declares, only in shaders that read it
  * @internal
  */
-export function createMeshPipeBindGroupGpu(view3d: View3D): BindGroup {
+export function createMeshPipeBindGroupGpu(meshPipe: MeshPipe): BindGroup {
   return new BindGroup({
     uRenderableStorage: EMPTY_BUFFER_RESOURCE,
     uRenderableInstanceStorage: EMPTY_BUFFER_RESOURCE,
-    uBonePitStorage: view3d._bonePit.bufferResource,
+    uBonePitStorage: meshPipe.bonePit.bufferResource,
     uMorphStorage: EMPTY_BUFFER_RESOURCE,
     uGeometryStorage: EMPTY_BUFFER_RESOURCE,
     uInstanceStorage: EMPTY_BUFFER_RESOURCE,

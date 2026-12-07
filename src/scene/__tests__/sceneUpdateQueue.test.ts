@@ -18,7 +18,7 @@ const SIZE = 64;
 
 function staleMeshes(view3d: View3D): string[] {
   const stale: string[] = [];
-  for (const mesh of view3d.meshes.items) {
+  for (const mesh of view3d._meshPipe.meshes.items) {
     const inPass = mesh._lastRenderPass !== 0;
     if (mesh.renderPassMask !== mesh._lastRenderPass) stale.push(`${mesh.label}: membership`);
     if (mesh._worldVisible !== mesh._lastWorldVisible) stale.push(`${mesh.label}: visibility`);

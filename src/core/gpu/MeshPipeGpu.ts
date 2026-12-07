@@ -40,7 +40,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
     this._view3d = meshPipe.view3d;
     this._viewPipe = viewPipe;
     this._indirectFirstInstance = viewPipe.renderer.gpu.device.features.has('indirect-first-instance');
-    this.bindGroup = createMeshPipeBindGroupGpu(this._view3d);
+    this.bindGroup = createMeshPipeBindGroupGpu(meshPipe);
   }
 
   /** The pipeline key of the mesh's entry for the pass, from pixi: the batcher splits its runs on it */
@@ -154,11 +154,10 @@ export class MeshPipeGpu implements MeshPipeBackend {
 
   /** Re-binds the stores every frame, after the scene update may have grown them */
   public update(): void {
-    const view3d = this._view3d;
     const viewPipe = this._viewPipe;
     const pipeBindGroup = this.bindGroup;
 
-    pipeBindGroup.setResource(view3d._bonePit.bufferResource, 'uBonePitStorage');
+    pipeBindGroup.setResource(this._meshPipe.bonePit.bufferResource, 'uBonePitStorage');
     pipeBindGroup.setResource(viewPipe._morphStoreBuffer.bufferResource, 'uMorphStorage');
     pipeBindGroup.setResource(viewPipe.geometryDataStoreBuffer.bufferResource, 'uGeometryStorage');
   }

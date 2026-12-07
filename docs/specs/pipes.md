@@ -191,7 +191,7 @@ Changes:
 - The "no meshes" early return in both `execute` methods stays as written. It runs before `updateView3DScene` fills the draw lists, so a check of pass membership can't answer it. A newly attached mesh has no list yet, and an attached batch with no active slot still lets the sky draw.
 - The shadow fit asks for the count before the bounds, and skips the walk over every renderable once a large scene's box is frozen. Two methods keep that.
 - The render graph's loop over `_meshBatches` becomes `invalidateBundleCaches(pass.bit)` on each pipe.
-- Scene membership stays on `View3D`: the scene batch, the batch list, the mesh slots, the skinned and morphed lists, and `_bonePit`. The mesh pipe reads them. The batching move of 5 December put all but the bone pit in `MeshPipe`. `Mesh3DBatch`, `DrawList`, `DrawCommandList` and both batchers keep their code. `CullResults` changes in one place: `trim(count)` replaces `remove(batch, index)`.
+- Scene membership stays on `View3D`: the scene batch, the batch list, the mesh slots, the skinned and morphed lists, and the bone pit. The mesh pipe reads them. The batching move of 5 December put all but the bone pit in `MeshPipe`, and step 1 of [mesh-pipe-state.md](mesh-pipe-state.md) moved the bone pit too. `Mesh3DBatch`, `DrawList`, `DrawCommandList` and both batchers keep their code. `CullResults` changes in one place: `trim(count)` replaces `remove(batch, index)`.
 
 `view3d._pipes` stays `@internal`, in this step and after it. 4a makes `DrawPipe` public, with docs and an example, and lets a view take pipes through an option.
 

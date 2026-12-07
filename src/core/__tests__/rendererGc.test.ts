@@ -161,7 +161,7 @@ interface GcResource extends GcClocked {
 function engineResources(app: Application<Renderer>, view3d: View3D): GcResource[] {
   const pipe = (app.renderer.renderPipes as unknown as Record<string, View3DPipeGl>).view3d;
   const stores = [
-    view3d._bonePit,
+    view3d._meshPipe.bonePit,
     view3d._meshPipe.sceneBatch.storeBuffer,
     pipe.geometryDataStoreBuffer,
     pipe._morphStoreBuffer,

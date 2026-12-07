@@ -332,10 +332,10 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const second = skinnedQuad(300, 0x0000ff);
         second.position.set(1.2, 0, 0);
         view3d.root.addChild(second);
-        const version = view3d._bonePit.bufferVersion;
+        const version = view3d._meshPipe.bonePit.bufferVersion;
         pixels = await renderFrame(app);
 
-        expect(view3d._bonePit.bufferVersion).toBeGreaterThan(version);
+        expect(view3d._meshPipe.bonePit.bufferVersion).toBeGreaterThan(version);
         expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
         expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 0, 255]);
 

@@ -37,7 +37,7 @@ function gpuCopyCount(...resources: (GpuResident | null | undefined)[]): number 
 }
 
 function storeResidency(view3d: View3D, batches: Mesh3DBatch[]): number {
-  const stores = [view3d._bonePit, ...batches.map((batch) => batch.storeBuffer)];
+  const stores = [view3d._meshPipe.bonePit, ...batches.map((batch) => batch.storeBuffer)];
 
   return gpuCopyCount(
     ...stores.flatMap((store) => {
@@ -369,7 +369,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       await withApp('view-unload-retired', (app) => {
         const { view3d } = buildScene(app);
 
-        const bonePit = view3d._bonePit as unknown as { _retiredBuffers: unknown[] };
+        const bonePit = view3d._meshPipe.bonePit as unknown as { _retiredBuffers: unknown[] };
         const store = view3d._meshPipe.sceneBatch.storeBuffer as unknown as {
           _retiredBuffers: unknown[];
           _retiredTextures: unknown[];

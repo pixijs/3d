@@ -124,11 +124,10 @@ export class MeshPipeGl implements MeshPipeBackend {
 
   /** Re-binds the bone pit and the stores every frame, to pick up a texture that growth replaced */
   public update(): void {
-    const view3d = this._view3d;
     const viewPipe = this._viewPipe;
     const pipeBindGroup = this.bindGroup;
 
-    pipeBindGroup.setResource(view3d._bonePit.texture.source, 'uBonePitTexture');
+    pipeBindGroup.setResource(this._meshPipe.bonePit.texture.source, 'uBonePitTexture');
     pipeBindGroup.setResource(viewPipe._morphStoreBuffer.texture.source, 'uMorphTexture');
     pipeBindGroup.setResource(viewPipe.geometryDataStoreBuffer.texture.source, 'uGeometryTexture');
   }
