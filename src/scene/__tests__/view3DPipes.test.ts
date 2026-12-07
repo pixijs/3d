@@ -445,20 +445,20 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       }
     });
 
-    it('inits a pipe added after the first render, before its update, and again after an unload', async () => {
+    it('inits a pipe on its first render, before its update, and again after an unload', async () => {
       const app = await getApp<Renderer>({
         id: `view3d-pipes-init-${preference}`,
         appOptions: { preference, width: SIZE, height: SIZE, autoStart: false },
       });
 
       try {
-        const view3d = new View3D({ width: SIZE, height: SIZE });
+        const pipe = new InitPipe();
+        const view3d = new View3D({ width: SIZE, height: SIZE, pipes: [pipe] });
         view3d.camera.position.set(0, 0, 5);
         app.stage.addChild(view3d);
-        await renderFrame(app);
 
-        const pipe = new InitPipe();
-        view3d._pipes.push(pipe);
+        expect(pipe.calls, 'nothing runs before the first render').toEqual([]);
+
         const pixels = await renderFrame(app);
 
         expect([...pixels.subarray(CENTER, CENTER + 4)]).toEqual(MAGENTA);
@@ -491,7 +491,8 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         await renderFrame(app);
 
         first.destroy({ children: true });
-        second._pipes.push(owned);
+        const third = new View3D({ width: SIZE, height: SIZE, pipes: [owned] });
+        app.stage.addChild(third);
         await renderFrame(app);
 
         expect(
@@ -499,13 +500,14 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           'a destroyed view no longer holds its pipes',
         ).toHaveLength(2);
 
-        const third = new View3D({ width: SIZE, height: SIZE, pipes: [owned] });
-        app.stage.addChild(third);
+        const fourth = new View3D({ width: SIZE, height: SIZE, pipes: [owned] });
+        app.stage.addChild(fourth);
 
         expect(() => app.render()).toThrow('another view already draws this one');
 
         second.destroy({ children: true });
         third.destroy({ children: true });
+        fourth.destroy({ children: true });
       } finally {
         app.destroy();
       }

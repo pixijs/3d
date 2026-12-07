@@ -93,7 +93,8 @@ frame('grass', {
         })
       : null;
 
-    // A view takes its pipes at construction, and the bench's stage made this one, so the field joins its list.
+    // A view takes its pipes at construction, but benchy's stage made this one before `create` knew the rung, and
+    // its options are one object for every rung, so the field joins the list. It has no `id`, so no node routing misses it.
     if (grass) view._pipes.push(grass);
 
     return {
