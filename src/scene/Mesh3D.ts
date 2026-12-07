@@ -7,7 +7,9 @@ import { RenderPassBit } from '../core/render-passes/RenderPass';
 import type { HitVolume3D } from '../events/HitResult3D';
 import { resolveHitVolume } from '../events/resolveHitVolume';
 import { Geometry3D } from '../geometry/Geometry3D';
+import type { GeometryUser } from '../geometry/Geometry3D';
 import { BaseMaterial3D } from '../materials/BaseMaterial3D';
+import type { MaterialUser } from '../materials/BaseMaterial3D';
 import { Sphere } from '../math/shapes/Sphere';
 import type { Destroy3DOptions } from '../utils/Destroy3DOptions';
 import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
@@ -170,7 +172,7 @@ export interface Mesh3DOptions extends Container3DOptions {
  * @category scene
  * @standard
  */
-export class Mesh3D extends Container3D implements Mesh3DData {
+export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, GeometryUser {
   /**
    * Defaults for every new `Mesh3D`; an option passed as `undefined` keeps its default
    * @example
@@ -246,12 +248,10 @@ export class Mesh3D extends Container3D implements Mesh3DData {
   public _batchDirty = true;
 
   /** @internal */
-  // unused-internal-disable-next-line -- `Geometry3D._meshes` reads and writes it through its UnstableList index key
-  public _geometryMeshIndex = -1;
+  public _geometryUserIndex = -1;
 
   /** @internal */
-  // unused-internal-disable-next-line -- `BaseMaterial3D._meshes` reads and writes it through its UnstableList index key
-  public _materialMeshIndex = -1;
+  public _materialUserIndex = -1;
 
   /** @internal */
   public _lastRenderPass = 0;
@@ -372,9 +372,9 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    */
   set geometry(value: Geometry3D) {
     if (this._geometry === value) return;
-    if (this._view3d) {
-      this._geometry._meshes.remove(this);
-      value._meshes.add(this);
+    if (this._geometryUserIndex !== -1) {
+      this._geometry._users.remove(this);
+      value._users.add(this);
     }
     this._geometry = value;
     this._markBatchDirty();
@@ -428,9 +428,9 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    */
   set material(value: BaseMaterial3D) {
     if (this._material === value) return;
-    if (this._view3d) {
-      this._material._meshes.remove(this);
-      value._meshes.add(this);
+    if (this._materialUserIndex !== -1) {
+      this._material._users.remove(this);
+      value._users.add(this);
     }
     this._material = value;
     this._markBatchDirty();
@@ -453,6 +453,20 @@ export class Mesh3D extends Container3D implements Mesh3DData {
   public _markStoreDirty(): void {
     this._storeDirty = true;
     this._queueRenderableUpdate();
+  }
+
+  /** @internal */
+  public _onMaterialChanged(change: 'descriptor' | 'passes'): void {
+    if (change === 'descriptor') {
+      this._markBatchDirty();
+    } else {
+      this._queueRenderableUpdate();
+    }
+  }
+
+  /** @internal */
+  public _onGeometryChanged(): void {
+    this._markBatchDirty();
   }
 
   /**
@@ -705,8 +719,8 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     this._passCache = Object.create(null);
     this._storeIndex = -1;
     this._allMeshIndex = -1;
-    this._geometry._meshes.remove(this);
-    this._material._meshes.remove(this);
+    this._geometry._users.remove(this);
+    this._material._users.remove(this);
     this._skinnedMeshIndex = -1;
     this._morphedMeshIndex = -1;
 

@@ -2,7 +2,6 @@ import { BindGroup, Color, definedProps, Matrix, NOOP, State, Texture, warn } fr
 import type { BufferResource, ColorSource, TextureDestroyOptions, TextureSource, Topology, TypeOrBool } from 'pixi.js';
 
 import { textureSetId } from '../core/batcher/textureSetId';
-import type { DrawPipe } from '../core/DrawPipe';
 import { passBitRegistry } from '../core/render-passes/passBitRegistry';
 import { RenderPassBit } from '../core/render-passes/RenderPass';
 import { materialLayoutBit } from '../core/shader/bits/materialBindingsBit';
@@ -12,7 +11,6 @@ import type { ShaderBit } from '../core/shader/ShaderBit';
 import { ShaderDescriptor } from '../core/shader/ShaderDescriptor';
 import type { ShaderDescriptorOptions } from '../core/shader/ShaderDescriptor';
 import { SHARED_DEFAULT_TEXTURES } from '../core/textures/DefaultTextures';
-import type { Mesh3D } from '../scene/Mesh3D';
 import type { View3D } from '../scene/View3D';
 import { copyState } from '../utils/copyState';
 import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
@@ -377,6 +375,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 const BASE_OWNED_FIELDS = new Set(['baseColor', 'displayBaseColor', 'alphaCutoff', 'uvTransformRow0', 'uvOffset']);
 
 /**
+ * What draws a material and hears when it changes: a mesh, or a pipe such as `GrassPipe`
+ * @internal
+ */
+export interface MaterialUser {
+  /** Its place in the material's `_users`; -1 while it's in none */
+  _materialUserIndex: number;
+  /** `'descriptor'`: what the material's shader is made of changed; `'passes'`: the material left a pass */
+  _onMaterialChanged(change: 'descriptor' | 'passes'): void;
+}
+
+/**
  * Base class for all 3D materials
  *
  * Holds what every material shares: base colour and alpha, the alpha mode, render state, texture
@@ -527,17 +536,11 @@ export class BaseMaterial3D<
   public _passBit: number = RenderPassBit.OPAQUE;
 
   /**
-   * The scene meshes drawing this material; batch slots aren't listed
+   * What draws this material and hears when it changes: the meshes the mesh pipe holds, and `GrassPipe` from its `init`
+   * to its `unload`; batch slots aren't listed
    * @internal
    */
-  public readonly _meshes = new UnstableList<Mesh3D>('_materialMeshIndex');
-
-  /**
-   * The pipes drawing this material, which `_markDescriptorDirty` tells as it tells `_meshes`; `GrassPipe` joins in
-   * `init` and leaves in `unload`
-   * @internal
-   */
-  public readonly _pipes = new Set<DrawPipe>();
+  public readonly _users = new UnstableList<MaterialUser>('_materialUserIndex');
 
   /**
    * First texel of the material's place in its store, `-1` while it has none
@@ -1066,15 +1069,14 @@ export class BaseMaterial3D<
     const bit = passBitRegistry.get(name);
     if (bit === undefined || (this._passBit & bit) === 0) return;
     this._passBit &= ~bit;
-    const meshes = this._meshes.items;
-    for (let i = 0; i < meshes.length; i++) meshes[i]._queueRenderableUpdate();
+    const users = this._users.items;
+    for (let i = 0; i < users.length; i++) users[i]._onMaterialChanged('passes');
   }
 
   private _markDescriptorDirty(): void {
     this._descriptorDirtyId++;
-    const meshes = this._meshes.items;
-    for (let i = 0; i < meshes.length; i++) meshes[i]._markBatchDirty();
-    for (const pipe of this._pipes) pipe.onShaderSettingsChanged?.();
+    const users = this._users.items;
+    for (let i = 0; i < users.length; i++) users[i]._onMaterialChanged('descriptor');
   }
 
   /**
@@ -1553,10 +1555,8 @@ export class BaseMaterial3D<
     this._uploadQueue?.remove(this);
     this._uploadQueue = null;
     this._storeQueued = false;
-    // oxlint-disable-next-line pixijs-3d/destroy-release -- a mesh still using the destroyed material removes itself from this list when it detaches or swaps material, and clear() resets its index so that remove is a no-op
-    this._meshes.clear();
-    // oxlint-disable-next-line pixijs-3d/destroy-release -- a pipe still drawing the destroyed material deletes itself from this set on unload
-    this._pipes.clear();
+    // oxlint-disable-next-line pixijs-3d/destroy-release -- a user still drawing the destroyed material removes itself from this list when it detaches, swaps material or unloads, and clear() resets its index so that remove is a no-op
+    this._users.clear();
     this._uniformResource?.destroy(false);
     this._uniformResource = null;
 

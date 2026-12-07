@@ -5,7 +5,6 @@ import type { GeometryDataStoreBuffer } from '../core/buffers/GeometryDataStoreB
 import type { MorphStoreBuffer } from '../core/buffers/MorphStoreBuffer';
 import { Box } from '../math/shapes/Box';
 import { Sphere } from '../math/shapes/Sphere';
-import type { Mesh3D } from '../scene/Mesh3D';
 import { UnstableList } from '../utils/UnstableList';
 import type { GeometryAllocation } from './GeometryAtlas';
 import { TriangleBvh } from './TriangleBvh';
@@ -298,6 +297,16 @@ export interface Geometry3DOptions {
 }
 
 /**
+ * What draws a geometry and hears when its GPU data goes: a mesh
+ * @internal
+ */
+export interface GeometryUser {
+  /** Its place in the geometry's `_users`; -1 while it's in none */
+  _geometryUserIndex: number;
+  _onGeometryChanged(): void;
+}
+
+/**
  * A mesh's vertex and index data: positions plus optional normals, UVs, tangents, colours and
  * skinning data, in separate buffers or interleaved in one
  *
@@ -418,10 +427,10 @@ export class Geometry3D extends Geometry {
   public _atlasVacated = false;
 
   /**
-   * The meshes in a scene that draw this geometry; batch slots aren't listed
+   * What draws this geometry and hears when its GPU data goes: the meshes the mesh pipe holds; batch slots aren't listed
    * @internal
    */
-  public readonly _meshes = new UnstableList<Mesh3D>('_geometryMeshIndex');
+  public readonly _users = new UnstableList<GeometryUser>('_geometryUserIndex');
 
   /**
    * Row in the renderer's `GeometryDataStoreBuffer`; -1 until the store assigns one
@@ -711,8 +720,8 @@ export class Geometry3D extends Geometry {
 
     super.unload();
     this._bvh = null;
-    // oxlint-disable-next-line pixijs-3d/destroy-release -- a mesh still using the destroyed geometry removes itself from this list when it detaches or swaps geometry, and clear() resets its index so that remove is a no-op
-    this._meshes.clear();
+    // oxlint-disable-next-line pixijs-3d/destroy-release -- a user still drawing the destroyed geometry removes itself from this list when it detaches or swaps geometry, and clear() resets its index so that remove is a no-op
+    this._users.clear();
     this._destroyed = true;
 
     super.destroy(destroyBuffers);
@@ -748,8 +757,8 @@ export class Geometry3D extends Geometry {
 
     if (allocation === null && !this.dynamic) return;
 
-    const meshes = this._meshes.items;
-    for (let i = 0; i < meshes.length; i++) meshes[i]._markBatchDirty();
+    const users = this._users.items;
+    for (let i = 0; i < users.length; i++) users[i]._onGeometryChanged();
   }
 
   /**

@@ -169,8 +169,8 @@ export class MeshPipe implements DrawPipe {
     if (node._morph) {
       this.morphedMeshes.add(node);
     }
-    node.geometry._meshes.add(node);
-    node.material._meshes.add(node);
+    node.geometry._users.add(node);
+    node.material._users.add(node);
     node._markBatchDirty();
     node._markStoreDirty();
   }
@@ -193,8 +193,8 @@ export class MeshPipe implements DrawPipe {
 
     this.meshSlots.remove(node);
     this.sceneBatch.storeBuffer.remove(node);
-    node.geometry._meshes.remove(node);
-    node.material._meshes.remove(node);
+    node.geometry._users.remove(node);
+    node.material._users.remove(node);
     node._lastWorldVisible = 1;
     node._lastBonePitIndex = -1;
     node._sceneBatch = null;

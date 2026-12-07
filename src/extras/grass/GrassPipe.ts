@@ -199,6 +199,10 @@ export class GrassPipe implements DrawPipe {
    * ```
    */
   public readonly material: BaseMaterial3D;
+
+  /** @internal */
+  public _materialUserIndex = -1;
+
   /**
    * The wind; change its fields at any time
    * @example
@@ -337,7 +341,7 @@ export class GrassPipe implements DrawPipe {
   public init(renderer: WebGLRenderer | WebGPURenderer): void {
     const blades = this._blades!;
 
-    this.material._pipes.add(this);
+    this.material._users.add(this);
 
     if (renderer.type === RendererType.WEBGPU) {
       this._gpu = new GrassDrawGpu(
@@ -409,6 +413,14 @@ export class GrassPipe implements DrawPipe {
     return this._drawCallCount;
   }
 
+  /**
+   * Drops the shaders when what the material is made of changes
+   * @internal
+   */
+  public _onMaterialChanged(change: 'descriptor' | 'passes'): void {
+    if (change === 'descriptor') this.onShaderSettingsChanged();
+  }
+
   /** @ignore */
   public onShaderSettingsChanged(): void {
     this._shaders = {};
@@ -430,7 +442,7 @@ export class GrassPipe implements DrawPipe {
    * @ignore
    */
   public unload(): void {
-    this.material._pipes.delete(this);
+    this.material._users.remove(this);
     this._shaders = {};
     this._gpu?.destroy();
     this._gl?.destroy();
