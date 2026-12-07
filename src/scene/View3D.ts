@@ -41,13 +41,12 @@ import type { Pass3D } from '../post-processing/Pass3D';
 import type { Destroy3DOptions } from '../utils/Destroy3DOptions';
 import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
 import { warnOnce } from '../utils/warnOnce';
-import { BatchedMesh3D } from './BatchedMesh3D';
 import { Camera3D } from './cameras/Camera3D';
 import { Container3D } from './Container3D';
 import { DirectionalLight } from './lights/DirectionalLight';
 import type { Hemisphere } from './lights/environment/Hemisphere';
 import { Light } from './lights/Light';
-import { Mesh3D } from './Mesh3D';
+import type { Mesh3D } from './Mesh3D';
 import { Model3D } from './Model3D';
 import type { Model3DOptions } from './Model3D';
 import { createDefaultGraph3D } from './utils/createDefaultGraph3D';
@@ -728,6 +727,9 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    */
   public readonly _pipes: DrawPipe[] = [this._meshPipe];
 
+  /** The pipes in `_pipes` that have an `id`, by it, for `_attach` to hand each node to */
+  private readonly _pipeById: Record<string, DrawPipe> = Object.create(null);
+
   /** The pipes `init` has run on since the last `unload`, which clears it so the next render runs it again */
   private readonly _initializedPipes = new Set<DrawPipe>();
 
@@ -781,7 +783,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
   /**
    * Meshes queued for the next scene update; only the first `index` entries are live, and the
-   * drain skips one that has left the view
+   * drain skips one the mesh pipe doesn't hold, such as one that left the view
    * @internal
    */
   public readonly _renderablesToUpdate: { list: Mesh3D[]; index: number } = { list: [], index: 0 };
@@ -829,6 +831,10 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     this._buildGraph = graph;
     if (passes) this._passes = passes.slice();
     if (pipes) this._pipes.push(...pipes);
+    for (let i = 0; i < this._pipes.length; i++) {
+      const pipe = this._pipes[i];
+      if (pipe.id !== undefined) this._pipeById[pipe.id] = pipe;
+    }
 
     if (fog) this.fog = fog;
 
@@ -1603,10 +1609,18 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       this._attach(children[i], childPickState);
     }
 
-    if (child instanceof BatchedMesh3D) {
-      this._meshPipe.attach(child);
-    } else if (child instanceof Mesh3D) {
-      this._meshPipe.attach(child);
+    const pipeId = child._renderPipeId;
+    if (pipeId !== null) {
+      const pipe = this._pipeById[pipeId];
+      if (pipe) {
+        child._pipe = pipe;
+        pipe.attach?.(child);
+      } else {
+        warnOnce(
+          `View3D.renderPipeId:${pipeId}`,
+          `View3D: no pipe of this view has the id '${pipeId}', so a node with that renderPipeId draws nothing.`,
+        );
+      }
     } else if (child instanceof Light) {
       this.lights.push(child);
     }
@@ -1622,8 +1636,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   }
 
   /**
-   * Unregisters `child` and its subtree; a mesh's `_lastWorldVisible` resets so one that comes back
-   * hidden still writes its store row. The root never detaches, so `destroy` frees its mesh lists and morph slot.
+   * Unregisters `child` and its subtree; the root never detaches, so `destroy` hands it to its pipe's `detach`
    * @internal
    */
   public _detach(child: Container3D) {
@@ -1633,10 +1646,10 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       this._detach(children[i]);
     }
 
-    if (child instanceof BatchedMesh3D) {
-      this._meshPipe.detach(child);
-    } else if (child instanceof Mesh3D) {
-      this._meshPipe.detach(child);
+    const pipe = child._pipe;
+    if (pipe) {
+      pipe.detach?.(child);
+      child._pipe = null;
     } else if (child instanceof Light) {
       const index = this.lights.indexOf(child);
 
@@ -1944,11 +1957,9 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     this.unload();
 
     const root = this.root;
-    if (root instanceof Mesh3D && !root.destroyed) {
-      root.geometry._meshes.remove(root);
-      root.material._meshes.remove(root);
-      root.didRenderableUpdate = false;
-      root._sceneBatch = null;
+    if (root._pipe && !root.destroyed) {
+      root._pipe.detach?.(root);
+      root._pipe = null;
     }
 
     if (resolveDestroy3DFlag(options, 'children')) {

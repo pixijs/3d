@@ -86,6 +86,8 @@ let shaderVersionCount = 0;
  * @internal
  */
 export class MeshPipe implements DrawPipe {
+  public readonly id = 'mesh';
+
   public readonly modes = DrawModeBit.DEPTH | DrawModeBit.SHADED;
 
   public readonly view3d: View3D;
@@ -393,7 +395,7 @@ export class MeshPipe implements DrawPipe {
     for (let i = 0; i < queuedCount; i++) {
       const renderable = queued[i];
       renderable.didRenderableUpdate = false;
-      if (renderable._view3d !== view3d) continue;
+      if (renderable._pipe !== this) continue;
 
       const material = renderable.material;
 

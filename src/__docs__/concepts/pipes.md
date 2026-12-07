@@ -112,6 +112,48 @@ The view treats its own mesh pipe and yours alike. Each pipe says where it draws
 
 A pipe that casts shadows also answers {@link DrawPipe#renderableCount | renderableCount} and {@link DrawPipe#renderableBounds | renderableBounds}, which a directional light reads to fit its shadow around what casts.
 
+## Scene nodes of your own
+
+A pipe can take nodes from the view's scene, as the view's mesh pipe takes its meshes. Give the pipe an {@link DrawPipe#id | id}, and give each node that {@link Container3D#renderPipeId | renderPipeId}; a `Mesh3D` takes it as an option. The view hands each such node to the pipe's {@link DrawPipe#attach | attach} when the node joins the scene, at any depth, and to {@link DrawPipe#detach | detach} when it leaves.
+
+```ts
+import type { Container3D } from '@pixi/3d';
+
+class MarkerPipe implements DrawPipe {
+  public readonly id = 'markers';
+  public readonly modes = DrawModeBit.SHADED;
+  private readonly _markers: Container3D[] = [];
+
+  public attach(node: Container3D): void {
+    this._markers.push(node);
+  }
+
+  public detach(node: Container3D): void {
+    this._markers.splice(this._markers.indexOf(node), 1);
+  }
+
+  public hasDraws(passBit: number): boolean {
+    return passBit === RenderPassBit.OPAQUE && this._markers.length > 0;
+  }
+
+  public draw(draw: PipeDraw, session: RenderSession): void {
+    // one instanced draw of every marker, at its worldTransform
+  }
+
+  public renderableCount(): number {
+    return 0;
+  }
+
+  public renderableBounds(): void {}
+}
+
+const view3d = new View3D({ pipes: [new MarkerPipe()] });
+
+view3d.root.addChild(new Mesh3D({ geometry, material, renderPipeId: 'markers' }));
+```
+
+The mesh pipe's id is `'mesh'`, which every `Mesh3D` and `BatchedMesh3D` has unless you name another. A node whose id names no pipe of its view stays in the scene and draws nothing, and the view warns once.
+
 ## A compute pass of your own
 
 On WebGPU a pipe can run its own compute pass each frame, on the device pixi already holds, `renderer.gpu.device`. Grass culls its patches this way.

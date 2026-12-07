@@ -1,5 +1,6 @@
 import { assignWithIgnore, DEG_TO_RAD, EventEmitter } from 'pixi.js';
 
+import type { DrawPipe } from '../core/DrawPipe';
 import { Matrix4 } from '../math/matrix/Matrix4';
 import { ObservableQuaternion } from '../math/rotation/ObservableQuaternion';
 import { Quaternion } from '../math/rotation/Quaternion';
@@ -461,6 +462,15 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   /** @internal */
   public _view3d: View3D | null = null;
 
+  /** @internal */
+  public _renderPipeId: string | null = null;
+
+  /**
+   * The pipe the view handed this node to, from its `attach` to its `detach`
+   * @internal
+   */
+  public _pipe: DrawPipe | null = null;
+
   /**
    * A fixed local-space box measured in place of this container and its subtree, or `null` to
    * measure the geometry
@@ -534,6 +544,18 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
     if (depth !== undefined) this.depth = depth;
 
     parent?.addChild(this);
+  }
+
+  /**
+   * The {@link DrawPipe#id | id} of the view's pipe that draws this node, or `null` when the node draws nothing itself
+   *
+   * A {@link Mesh3D} and a {@link BatchedMesh3D} have `'mesh'`, the view's own mesh pipe, and a mesh can name another
+   * pipe in its {@link Mesh3DOptions#renderPipeId | options}. A node whose id names no pipe of its view stays in the
+   * scene and draws nothing, and the view warns once.
+   * @advanced
+   */
+  public get renderPipeId(): string | null {
+    return this._renderPipeId;
   }
 
   /**

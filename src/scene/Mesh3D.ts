@@ -126,6 +126,12 @@ export interface Mesh3DOptions extends Container3DOptions {
    * ```
    */
   billboardMode?: BillboardMode;
+  /**
+   * The {@link DrawPipe#id | id} of the view's pipe that draws the mesh; see {@link Container3D#renderPipeId}
+   * @default 'mesh'
+   * @advanced
+   */
+  renderPipeId?: string | null;
 }
 
 /**
@@ -296,6 +302,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
       receiveShadow,
       billboardMode,
       weights,
+      renderPipeId = 'mesh',
       hitVolume,
       width,
       height,
@@ -309,6 +316,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
 
     super({ label: 'Mesh3D', ...rest });
 
+    this._renderPipeId = renderPipeId;
     this._geometry = geometry;
     this._material = material;
     this._updatePlaceholderMask();

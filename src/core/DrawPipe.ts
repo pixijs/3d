@@ -2,6 +2,7 @@ import type { WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import type { Frustum } from '../math/misc/Frustum';
 import type { Box } from '../math/shapes/Box';
+import type { Container3D } from '../scene/Container3D';
 import type { View3D } from '../scene/View3D';
 import type { CameraData } from './CameraData';
 import type { CullResults } from './render-passes/CullResults';
@@ -122,6 +123,28 @@ export function releasePipeDraw(draw: PipeDraw): void {
 export interface DrawPipe {
   /** The {@link DrawModeBit}s the pipe draws, ORed; a pass skips a pipe that lacks its mode */
   readonly modes: number;
+
+  /**
+   * The {@link Container3D#renderPipeId | renderPipeId} this pipe draws scene nodes for
+   *
+   * The view hands each node with this id to {@link DrawPipe#attach | attach} when it joins the scene, and to
+   * {@link DrawPipe#detach | detach} when it leaves. The view's own mesh pipe is `'mesh'`. A pipe that draws no scene
+   * nodes, such as grass, leaves it out.
+   */
+  readonly id?: string;
+
+  /**
+   * Called when a node with this pipe's {@link DrawPipe#id | id} joins the view's scene, which can be before
+   * {@link DrawPipe#init | init}
+   * @param {Container3D} node - The node that joined.
+   */
+  attach?(node: Container3D): void;
+
+  /**
+   * Called when a node this pipe took leaves the view's scene
+   * @param {Container3D} node - The node that left.
+   */
+  detach?(node: Container3D): void;
 
   /**
    * Makes what needs the renderer. The view calls it on its first render, before

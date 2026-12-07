@@ -1,7 +1,7 @@
 import { getApp, renderFrame } from '@test-utils';
 import { Geometry, RenderTexture, Shader, State } from 'pixi.js';
 import type { Renderer } from 'pixi.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DrawModeBit } from '~/core/DrawPipe';
 import type { DrawPipe, PipeDraw } from '~/core/DrawPipe';
@@ -9,14 +9,19 @@ import type { RenderGraph } from '~/core/render-graph/RenderGraph';
 import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { RenderSession } from '~/core/render-passes/RenderSession';
+import { SphereGeometry } from '~/geometry/SphereGeometry';
+import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Pass3D } from '~/post-processing/Pass3D';
 import type { PassContext, SceneStage } from '~/post-processing/Pass3D';
 import { Camera3D } from '~/scene/cameras/Camera3D';
+import { Container3D } from '~/scene/Container3D';
+import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
 
 const SIZE = 64;
 const CENTER = ((SIZE / 2) * SIZE + SIZE / 2) * 4;
 const MAGENTA = [255, 0, 255, 255];
+const GREEN = [0, 255, 0, 255];
 
 class FeedPass extends Pass3D {
   public readonly stage: SceneStage = 'beforeOpaque';
@@ -122,8 +127,94 @@ class InitPipe extends MagentaTrianglePipe {
   }
 }
 
+class NodePipe implements DrawPipe {
+  public readonly id = 'nodes';
+  public readonly modes = DrawModeBit.SHADED;
+  public readonly nodes: Container3D[] = [];
+
+  public hasDraws(): boolean {
+    return false;
+  }
+
+  public draw(): void {}
+
+  public renderableCount(): number {
+    return 0;
+  }
+
+  public renderableBounds(): void {}
+
+  public attach(node: Container3D): void {
+    this.nodes.push(node);
+  }
+
+  public detach(node: Container3D): void {
+    this.nodes.splice(this.nodes.indexOf(node), 1);
+  }
+}
+
+function greenBall(renderPipeId?: string): Mesh3D {
+  return new Mesh3D({
+    geometry: new SphereGeometry(),
+    material: new FlatMaterial({ baseColor: 0x00ff00 }),
+    renderPipeId,
+  });
+}
+
+describe('View3D pipe ids', () => {
+  it('hands a node to the pipe its renderPipeId names, at any depth, and takes it back when it leaves', () => {
+    const pipe = new NodePipe();
+    const view3d = new View3D({ pipes: [pipe] });
+    const mesh = new Mesh3D({ renderPipeId: 'nodes' });
+    const group = new Container3D({ children: [mesh] });
+
+    view3d.root.addChild(group);
+
+    expect(pipe.nodes).toEqual([mesh]);
+
+    view3d.root.removeChild(group);
+
+    expect(pipe.nodes).toEqual([]);
+
+    view3d.destroy({ children: true });
+  });
+});
+
 for (const preference of ['webgpu', 'webgl'] as const) {
   describe(`View3D pipes (${preference})`, () => {
+    it('draws nothing for a mesh whose renderPipeId names no pipe of the view, and warns once', async () => {
+      const app = await getApp<Renderer>({
+        id: `view3d-pipes-missing-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE },
+      });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      try {
+        const view3d = new View3D({ width: SIZE, height: SIZE });
+        view3d.camera.position.set(0, 0, 5);
+        view3d.root.addChild(greenBall(`missing-${preference}`), greenBall(`missing-${preference}`));
+        app.stage.addChild(view3d);
+
+        const missing = await renderFrame(app);
+
+        expect([...missing.subarray(CENTER, CENTER + 4)]).not.toEqual(GREEN);
+        expect(
+          warn.mock.calls.filter((call) => call.join(' ').includes(`'missing-${preference}'`)),
+          'one warning for the id, not one per mesh',
+        ).toHaveLength(1);
+
+        view3d.root.addChild(greenBall());
+        const drawn = await renderFrame(app);
+
+        expect([...drawn.subarray(CENTER, CENTER + 4)], 'the same ball draws through the mesh pipe').toEqual(GREEN);
+
+        view3d.destroy({ children: true });
+      } finally {
+        warn.mockRestore();
+        app.destroy();
+      }
+    });
+
     it('draws an added pipe from the view camera in a view that has no meshes', async () => {
       const app = await getApp<Renderer>({
         id: `view3d-pipes-draw-${preference}`,
