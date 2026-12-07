@@ -58,6 +58,7 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, Shado
         const slot = this._cascadeSlot(light, c);
         if (!slot.needsRender) continue;
 
+        draw.owner = slot;
         draw.cameraData = slot.cameraData;
         draw.cullFrustum = slot.cameraData.frustum;
 
@@ -93,6 +94,7 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, Shado
 
         renderer.renderTarget.bind({ target: this.renderTarget, clear: true, layer: light._shadowDataIndex + c });
 
+        draw.owner = slot;
         draw.cameraData = slot.cameraData;
         draw.cullFrustum = slot.cameraData.frustum;
 
