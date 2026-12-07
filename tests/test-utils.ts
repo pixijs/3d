@@ -243,10 +243,6 @@ export function defineSceneTests(name: string, scene: TestScene): void {
 }
 
 /**
- * Global texture bindings over a bind group that declares the three names and holds nothing, for
- * a graph built without a view: the stub passes sample nothing global.
- */
-/**
  * The WebGPU cull result the view's mesh pipe keeps for `owner` and `batch`. The owner is a forward
  * pass, or a shadow cascade: `light._gpuShadowData.cascades[c]`. `undefined` on WebGL, which keeps none
  */
@@ -254,6 +250,10 @@ export function cullResultFor(view3d: View3D, owner: object | undefined, batch: 
   return owner && (view3d._meshPipe.backend as MeshPipeGpu | null)?.cullResultFor?.(owner, batch);
 }
 
+/**
+ * Global texture bindings over a bind group that declares the three names and holds nothing, for
+ * a graph built without a view: the stub passes sample nothing global.
+ */
 export function stubGlobalTextureBindings(): GlobalTextureBindings {
   const group = new BindGroup({ uOpaqueColorTexture: null, uOpaqueDepthTexture: null, uShadowMap: null });
   return {

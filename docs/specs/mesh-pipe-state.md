@@ -1,6 +1,6 @@
 # The mesh pipe owns its state
 
-A design for the step after "batching moves into the mesh pipe". Nothing here is built. Line numbers are from `d24f3bf5`.
+A design for the step after "batching moves into the mesh pipe". All nine steps are built, and the as-built notes below say where the build differs from the design. Line numbers in "Where each piece lives now" are from `d24f3bf5`, before the work.
 
 Drawing already lives in pipes. Mesh state does not: the view, the two view pipes, materials, geometry and the shader compilers still hold it. So a view with only grass builds mesh machinery, and a new pipe has to work around it. This step moves that state into `MeshPipe` and its two backends.
 

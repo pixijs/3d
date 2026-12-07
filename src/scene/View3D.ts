@@ -712,7 +712,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public _envBit: ShaderBit = envSourceDefaultBit;
 
   /**
-   * The view's own pipe for its meshes and batches, made with the view; its `init` makes the half that draws
+   * The view's own pipe for its meshes and batches, made with the view; its first update with a mesh makes the half that draws
    *
    * `destroy` destroys it after pixi's own `destroy`, which calls `unload` again.
    * @internal

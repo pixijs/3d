@@ -101,10 +101,8 @@ interface PipeDraw {
   cameraData: CameraData;
   /** The camera's `cullFrustum`, which a user may have replaced, or the cascade's own */
   cullFrustum: Frustum;
-  /** The caller's cull state, kept across frames: a forward pass's or a light's. WebGL ignores it */
-  cullResults: CullResults;
-  /** Which of the caller's results this draw uses: the cascade, else 0 */
-  cullIndex: number;
+  /** What asks for the draw: a forward pass, or one shadow cascade. A pipe keys what it keeps per pass by it, such as cull state */
+  owner: object;
   /** `'distance'` sorts back to front from `cameraData.position` every frame */
   sort: 'key' | 'distance';
   /** Whether the pipe may keep draw work between frames */
@@ -280,11 +278,11 @@ It lands in five parts, each its own PR. In every scene without grass, the mesh 
 
 Three gaps are known already. Gap 1 lands with 4c. Gaps 2 and 3 stay listed until a pipe needs them, and none is designed here.
 
-1. **Cull state per pipe.** `PipeDraw.cullResults` is a `CullResults`, which is the mesh pipe's type. It holds `CullResult`s by `Mesh3DBatch`, and the caller owns it: a forward pass keeps one, and a light keeps one for its cascades. A pipe with no batches can't use it. Another pipe needs a slot of its own, such as state it keeps itself and keys by `cameraData` and cullIndex. Whatever holds that state must free it when the pass or the light goes, as `ForwardRenderPass.destroy` and `releaseShadowCascades` free a `CullResults` today. A GPU-driven grass pipe culls per camera, so it meets this gap first. 4c closes it in the pipe: `GrassPipe` keeps its cull state itself, keyed by `PipeDraw.cameraData`, which is the same object from frame to frame for one camera or one cascade, and frees what no camera has drawn with for 120 frames. `cullResults` stays the mesh pipe's.
+1. **Cull state per pipe.** `PipeDraw.cullResults` is a `CullResults`, which is the mesh pipe's type. It holds `CullResult`s by `Mesh3DBatch`, and the caller owns it: a forward pass keeps one, and a light keeps one for its cascades. A pipe with no batches can't use it. Another pipe needs a slot of its own, such as state it keeps itself and keys by `cameraData` and cullIndex. Whatever holds that state must free it when the pass or the light goes, as `ForwardRenderPass.destroy` and `releaseShadowCascades` free a `CullResults` today. A GPU-driven grass pipe culls per camera, so it meets this gap first. 4c closes it in the pipe: `GrassPipe` keeps its cull state itself, keyed by `PipeDraw.cameraData`, which is the same object from frame to frame for one camera or one cascade, and frees what no camera has drawn with for 120 frames. The mesh pipe later did the same: its WebGPU half keeps its cull results by `PipeDraw.owner`, and cullResults and cullIndex left `PipeDraw` (step 9 of `mesh-pipe-state.md`).
 2. **Occlusion culling for meshlets.** It needs two things the interface lacks. One is an input: last frame's depth pyramid. That is a graph texture, and a pipe is not a pass, so it can't declare the read itself. The other is two-phase culling. The pipe draws what was visible last frame, the pyramid is rebuilt from that depth, then the pipe tests the rest and draws what turned visible. So the graph calls the pipe twice in one pass. This is the early and late opaque draw of section 4, and the `cull` method section 2 leaves out.
 3. **Transparent order across pipes.** Today a `'distance'` pass sorts inside each batch and draws the batches in list order, so two batches never sort against each other. With several pipes, each pipe would draw all its blended items before the next pipe starts. Sorting them together takes one transparent queue per pass, which every pipe adds its items to and the pass sorts and replays. It matters once a second pipe draws blended surfaces. Grass drawn as a cutout doesn't need it. Until then it is a known limit and is not to be built: transparent draws sort only inside each pipe, so draws from different pipes do not interleave.
 
-One more thing to settle, once a pipe needs it. `renderableCount` and renderableBounds exist only for the directional light's auto-fit, and every pipe has to answer them. The 256 rule behind the count stands for the cost of walking every mesh, which a grass pipe doesn't have. [#90](https://github.com/pixijs/3d/issues/90) has the options.
+One more thing to settle, once a pipe needs it. `renderableCount` and renderableBounds exist only for the directional light's auto-fit. Both are optional, and a pipe that casts no shadows leaves them out. The 256 rule behind the count stands for the cost of walking every mesh, which a grass pipe doesn't have. [#90](https://github.com/pixijs/3d/issues/90) has the options.
 
 Already waiting for the second pipe elsewhere in this spec:
 
