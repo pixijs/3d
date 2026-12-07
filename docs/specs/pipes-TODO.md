@@ -143,9 +143,9 @@ Gate for 4a, against `d1339561`:
 
 - [x] First piece, in the order Mat set on 4 December: a pipe compiles a template of its own through the engine's compiler, with `cameraBit` and the global bit included, so its shader reads the camera's block and declares none of it
 - [x] Split the engine template into a pipe's vertex half and a shared fragment half. Mat agreed option A on 3 December: a `{{vertexSource}}` hole in the template, filled by a mesh vertex bit, one per backend. The skinning and morph bits require it. See "The split, as committed" below
-- [ ] Give a pipe the call that compiles its vertex bit with a material, on the shared fragment half. Built on 4 December as `renderer.material3d.compileMaterialShader`, not committed. See "The compile call" below
-- [ ] `anisotropyBit` and `tangentNormalMappingBit` read `aTangent.w` from the mesh's vertex input, not from a local. Decide what a second pipe's vertex half supplies there. Picked with the compile call, not committed: nothing. A pipe's shader takes the forms that need no vertex tangent
-- [ ] Say what colour space a pipe's fragment code writes, with and without a `'beforeToneMapping'` effect. See the rough edges under 4a. Picked with the compile call, not committed: see "The compile call" below
+- [x] Give a pipe the call that compiles its vertex bit with a material, on the shared fragment half. Built on 4 December as `renderer.material3d.compileMaterialShader`, read by Mat, and committed on 7 December as `a0c083bf` on `gpu-driven-grass-pipe`. See "The compile call" below
+- [x] `anisotropyBit` and `tangentNormalMappingBit` read `aTangent.w` from the mesh's vertex input, not from a local. Decide what a second pipe's vertex half supplies there. Picked with the compile call and committed with it: nothing. A pipe's shader takes the forms that need no vertex tangent
+- [x] Say what colour space a pipe's fragment code writes, with and without a `'beforeToneMapping'` effect. See the rough edges under 4a. Picked with the compile call and committed with it: see "The compile call" below
 
 4b's first piece, as committed:
 
@@ -190,7 +190,7 @@ Gate for the split, against `ec9949f5`:
 - Pixels: match. 571 of 586 images are the same in every run of both trees, and 14 flicker on the parent. Three glTF scenes on WebGPU differed in the full run, and each made an earlier tree's image when run again: `gltf-chronograph-watch` and `gltf-carbon-frame-bike` in three reruns of three, `gltf-iridescence-metallic-spheres` in two of three
 - Perf: not run. The shaders and the draws are the same bytes. The new work is at shader compile only: one more bit in the list and one more pass of slot filling
 
-The compile call, in the working tree since 4 December. Not committed: it waits for Mat's review. Mat set its first change, that the pipe supplies its own bits, and asked for one public method, the rename and the error wording. The open points were left to pick, and the picks are listed.
+The compile call, built on 4 December, read by Mat, and committed on 7 December as `a0c083bf`, the first commit of `gpu-driven-grass-pipe`. Commit `7424e049` later took out its cache: the pipe keeps its shader and calls `bindMaterial`. Mat set its first change, that the pipe supplies its own bits, and asked for one public method, the rename and the error wording. The open points were left to pick, and the picks are listed.
 
 - The pipe supplies its bits. `compileShader` on each material system takes the pipe's bits as its first argument and lists them first. It no longer adds the mesh pipe's two bits itself and no longer looks at the template for the hole. The mesh draw path passes `meshPipeBitsGpu` or `meshPipeBitsGl`: the stores bit, then the vertex bit. The pipe bits' names lead the shader cache key, and each is checked by `assertBitIdentity`, as every bit in a key is.
 - `compileShader` takes the material and no mesh. See "The mesh pipe picks what a mesh needs" below for what replaced the mesh and the batch.
