@@ -286,6 +286,34 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       });
     });
 
+    it('draws the alpha mode its material changes to, as a field made with it', async () => {
+      await withApp('alpha-mode', async (app) => {
+        const texture = halfBladeTexture();
+        const tall = { size: 4, density: 30, bladeHeight: 1, bladeWidth: 0.1 };
+        const masked = field({ ...tall, material: grassMaterial(texture) });
+        const expected = [...(await drawOnce(app, masked, fieldView))];
+        const material = grassMaterial(texture);
+        const grass = field({ ...tall, material });
+        const view3d = fieldView(grass);
+
+        material.alphaMode = 'opaque';
+        app.stage.addChild(view3d);
+
+        expect([...(await renderFrame(app))], 'opaque blades draw their cut half').not.toEqual(expected);
+
+        material.alphaMode = 'mask';
+
+        expect([...(await renderFrame(app))], 'the masked field').toEqual(expected);
+
+        view3d.destroy({ children: true });
+        for (const pipe of [masked, grass]) {
+          pipe.destroy();
+          pipe.material.destroy();
+        }
+        texture.destroy(true);
+      });
+    });
+
     it('frees its GPU memory on unload, and the next frame draws the same picture', async () => {
       await withApp('unload', async (app) => {
         const grass = field();
@@ -311,9 +339,12 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect([...(await renderFrame(app))], 'the rebuilt grass').toEqual([...before]);
 
         view3d.destroy({ children: true });
+        grass.destroy();
+        grass.destroy();
+
+        expect(grass.material._pipes.has(grass), 'its material lets go of it').toBe(false);
+
         grass.material.destroy();
-        grass.destroy();
-        grass.destroy();
       });
     });
   });

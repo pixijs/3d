@@ -1,5 +1,5 @@
 import { definedProps, RendererType, UniformGroup } from 'pixi.js';
-import type { Geometry, State, WebGLRenderer, WebGPURenderer } from 'pixi.js';
+import type { Geometry, Shader, State, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import { DrawModeBit } from '../../core/DrawPipe';
 import type { DrawPipe, PipeDraw } from '../../core/DrawPipe';
@@ -270,6 +270,7 @@ export class GrassPipe implements DrawPipe {
   /** One per renderer it draws with, made by `init` and freed by `unload` */
   private _gpu: GrassDrawGpu | null = null;
   private _gl: GrassDrawGl | null = null;
+  private _shaders: Partial<Record<number, Shader>> = {};
 
   /**
    * @param options - The field, its blades, its material and its wind.
@@ -335,6 +336,8 @@ export class GrassPipe implements DrawPipe {
   public init(renderer: WebGLRenderer | WebGPURenderer): void {
     const blades = this._blades!;
 
+    this.material._pipes.add(this);
+
     if (renderer.type === RendererType.WEBGPU) {
       this._gpu = new GrassDrawGpu(
         renderer as WebGPURenderer,
@@ -380,20 +383,27 @@ export class GrassPipe implements DrawPipe {
   public draw(draw: PipeDraw, session: RenderSession): void {
     if (!this._drawsIn(draw.passBit)) return;
 
-    const shader = session.renderer.material3d.compileMaterialShader(
+    const material3d = session.renderer.material3d;
+    const shader = (this._shaders[draw.passBit] ??= material3d.compileMaterialShader(
       this.material,
       draw.passBit,
       session,
       this._gpu ? this._gpu.bits : this._gl!.bits,
       grassInputs,
-    );
+    ));
     const state = draw.passBit === RenderPassBit.SHADOW ? this._shadowState : this.material.state;
 
+    material3d.bindMaterial(shader, this.material);
     shader.groups[0] = session.globalBindGroup;
     shader.groups[1] = draw.cameraData.bindGroup;
 
     if (this._gpu) this._gpu.draw(draw, shader, state);
     else this._gl!.draw(draw, this._fillCull(draw, session), shader, state);
+  }
+
+  /** @ignore */
+  public onShaderSettingsChanged(): void {
+    this._shaders = {};
   }
 
   /** @ignore */
@@ -412,6 +422,8 @@ export class GrassPipe implements DrawPipe {
    * @ignore
    */
   public unload(): void {
+    this.material._pipes.delete(this);
+    this._shaders = {};
     this._gpu?.destroy();
     this._gl?.destroy();
     this._gpu = null;

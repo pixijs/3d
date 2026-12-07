@@ -34,7 +34,6 @@ import { readsInstanceData } from '../../shader/codegen/instanceAccess';
 import { materialStructPackPlugin } from '../../shader/codegen/materialStructPackPlugin';
 import { declaredOverrides } from '../../shader/collectOverrideDefs';
 import type { MaterialShaderInputs } from '../../shader/MaterialShaderInputs';
-import { PipeShaderCache } from '../../shader/PipeShaderCache';
 import { isBitInLevel } from '../../shader/ShaderBit';
 import type { ShaderBit } from '../../shader/ShaderBit';
 import type { ShaderBitTemplate } from '../../shader/ShaderBitTemplate';
@@ -153,10 +152,15 @@ export class MaterialSystemGl {
   } as const;
 
   private _destroyed = false;
+  private readonly _renderer: WebGLRenderer;
 
   /** @internal */
   public _shaderCache = new Map<string, { shader: Shader; bindsMaterial: boolean }>();
-  private readonly _pipeShaders = new PipeShaderCache();
+
+  /** @internal */
+  constructor(renderer: WebGLRenderer) {
+    this._renderer = renderer;
+  }
 
   /**
    * Compiles a shader that draws in a {@link View3D}, from a template and bits of your own, as
@@ -193,43 +197,42 @@ export class MaterialSystemGl {
     inputs?: MaterialShaderInputs,
   ): Shader {
     const view3d = session.view3d;
-    const renderer = session.renderer as WebGLRenderer;
-    let entry = this._pipeShaders.get(material, passBit, bits, inputs, view3d);
+    const pass = view3d.passByBit[passBit];
+    const ownDescriptor = material._passes[passBit]?.shaderDescriptor || pass.descriptor?.shaderDescriptor;
+    const descriptor = ownDescriptor?.template
+      ? ownDescriptor
+      : this._passShaderDescriptor(material, pass, view3d, materialRowBitGl, ownDescriptor, inputs);
+    const store = this._renderer.renderPipes.view3d.materialStoreBuffer;
 
-    if (!entry) {
-      const pass = view3d.passByBit[passBit];
-      const ownDescriptor = material._passes[passBit]?.shaderDescriptor || pass.descriptor?.shaderDescriptor;
-      const descriptor = ownDescriptor?.template
-        ? ownDescriptor
-        : this._passShaderDescriptor(material, pass, view3d, materialRowBitGl, ownDescriptor, inputs);
-      const store = renderer.renderPipes.view3d.materialStoreBuffer;
+    store.register(material);
+    store.update();
+    session.globalBindGroup.setResource(store.texture.source, 'uMaterialStorage');
 
-      store.register(material);
-      store.update();
-      session.globalBindGroup.setResource(store.texture.source, 'uMaterialStorage');
-      entry = this._pipeShaders.set(
-        material,
-        passBit,
-        bits,
-        inputs,
-        view3d,
-        this.compileShader(bits, descriptor, material),
-      );
-    }
+    const { shader, bindsMaterial } = this.compileShader(bits, descriptor, material);
 
-    const shader = entry.shader;
-
-    if (entry.bindsMaterial) {
-      const shaderSys = renderer.shader;
-
-      shader.groups[MATERIAL_GROUP] = material._getMergedBindGroup();
-      shaderSys.bind(shader, true);
-
-      const location = shaderSys._getProgramData(shaderSys._activeProgram).uniformData.uMaterialRow?.location;
-      if (location !== undefined) renderer.gl.uniform1i(location, material._materialIndex);
-    }
+    if (bindsMaterial) shader.groups[MATERIAL_GROUP] = material._getMergedBindGroup();
 
     return shader;
+  }
+
+  /**
+   * Binds the material a shader from {@link MaterialSystemGl#compileMaterialShader | compileMaterialShader}
+   * draws, as {@link MaterialSystemGpu#bindMaterial} describes
+   * @param shader - The shader `compileMaterialShader` returned
+   * @param material - The material to draw
+   */
+  public bindMaterial(shader: Shader, material: BaseMaterial3D): void {
+    const readsMaterial = !!shader.groups[MATERIAL_GROUP];
+    if (!readsMaterial) return;
+
+    const renderer = this._renderer;
+    const shaderSys = renderer.shader;
+
+    shader.groups[MATERIAL_GROUP] = material._getMergedBindGroup();
+    shaderSys.bind(shader, true);
+
+    const location = shaderSys._getProgramData(shaderSys._activeProgram).uniformData.uMaterialRow?.location;
+    if (location !== undefined) renderer.gl.uniform1i(location, material._materialIndex);
   }
 
   /** @internal */

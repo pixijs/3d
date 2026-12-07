@@ -133,7 +133,6 @@ export * from './shader/collectOverrideDefs';
 export * from './shader/compileShader';
 export * from './shader/createLightingBit';
 export * from './shader/MaterialShaderInputs';
-export * from './shader/PipeShaderCache';
 export * from './shader/resolveShaderBits';
 export * from './shader/ShaderBit';
 export * from './shader/ShaderBitTemplate';

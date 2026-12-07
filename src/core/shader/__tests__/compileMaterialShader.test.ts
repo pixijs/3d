@@ -1,6 +1,6 @@
 import { getApp, renderFrame } from '@test-utils';
 import { BindGroup, BufferImageSource, Geometry, Texture, UniformGroup } from 'pixi.js';
-import type { Renderer } from 'pixi.js';
+import type { Renderer, Shader } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { DrawModeBit } from '~/core/DrawPipe';
@@ -118,7 +118,13 @@ class MaterialQuadPipe implements DrawPipe {
     }),
   });
 
+  private _shader: Shader | null = null;
+
   constructor(private readonly _material: BaseMaterial3D) {}
+
+  public onShaderSettingsChanged(): void {
+    this._shader = null;
+  }
 
   public hasDraws(passBit: number): boolean {
     return this.enabled && passBit === RenderPassBit.OPAQUE;
@@ -128,14 +134,16 @@ class MaterialQuadPipe implements DrawPipe {
     if (!this.enabled || draw.passBit !== RenderPassBit.OPAQUE) return;
 
     const material = this._material;
-    const shader = session.renderer.material3d.compileMaterialShader(
+    const material3d = session.renderer.material3d;
+    const shader = (this._shader ??= material3d.compileMaterialShader(
       material,
       draw.passBit,
       session,
       quadBits,
       quadInputs,
-    );
+    ));
 
+    material3d.bindMaterial(shader, material);
     shader.groups[0] = session.globalBindGroup;
     shader.groups[1] = draw.cameraData.bindGroup;
     shader.groups[2] = this._bindGroup;

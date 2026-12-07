@@ -248,10 +248,7 @@ const grassBitGl: ShaderBit = {
   },
 };
 
-/**
- * What `GrassPipe` gives `compileMaterialShader` on WebGPU; kept as one array, since the call compares it by identity
- * @internal
- */
+/** @internal */
 export const grassBitsGpu: readonly ShaderBit[] = [grassBitGpu];
 
 /**
@@ -262,8 +259,7 @@ export const grassBitsGpu: readonly ShaderBit[] = [grassBitGpu];
 export const grassBitsGl: readonly ShaderBit[] = [grassBitGl];
 
 /**
- * The blade carries `aUV`, which the engine's own bit reads; the vertex stage sets the normal itself. One object,
- * since `compileMaterialShader` compares it by identity
+ * The blade carries `aUV`, which the engine's own bit reads; the vertex stage sets the normal itself
  * @internal
  */
 export const grassInputs: MaterialShaderInputs = { uv: 'float32x2' };

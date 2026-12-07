@@ -77,24 +77,28 @@ function drawGrid(draw: PipeDraw, session: RenderSession): void {
 
 ### Material shader
 
-Your bits bring the vertex stage, and {@link MaterialShaderInputs} names the attributes your geometry carries. The call keeps the shader per material and pass. It compares `bits` and `inputs` by identity, so pass the same array and object every time, or it compiles again.
+Your bits bring the vertex stage, and {@link MaterialShaderInputs} names the attributes your geometry carries. The call compiles every time, so keep the shader per pass. Drop it in your pipe's {@link DrawPipe#onShaderSettingsChanged | onShaderSettingsChanged}, which the view calls when its fog, lights or shadows change, and after you change what the material is made of, such as its `alphaMode`. Materials of one kind share a shader, so `bindMaterial` binds yours before each draw.
 
 ```ts
+import type { Shader } from 'pixi.js';
+
 const groundInputs: MaterialShaderInputs = { uv: 'float32x2' };
+let groundShader: Shader | null = null;
+
+function onShaderSettingsChanged(): void {
+  groundShader = null;
+}
 
 function drawGround(draw: PipeDraw, session: RenderSession): void {
-  const shader = session.renderer.material3d.compileMaterialShader(
-    groundMaterial,
-    draw.passBit,
-    session,
-    groundBits,
-    groundInputs,
-  );
+  const material3d = session.renderer.material3d;
 
-  shader.groups[0] = session.globalBindGroup;
-  shader.groups[1] = draw.cameraData.bindGroup;
-  shader.groups[2] = groundBindGroup;
-  session.renderer.encoder.draw({ geometry: groundGeometry, shader, state: groundMaterial.state });
+  groundShader ??= material3d.compileMaterialShader(groundMaterial, draw.passBit, session, groundBits, groundInputs);
+  material3d.bindMaterial(groundShader, groundMaterial);
+
+  groundShader.groups[0] = session.globalBindGroup;
+  groundShader.groups[1] = draw.cameraData.bindGroup;
+  groundShader.groups[2] = groundBindGroup;
+  session.renderer.encoder.draw({ geometry: groundGeometry, shader: groundShader, state: groundMaterial.state });
 }
 ```
 

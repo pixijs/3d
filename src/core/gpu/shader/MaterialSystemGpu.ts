@@ -36,7 +36,6 @@ import { readsInstanceData } from '../../shader/codegen/instanceAccess';
 import { materialStructPackPlugin } from '../../shader/codegen/materialStructPackPlugin';
 import { declaredOverrides } from '../../shader/collectOverrideDefs';
 import type { MaterialShaderInputs } from '../../shader/MaterialShaderInputs';
-import { PipeShaderCache } from '../../shader/PipeShaderCache';
 import { isBitInLevel } from '../../shader/ShaderBit';
 import type { ShaderBit } from '../../shader/ShaderBit';
 import { resolveBindGroups } from '../../shader/ShaderBitTemplate';
@@ -204,12 +203,12 @@ function assertStageBindingBudget(
 /**
  * The 3D shader compiler of a WebGPU renderer, reached as `renderer.material3d`
  *
- * It builds the shaders the engine draws with. Two methods are yours to call, both for a
+ * It builds the shaders the engine draws with. Its methods are yours to call for a
  * {@link DrawPipe}: {@link MaterialSystemGpu#compileViewShader | compileViewShader} compiles a
  * shader of your own that draws in a {@link View3D}, and
  * {@link MaterialSystemGpu#compileMaterialShader | compileMaterialShader} draws a material with a
- * vertex stage of your own. A WebGL renderer has {@link MaterialSystemGl} under the same name,
- * with the same two methods.
+ * vertex stage of your own, bound by {@link MaterialSystemGpu#bindMaterial | bindMaterial}. A
+ * WebGL renderer has {@link MaterialSystemGl} under the same name, with the same methods.
  * @category rendering
  * @advanced
  */
@@ -224,7 +223,6 @@ export class MaterialSystemGpu {
   private readonly _renderer: WebGPURenderer;
   /** @internal */
   public _shaderCache = new Map<string, { shader: Shader; bindsMaterial: boolean }>();
-  private readonly _pipeShaders = new PipeShaderCache();
 
   /** @internal */
   constructor(renderer: WebGPURenderer) {
@@ -304,13 +302,13 @@ export class MaterialSystemGpu {
    * the place of the one meshes use. The same bit declares its attributes, and its own values in
    * a bind group named `pipe`.
    *
-   * Call it before each draw, with the same `bits` array and the same `inputs` object. It compiles
-   * on the first call, and again only when the material or the view changes what the shader is
-   * made of, such as a view that turns fog on. The shader comes back with the material bound, so
-   * set `shader.groups[0]`
-   * to {@link RenderSession#globalBindGroup}, `shader.groups[1]` to the camera's
-   * {@link CameraData#bindGroup | bindGroup} and `shader.groups[2]` to your `pipe` group, then
-   * draw at once.
+   * It compiles on every call, so call it on a pass's first draw and keep the shader. Compile
+   * again after your pipe's {@link DrawPipe#onShaderSettingsChanged | onShaderSettingsChanged},
+   * and after a change to the material that picks other bits, such as its `alphaMode`. Before
+   * each draw, {@link MaterialSystemGpu#bindMaterial | bindMaterial} binds the material; then set
+   * `shader.groups[0]` to {@link RenderSession#globalBindGroup}, `shader.groups[1]` to the
+   * camera's {@link CameraData#bindGroup | bindGroup} and `shader.groups[2]` to your `pipe` group,
+   * and draw at once.
    *
    * `inputs` names the standard attributes your geometry carries, such as `aNormal` and `aUV`.
    * The engine's bits declare and read each one, as they do for a mesh, so your bit lists only
@@ -393,21 +391,16 @@ export class MaterialSystemGpu {
    *   },
    * };
    *
-   * const groundBits = [groundBit];
    * const groundInputs: MaterialShaderInputs = { uv: 'float32x2' };
+   * const material3d = session.renderer.material3d;
    *
-   * const shader = session.renderer.material3d.compileMaterialShader(
-   *   material,
-   *   draw.passBit,
-   *   session,
-   *   groundBits,
-   *   groundInputs,
-   * );
+   * groundShader ??= material3d.compileMaterialShader(material, draw.passBit, session, [groundBit], groundInputs);
+   * material3d.bindMaterial(groundShader, material);
    *
-   * shader.groups[0] = session.globalBindGroup;
-   * shader.groups[1] = draw.cameraData.bindGroup;
-   * shader.groups[2] = groundBindGroup;
-   * session.renderer.encoder.draw({ geometry: groundGeometry, shader, state: material.state });
+   * groundShader.groups[0] = session.globalBindGroup;
+   * groundShader.groups[1] = draw.cameraData.bindGroup;
+   * groundShader.groups[2] = groundBindGroup;
+   * session.renderer.encoder.draw({ geometry: groundGeometry, shader: groundShader, state: material.state });
    * ```
    * @param material - The material to draw
    * @param passBit - The pass's bit, as {@link PipeDraw#passBit} gives it
@@ -424,31 +417,33 @@ export class MaterialSystemGpu {
     inputs?: MaterialShaderInputs,
   ): Shader {
     const view3d = session.view3d;
-    let entry = this._pipeShaders.get(material, passBit, bits, inputs, view3d);
+    const pass = view3d.passByBit[passBit];
+    const ownDescriptor = material._passes[passBit]?.shaderDescriptor || pass.descriptor?.shaderDescriptor;
+    const descriptor = ownDescriptor?.template
+      ? ownDescriptor
+      : this._passShaderDescriptor(material, pass, view3d, ownDescriptor, inputs);
+    const store = this._renderer.renderPipes.view3d.materialStoreBuffer;
 
-    if (!entry) {
-      const pass = view3d.passByBit[passBit];
-      const ownDescriptor = material._passes[passBit]?.shaderDescriptor || pass.descriptor?.shaderDescriptor;
-      const descriptor = ownDescriptor?.template
-        ? ownDescriptor
-        : this._passShaderDescriptor(material, pass, view3d, ownDescriptor, inputs);
-      const store = this._renderer.renderPipes.view3d.materialStoreBuffer;
+    store.register(material);
+    store.update();
 
-      store.register(material);
-      store.update();
-      entry = this._pipeShaders.set(
-        material,
-        passBit,
-        bits,
-        inputs,
-        view3d,
-        this.compileShader(bits, descriptor, material),
-      );
-    }
+    const { shader, bindsMaterial } = this.compileShader(bits, descriptor, material);
 
-    if (entry.bindsMaterial) entry.shader.groups[MATERIAL_GROUP] = material._getBindGroup();
+    if (bindsMaterial) shader.groups[MATERIAL_GROUP] = material._getBindGroup();
 
-    return entry.shader;
+    return shader;
+  }
+
+  /**
+   * Binds the material a shader from {@link MaterialSystemGpu#compileMaterialShader | compileMaterialShader}
+   * draws; call it before each draw, since materials of one kind share a shader
+   * @param shader - The shader `compileMaterialShader` returned
+   * @param material - The material to draw
+   */
+  public bindMaterial(shader: Shader, material: BaseMaterial3D): void {
+    const readsMaterial = !!shader.groups[MATERIAL_GROUP];
+
+    if (readsMaterial) shader.groups[MATERIAL_GROUP] = material._getBindGroup();
   }
 
   /** @internal */
