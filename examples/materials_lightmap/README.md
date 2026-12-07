@@ -1,13 +1,14 @@
 # Light map
 
 Lighting a room with light baked in Blender, and no lights at all. `examples/assets/lightmap-room/bake.py` builds the
-room in Blender, unwraps every surface into one shared atlas on a second UV set, bakes the sun and sky with Cycles, and
-exports `room.glb` and the bake beside it. Each of the room's materials gets the bake as a `Material3D` `lightMap` on
-the second UV set, while the floor's planks tile on the first. The view has no lights and no environment, so the sun
-patch from the window, the shadows, the darker corners and the pink bounce under the ball are all the bake. Intensity
-`Math.PI` gives back what Cycles renders.
+room in Blender from the theme kit's clay shapes, unwraps every surface into one shared atlas on a second UV set, bakes
+the sun and sky with Cycles, and exports `room.glb` and the bake beside it. Each of the room's materials gets the bake
+as a `Material3D` `lightMap` on the second UV set, while the floor's checks tile on the first. The view has no lights and
+no environment, so the sun patch from the window, the wall's shadow across the back wall, the soft shadows and the pink
+bounce under the sphere are all the bake. Full sun passes 1, which a PNG can't hold, so the bake stores every light at
+half strength, and at intensity `2 * Math.PI` the room shows as Cycles renders it.
 
-![A cutaway room on the light theme's pale backdrop: a pale side wall on the left with a window, a lilac back wall, and a floor of pale staggered boards; sunlight through the window lays a bright patch on the floor beside a pink ball, whose soft shadow falls forward, and a second patch lights the floor in front of an orange table, with two purple crates in the far corner; the pane in the top right shows Intensity 3.14 and Base colour on](reference.png)
+![A cutaway room on a white plinth against the light theme's pale backdrop: a white wall on the left with a round-cornered window, a white back wall crossed by the left wall's diagonal shadow, and a floor of lavender checks inside a white rim; sunlight through the window lays a bright skewed patch on the floor in front of a pink sphere, with a lilac octahedron in the shaded back corner, a purple cube topped by an orange pyramid in the far right corner, and a sky-blue torus in front casting a soft shadow; the pane in the top right shows Intensity 6.28 and Base colour on](reference.png)
 
 ## API
 
@@ -19,8 +20,8 @@ patch from the window, the shadows, the darker corners and the pink bounce under
 - `Material3D` `lightMap`: `{ texture: { texture, uvSet: 1 }, intensity }` turns the light map on. The pair puts the
   texture on the second UV set; a plain texture would read the first. The baked light adds to the light from the
   surroundings, so occlusion darkens it and it doesn't light metal. The bake is Cycles' Diffuse pass with Direct and
-  Indirect on and Color off, stored linear, which is how the light map reads a texel; at intensity `Math.PI` the room
-  shows as Cycles renders it.
+  Indirect on and Color off, stored linear, which is how the light map reads a texel. A full-strength bake shows as
+  Cycles renders it at intensity `Math.PI`; this one holds half the light, so it opens at `2 * Math.PI`.
 - `material.lightMap.intensity`: written by the pane, without rebuilding the shader.
 - `material.baseColor` and `material.textures.baseColor`: swapped for white by the pane, so the bake shows alone.
 - `View3D`, with its `environment` cleared so only the bake lights the room.
@@ -30,14 +31,14 @@ patch from the window, the shadows, the darker corners and the pink bounce under
 ## Controls
 
 - Drag to orbit.
-- Pane: `Intensity` sets the light map's intensity on every material, from 0 (dark) to 2π; `Base colour` off swaps the
-  planks and colours for white, so only the baked light shows.
+- Pane: `Intensity` sets the light map's intensity on every material, from 0 (dark) to 4π; `Base colour` off swaps the
+  checks and clay colours for white, so only the baked light shows.
 
 ## Files
 
 - `index.ts`: the lesson. Loading the room and the bake, the materials' light maps, and the pane.
 - `examples/assets/lightmap-room/bake.py`: the Blender script that makes `room.glb` and its bake. Run it with
-  Blender 4.3 or later after changing the room or its lights; its header gives the command.
+  Blender 5.1 or later after changing the room or its lights; its header gives the command.
 
 From the theme kit (`examples/shared/theme/README.md`): `ThemeStage` (with `lights: false`, its floor hidden),
 `ThemePane`, `LoadingScreen`, `fitPortrait`, and `THEMES` and `themeFromUrl` from the palette.
@@ -45,7 +46,7 @@ From the theme kit (`examples/shared/theme/README.md`): `ThemeStage` (with `ligh
 ## See also
 
 - [UV transform](../materials_uv-transform/README.md): moving the first UV set, which leaves the second alone.
-- [glTF models](../assets_gltf/README.md): loading a model and building copies of it.
+- [Materials per model](../assets_model-materials/README.md): giving one model its own copies of a file's materials.
 - [Shadows](../shadows_basics/README.md): real-time shadows from real lights, which a bake replaces.
 
 ## Reference image

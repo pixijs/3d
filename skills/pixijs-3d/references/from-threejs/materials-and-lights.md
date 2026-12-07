@@ -131,6 +131,7 @@ Pass a group at construction for it to exist; give it `factor: 0` if it turns on
 - Point light shadows: use spot lights.
 - `decay` other than 2, `shadow.intensity`, VSMShadowMap: none.
 - LightProbe: bake into `baseColorTexture` or an emissive map.
+- lightMap on MeshBasic, MeshLambert or MeshPhong: only `Material3D` takes one, so switch to it, or bake the light into `baseColorTexture`.
 - Per-material envMap, envMapIntensity, scene.environmentIntensity for cube maps: only `view.environment`, and `intensity` for a hemisphere.
 - EXRLoader, UltraHDRLoader, HDRCubeTextureLoader, an equirect background: `.hdr` and `.cubemap` only, both as cubes.
 - bumpMap: convert to a normal map. displacementMap: a vertex shader bit (give it `level: 'shape'` so shadows and outlines follow it). alphaMap: bake into base colour alpha.

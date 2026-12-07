@@ -1,6 +1,6 @@
 ---
 title: PBR materials
-description: Base colour, metalness and roughness, normal and occlusion maps, glow, and tiled or sprite-sheet textures on a Material3D.
+description: Base colour, metalness and roughness, normal, occlusion and light maps, glow, and tiled or sprite-sheet textures on a Material3D.
 category: materials
 ---
 
@@ -13,7 +13,7 @@ const gold = new Material3D({ baseColor: 0xffc356, metallic: 1, roughness: 0.25 
 const rubber = new Material3D({ baseColor: 0x222222, roughness: 0.9 });
 ```
 
-A `Material3D` is lit. With no lights and no environment, a solid one draws black apart from its own glow. An environment is sky colours or a cube map that light the scene from all around. A metal shows little but its reflections, so it needs an environment to reflect. [Environment and IBL](../../scene/__docs__/environment.md) shows how to add one.
+A `Material3D` is lit. With no lights and no environment, a solid one draws black apart from its own glow and any [baked lighting](#baked-lighting). An environment is sky colours or a cube map that light the scene from all around. A metal shows little but its reflections, so it needs an environment to reflect. [Environment and IBL](../../scene/__docs__/environment.md) shows how to add one.
 
 ## Metalness and roughness
 
@@ -79,7 +79,21 @@ const floor = new Material3D({
 });
 ```
 
-The baked light adds to the light from the surroundings, so the occlusion map darkens it, and it doesn't light metal. Each texel is linear light, the way Three.js reads a light map, so a white texel at intensity 1 lights the surface to about a third of its base colour, and intensity `Math.PI` to all of it. `material.lightMap.intensity` changes it later. A Blender bake fits this as is: Cycles' Diffuse pass with Direct and Indirect on and Color off, saved as Non-Color, shows at intensity `Math.PI` as Cycles renders it. Blender's glTF exporter writes the bake's UV map as `TEXCOORD_1` but not the light map, so give it to the loaded materials with `material.clone({ lightMap })`. [Light map](/3d/examples?example=materials_lightmap) lights a room baked in Blender, with no lights.
+The baked light adds to the light from the surroundings, so the occlusion map darkens it, and it doesn't light metal. Each texel is linear light, the way Three.js reads a light map. A white texel at intensity 1 lights the surface to about a third of its base colour, which looks about 60% as bright on screen. Intensity `Math.PI` lights it fully. {@link Material3D#lightMap | material.lightMap} changes the intensity later.
+
+In Blender, bake Cycles' Diffuse pass with Direct and Indirect on and Color off, and save it as Non-Color. At intensity `Math.PI` it shows as Cycles renders it with the Standard view transform. A PNG holds nothing above 1. If the bake passes 1, divide every light's strength and the world's strength by the same number before baking, then multiply `intensity` by that number: halve them all and use `2 * Math.PI`. Blender's glTF exporter writes the mesh's second UV map as `TEXCOORD_1` but leaves the light map out, so add it when you build the model. A function passed as {@link Model3DOptions#materials | materials} gives the model a copy of each material with the light map. Only a `Material3D` takes one:
+
+```ts
+const room = new Model3D({
+  source,
+  materials: (material) =>
+    material instanceof Material3D
+      ? material.clone({ lightMap: { texture: { texture: bakedLight, uvSet: 1 }, intensity: Math.PI } })
+      : material,
+});
+```
+
+[Light map](/3d/examples?example=materials_lightmap) lights a room baked in Blender, with no lights.
 
 ## Emissive glow
 

@@ -34,7 +34,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       }
     }
 
-    it('lights a surface with no lights to its base colour over π for a white texel at intensity 1, as Three.js does', async () => {
+    it('a white texel at intensity 1 lights the surface to a third of its base colour, as in Three.js', async () => {
       const red = await litOnlyByLightMap(0xffffff, 1);
 
       expect(red, 'about 0.318 linear, 152 once encoded for display; 255 would mean no divide by π').toBeCloseTo(

@@ -393,8 +393,8 @@ export interface AnisotropyOptions {
  * set, `uvs1`
  *
  * The baked light adds to the light from the surroundings, so occlusion darkens it, and it doesn't light metal. Each
- * texel is linear irradiance, as Three.js reads a light map: white at intensity 1 lights the surface to about a third
- * of its base colour, and intensity `Math.PI` to all of it.
+ * texel is linear light, as Three.js reads a light map. {@link LightMapOptions#intensity | intensity} sets how bright
+ * it shows.
  * @example
  * ```ts
  * const floor = new Material3D({ lightMap: { texture: { texture: bakedLight, uvSet: 1 }, intensity: Math.PI } });
@@ -413,10 +413,13 @@ export interface LightMapOptions {
   texture: TextureInput;
   /**
    * How strongly the baked light shows
+   *
+   * A white texel at 1 gives about a third of the base colour in linear light, as in Three.js. `Math.PI` gives all
+   * of it.
    * @default 1
    * @example
    * ```ts
-   * const dim = new Material3D({ lightMap: { texture: bakedLight, intensity: 0.5 } });
+   * const room = new Material3D({ lightMap: { texture: { texture: bakedLight, uvSet: 1 }, intensity: Math.PI } });
    * ```
    */
   intensity?: number;
@@ -895,6 +898,8 @@ export interface AnisotropyProps {
 export interface LightMapProps {
   /**
    * How strongly the baked light shows
+   *
+   * {@link LightMapOptions#intensity} gives the scale.
    * @example
    * ```ts
    * material.lightMap!.intensity = 2;
@@ -1088,7 +1093,7 @@ export interface Material3DTextures extends MaterialTextures {
    */
   anisotropy?: Texture;
   /**
-   * Baked light, linear irradiance
+   * Baked light, stored linear
    * @example
    * ```ts
    * material.textures.lightMap = await Assets.load('room-bake.png');
@@ -1139,7 +1144,7 @@ export interface Material3DData extends MaterialData {
 /**
  * The standard physically based (PBR) material
  *
- * Base colour, metalness and roughness, with normal, occlusion and emissive maps, plus the glTF
+ * Base colour, metalness and roughness, with normal, occlusion, emissive and light maps, plus the glTF
  * extensions for specular, iridescence, transmission and volume, clearcoat, sheen and anisotropy.
  * glTF materials load into it, except unlit ones, which load as {@link FlatMaterial}.
  *
