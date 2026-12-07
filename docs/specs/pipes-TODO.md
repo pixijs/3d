@@ -1,6 +1,6 @@
 # Pipes: to do
 
-**Status, 5 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. Done: both "Before" items, steps 1 to 3, 4a, and two pieces of 4b, its first piece and the split of the engine template, each committed on 4 December once Mat said so. In the working tree and not committed: the call that compiles a material with a pipe's bits, and on top of it the move of the per-mesh shader choices into the mesh pipe. Both wait for Mat's review. 4c, the grass pipe, is built on top of them in a second worktree, `pixijs-grass-pipe-8709d7fb`, on 5 December: also not committed, and also waiting for Mat's review. Next: both reviews, then the batching move planned under 4c, then 4d and 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
+**Status, 7 December 2026.** Steps 1 to 4b are on branch `pixijs-pipes-bind-groups`, as the table below says. This copy is on branch `gpu-driven-grass-pipe`, in the worktree `pixijs-grass-pipe-8709d7fb`, local only: nothing is pushed and no PR is open. On top of `5c522032` it holds Mat's review diff, the batching move into the mesh pipe, the grass pipe and its distance thinning, the guide, Mat's GridPipe example, the shader-settings hook that replaced PipeShaderCache, five fixes from Astra's audit, and 4e's guide section, one commit each. Mat reviews them commit by commit. Their benchmarks wait for a quiet machine, at the end. Next: 4e's example. Dennis's PRs wait until after 4c. What is not closed is under "Open".
 
 Read this file first at the start of a step. Update it in the same commit as each change. A tick means done and committed on this branch.
 
@@ -411,14 +411,14 @@ Decisions, agreed with Mat on 5 December:
 
 ### 4d: a guide for pipe authors
 
-Not started.
+Written on 7 December as `src/__docs__/concepts/pipes.md`, with grass as the worked example, and committed for Mat's read. The boxes stay open until then.
 
 - [ ] A guide in `src/__docs__/concepts` on pipes, bits and the render graph, with grass as the worked example
 - [ ] Point it at the benchy skill for the pixel check and the perf check
 
 ### 4e: a minimal compute hook
 
-Not started.
+No public change is needed. A pipe already runs its own compute pass on pixi's device, in `update` for work done once a frame and in `prepare` for work per camera, as grass culls. On 7 December the guide got a section on it, "A compute pass of your own": submit straight away, keep one output buffer per camera, and upload a changed pixi `Buffer` before the dispatch. The example is next.
 
 - [ ] A pipe can run its own compute pass each frame, before the render submit, with the smallest public change. If a pipe can already do that safely with the device today, 4e is only a doc and an example
 
@@ -481,7 +481,7 @@ Method:
 
 Docs, asked for by Mat on 7 December ("let's definitely make sure we write those docs"):
 
-- [ ] The guide page `src/__docs__/concepts/pipes.md`, a child of "How a frame renders": the three steps in a table, one example each, and how every pipe picks its passes. Written, not committed, waiting for Mat's read. Its four snippets compile under `npm run test:docs`
+- [ ] The guide page `src/__docs__/concepts/pipes.md`, a child of "How a frame renders": the three steps in a table, one example each, and how every pipe picks its passes. Committed, waiting for Mat's read. Its five snippets compile under `npm run test:docs`
 
 Task set: one pipe per step, so agents show they can use all three. Each task prompt says what to draw and never names the step; the run records which step the agent picked, and the expected one is beside each task:
 

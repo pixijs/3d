@@ -112,6 +112,41 @@ The view treats its own mesh pipe and yours alike. Each pipe says where it draws
 
 A pipe that casts shadows also answers {@link DrawPipe#renderableCount | renderableCount} and {@link DrawPipe#renderableBounds | renderableBounds}, which a directional light reads to fit its shadow around what casts.
 
+## A compute pass of your own
+
+On WebGPU a pipe can run its own compute pass each frame, on the device pixi already holds, `renderer.gpu.device`. Grass culls its patches this way.
+
+- Work done once a frame, such as moving particles, goes in {@link DrawPipe#update | update}, which runs before any pass.
+- Work that depends on the camera, such as culling, goes in {@link DrawPipe#prepare | prepare}, which runs before each pass binds its target. It runs once per forward pass and once per shadow cascade, so remember which cameras you've done this frame.
+- Encode the pass on a command encoder of your own and submit it straight away. Pixi records the frame's draws on one encoder and submits it at the end of the frame. WebGPU runs submitted work in order, so your compute pass finishes before every draw of the frame, even draws pixi recorded before it.
+- So a pass per camera writes buffers of its own. If two cameras share one output buffer, every draw reads the last camera's result.
+- A pixi `Buffer` you changed uploads only when pixi next binds it, which is after your submit. Call `renderer.buffer.updateBuffer` on it before you dispatch.
+
+```ts
+import { RendererType } from 'pixi.js';
+import type { WebGPURenderer } from 'pixi.js';
+
+function moveSwarm(session: RenderSession): void {
+  if (session.renderer.type !== RendererType.WEBGPU) return;
+
+  const renderer = session.renderer as WebGPURenderer;
+  const device = renderer.gpu.device;
+
+  renderer.buffer.updateBuffer(swarmParams);
+
+  const encoder = device.createCommandEncoder();
+  const pass = encoder.beginComputePass();
+
+  pass.setPipeline(movePipeline);
+  pass.setBindGroup(0, moveBindGroup);
+  pass.dispatchWorkgroups(Math.ceil(PARTICLE_COUNT / 64));
+  pass.end();
+  device.queue.submit([encoder.finish()]);
+}
+```
+
+WebGL has no compute. Do the work on the CPU there, as grass does its culling, or leave the feature out.
+
 ## Next steps
 
 - [How a frame renders](./rendering.md): the passes a pipe draws in, and their order.
