@@ -103,12 +103,6 @@ class MagentaTrianglePipe implements DrawPipe {
     session.renderer.encoder.draw({ geometry: this._geometry, shader: this._shader, state: this._state });
   }
 
-  public renderableCount(): number {
-    return 0;
-  }
-
-  public renderableBounds(): void {}
-
   public unload(): void {
     this.unloads++;
   }
@@ -138,12 +132,6 @@ class NodePipe implements DrawPipe {
   }
 
   public draw(): void {}
-
-  public renderableCount(): number {
-    return 0;
-  }
-
-  public renderableBounds(): void {}
 
   public attach(node: Container3D): void {
     this.nodes.push(node);

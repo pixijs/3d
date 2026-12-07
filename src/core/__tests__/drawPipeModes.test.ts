@@ -108,8 +108,6 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           hasDraws: () => false,
           prepare: (draw) => prepared.push(draw.owner),
           draw: (draw) => drawn.push(draw.owner),
-          renderableCount: () => 0,
-          renderableBounds: () => {},
         };
         const view3d = new View3D({ width: SIZE, height: SIZE, shadowQuality: 'low', pipes: [pipe] });
         const sun = new DirectionalLight({ castShadow: true, shadow: { cascades: 2 } });

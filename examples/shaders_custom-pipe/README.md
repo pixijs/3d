@@ -10,9 +10,9 @@ passes through `modes` and `hasDraws`, and its shader reads each pass's camera f
 
 ## API
 
-- `DrawPipe`: the interface `GridPipe` implements. `modes`, `hasDraws`, `draw`, `renderableCount` and
-  `renderableBounds` are the five members every pipe has; the grid casts no shadow, so the last two answer 0 and do
-  nothing.
+- `DrawPipe`: the interface `GridPipe` implements. `modes`, `hasDraws` and `draw` are the three members every pipe has.
+  The grid casts no shadow, so it leaves out `renderableCount` and `renderableBounds`, which a directional light's shadow
+  fit reads.
 - `View3D` and its `pipes` option: `new View3D({ pipes: [grid] })` gives the view its pipes for its whole life. It draws
   its meshes first, then each pipe in order.
 - `DrawModeBit`: `modes` is `DrawModeBit.SHADED`, a pass that draws colour and depth. Without `DrawModeBit.DEPTH`, no

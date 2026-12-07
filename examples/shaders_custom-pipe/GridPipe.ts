@@ -93,14 +93,6 @@ export class GridPipe implements DrawPipe {
 
     session.renderer.encoder.draw({ geometry: this._geometry, shader, state: this._state });
   }
-
-  /** Only a directional light's shadow fit asks, and the grid casts no shadow */
-  public renderableCount(): number {
-    return 0;
-  }
-
-  /** Only a directional light's shadow fit asks, and the grid casts no shadow */
-  public renderableBounds(): void {}
 }
 
 /** Two ends for each line: `cells + 1` lines along x and as many along z */

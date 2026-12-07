@@ -398,7 +398,7 @@ export abstract class ShadowRenderPassBase<
     let count = 0;
 
     for (let i = 0; i < pipes.length; i++) {
-      if (pipes[i].modes & this._draw.mode) count += pipes[i].renderableCount(this.bit);
+      if (pipes[i].modes & this._draw.mode) count += pipes[i].renderableCount?.(this.bit) ?? 0;
     }
 
     return count;
@@ -413,7 +413,7 @@ export abstract class ShadowRenderPassBase<
     const pipes = view3d._pipes;
 
     for (let i = 0; i < pipes.length; i++) {
-      if (pipes[i].modes & this._draw.mode) pipes[i].renderableBounds(this.bit, box);
+      if (pipes[i].modes & this._draw.mode) pipes[i].renderableBounds?.(this.bit, box);
     }
 
     return box;

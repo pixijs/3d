@@ -100,12 +100,6 @@ class CompiledTrianglePipe implements DrawPipe {
     shader.groups[2] = this._bindGroup;
     session.renderer.encoder.draw({ geometry: this._geometry, shader, state: this._state });
   }
-
-  public renderableCount(): number {
-    return 0;
-  }
-
-  public renderableBounds(): void {}
 }
 
 for (const preference of ['webgpu', 'webgl'] as const) {

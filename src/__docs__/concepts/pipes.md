@@ -48,12 +48,6 @@ class MyPipe implements DrawPipe {
     myShader.groups[0] = draw.cameraData.bindGroup;
     session.renderer.encoder.draw({ geometry: myGeometry, shader: myShader, state: myState });
   }
-
-  public renderableCount(): number {
-    return 0;
-  }
-
-  public renderableBounds(): void {}
 }
 ```
 
@@ -139,12 +133,6 @@ class MarkerPipe implements DrawPipe {
   public draw(draw: PipeDraw, session: RenderSession): void {
     // one instanced draw of every marker, at its worldTransform
   }
-
-  public renderableCount(): number {
-    return 0;
-  }
-
-  public renderableBounds(): void {}
 }
 
 const view3d = new View3D({ pipes: [new MarkerPipe()] });

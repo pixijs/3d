@@ -171,14 +171,6 @@ export class SwarmPipe implements DrawPipe {
     this._shader = null;
   }
 
-  /** Only a directional light's shadow fit asks, and the dots cast no shadow */
-  public renderableCount(): number {
-    return 0;
-  }
-
-  /** Only a directional light's shadow fit asks, and the dots cast no shadow */
-  public renderableBounds(): void {}
-
   /** `MOVE_WGSL`'s formula in TypeScript, for WebGL */
   private _moveOnCpu(): void {
     const dots = this._dots.data as Float32Array;

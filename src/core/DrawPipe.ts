@@ -103,12 +103,6 @@ export function releasePipeDraw(draw: PipeDraw): void {
  *     myShader.groups[0] = draw.cameraData.bindGroup;
  *     session.renderer.encoder.draw({ geometry: myGeometry, shader: myShader, state: myState });
  *   }
- *
- *   public renderableCount(): number {
- *     return 0;
- *   }
- *
- *   public renderableBounds(): void {}
  * }
  *
  * const view = new View3D({ pipes: [new MyPipe()] });
@@ -199,24 +193,24 @@ export interface DrawPipe {
    * How many things the pipe draws in a pass, among what is visible
    *
    * Only a directional light's shadow fit asks, with {@link RenderPassBit.SHADOW}. A pipe that
-   * casts no shadows returns 0.
+   * casts no shadows leaves it out.
    *
    * TODO: goes with shadow auto-fit, its one caller, https://github.com/pixijs/3d/issues/90
    * @param {number} passBit - The pass's bit.
    */
-  renderableCount(passBit: number): number;
+  renderableCount?(passBit: number): number;
 
   /**
    * Grows a box to hold what the pipe draws in a pass, in world space
    *
    * Only a directional light's shadow fit asks, with {@link RenderPassBit.SHADOW}, so its shadow
-   * map covers the pipe's casters. A pipe that casts no shadows does nothing.
+   * map covers the pipe's casters. A pipe that casts no shadows leaves it out.
    *
    * TODO: goes with shadow auto-fit, its one caller, https://github.com/pixijs/3d/issues/90
    * @param {number} passBit - The pass's bit.
    * @param {Box} out - The box to grow.
    */
-  renderableBounds(passBit: number, out: Box): void;
+  renderableBounds?(passBit: number, out: Box): void;
 
   /**
    * Called when something the engine shares with every draw was re-created, such as a store
