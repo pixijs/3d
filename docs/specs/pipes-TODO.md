@@ -1,6 +1,6 @@
 # Pipes: to do
 
-**Status, 7 December 2026.** Steps 1 to 4b are on branch `pixijs-pipes-bind-groups`, as the table below says. This copy is on branch `gpu-driven-grass-pipe`, in the worktree `pixijs-grass-pipe-8709d7fb`, local only: nothing is pushed and no PR is open. On top of `5c522032` it holds Mat's review diff, the batching move into the mesh pipe, the grass pipe and its distance thinning, the guide, Mat's GridPipe example, the shader-settings hook that replaced PipeShaderCache, five fixes from Astra's audit, and 4e's guide section and example, one commit each. Mat reviews them commit by commit. Their benchmarks wait for a quiet machine, at the end. Next: Mat's read of 4c to 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
+**Status, 7 December 2026.** Steps 1 to 4b are on branch `pixijs-pipes-bind-groups`, as the table below says. This copy is on branch `gpu-driven-grass-pipe`, in the worktree `pixijs-grass-pipe-8709d7fb`, local only: nothing is pushed and no PR is open. On top of `5c522032` it holds Mat's review diff, the batching move into the mesh pipe, the grass pipe and its distance thinning, the guide, Mat's GridPipe example, the shader-settings hook that replaced PipeShaderCache, five fixes from Astra's audit, and 4e's guide section and example, one commit each. Mat reviews them commit by commit. Their benchmarks wait for a quiet machine, at the end. Next: Mat's read of 4c to 4e, and his answer on [mesh-pipe-state.md](mesh-pipe-state.md), the design for "the mesh pipe owns its state" (Astra's items 4 to 7, and culling). No code for it starts before he says go. Dennis's PRs wait until after 4c. What is not closed is under "Open".
 
 Read this file first at the start of a step. Update it in the same commit as each change. A tick means done and committed on this branch.
 
@@ -19,7 +19,7 @@ The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned
 
 `c1836c86`, between step 1's two commits, only adds the `b256-shadows` and `b64-shadows` bench variants. Neither gives a clean reading on WebGPU. Mat keeps it for now, as of 3 December.
 
-The capture harness for the shader, draw and pixel comparisons is in the folder .pipes-proof at the root of this worktree: its patch, its tools, its README and each step's captures. Git does not track it. The main checkout's .git/info/exclude lists it, so it is on this machine only. 4b and 4c use it to show the mesh pipe unchanged.
+The capture harness for the shader, draw and pixel comparisons is in the folder .pipes-proof at the root of Mat's worktree `refactor-pipe-bind-groups-45a227ff`: its patch, its tools, its README and the captures of steps 1 to 4b. This worktree's .pipes-proof holds the captures of 4c and the batching move only. Git does not track either. The main checkout's .git/info/exclude lists it, so it is on this machine only. 4b and 4c use it to show the mesh pipe unchanged.
 
 ## Open
 
