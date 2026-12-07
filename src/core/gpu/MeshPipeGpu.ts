@@ -9,6 +9,7 @@ import { EMPTY_BUFFER_RESOURCE } from '../buffers/emptyBufferResource';
 import { cpuSubmissionLimit, resolveCullProducer, transformFrustumToBatch } from '../cull';
 import { DrawModeBit } from '../DrawPipe';
 import type { PipeDraw } from '../DrawPipe';
+import { IdleFreeMap } from '../IdleFreeMap';
 import { meshShaderInputs } from '../MeshPipe';
 import type { MeshPipe, MeshPipeBackend } from '../MeshPipe';
 import type { CullResult } from '../render-passes/CullResult';
@@ -30,9 +31,6 @@ import type { View3DPipeGpu } from './View3DPipeGpu';
 /** Pixi's `getPipelineKey` reads `overrides.id`, so a shader without overrides would key as NaN */
 const NO_OVERRIDES = new ShaderOverrides({});
 
-/** Frames an owner's cull results outlive its last draw, as grass keeps its per-camera culls */
-const IDLE_FRAMES = 120;
-
 /**
  * The WebGPU half of a view's mesh pipe, which draws its batches; `MeshPipe.update` makes it
  * @internal
@@ -53,16 +51,11 @@ export class MeshPipeGpu implements MeshPipeBackend {
   private _lastGeometryStoreBufferVersion = -1;
 
   /** Each draw owner's cull results: a forward pass's, or a shadow cascade's */
-  private readonly _culls = new Map<object, CullResults>();
-  private _frame = 0;
-  private readonly _sweepCulls = (results: CullResults, owner: object): void => {
-    if (this._frame - results.usedFrame > IDLE_FRAMES) {
-      results.release();
-      this._culls.delete(owner);
-      return;
-    }
-    results.removeDetached(this._meshPipe);
-  };
+  private readonly _culls = new IdleFreeMap<object, CullResults>(
+    () => new CullResults(),
+    (results) => results.release(),
+  );
+  private readonly _removeDetached = (results: CullResults): void => results.removeDetached(this._meshPipe);
 
   constructor(meshPipe: MeshPipe, viewPipe: View3DPipeGpu, shared: MeshPipeSharedGpu) {
     this._meshPipe = meshPipe;
@@ -186,7 +179,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
 
   /**
    * A reallocated store rebuilds the draw data, since the cached draws bound the old buffer. Then each owner's cull
-   * results drop the batches that left, and an owner unused for {@link IDLE_FRAMES} frames loses its results
+   * results drop the batches that left, and an owner unused for 120 frames loses its results
    */
   public update(): void {
     const { atlasPool, geometryDataStoreBuffer: geometryStore, _morphStoreBuffer: morphStore } = this.shared;
@@ -209,8 +202,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
     pipeBindGroup.setResource(morphStore.bufferResource, 'uMorphStorage');
     pipeBindGroup.setResource(geometryStore.bufferResource, 'uGeometryStorage');
 
-    this._frame++;
-    this._culls.forEach(this._sweepCulls);
+    this._culls.tick(this._removeDetached);
   }
 
   /** The owner's cull result for `batch`, if it has one; it mints nothing, and leaves the owner's idle count alone */
@@ -230,7 +222,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
     const renderer = this._viewPipe.renderer;
     const batcher = this.shared.batcher;
     const passBit = draw.passBit;
-    const cullResults = this._cullResultsFor(draw.owner);
+    const cullResults = this._culls.use(draw.owner);
 
     for (const batch of this._meshPipe.batches) {
       if (!batch.renderData._worldVisible) continue;
@@ -309,7 +301,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
     const batcher = this.shared.batcher;
     const gcNow = renderer.gc.now;
     const { passBit, cameraData, cache } = draw;
-    const cullResults = this._cullResultsFor(draw.owner);
+    const cullResults = this._culls.use(draw.owner);
     const sortByDistance = draw.sort === 'distance';
     const planes = draw.cullFrustum.planesData;
     const boundsBuffer = this.shared.geometryDataStoreBuffer.buffer;
@@ -447,16 +439,8 @@ export class MeshPipeGpu implements MeshPipeBackend {
 
   public destroy(): void {
     this.bindGroup.destroy();
-    for (const results of this._culls.values()) results.release();
-    (this._culls as Map<object, CullResults> | null) = null;
-  }
-
-  /** Marks the owner used this frame, so the sweep in `update` keeps its results */
-  private _cullResultsFor(owner: object): CullResults {
-    let results = this._culls.get(owner);
-    if (!results) this._culls.set(owner, (results = new CullResults()));
-    results.usedFrame = this._frame;
-    return results;
+    this._culls.freeAll();
+    (this._culls as IdleFreeMap<object, CullResults> | null) = null;
   }
 
   /** Only a mesh batch's indirect draw needs `indirect-first-instance`, so a view that draws no mesh runs without it */

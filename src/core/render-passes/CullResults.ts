@@ -11,7 +11,7 @@ import { CullResult } from './CullResult';
  * @internal
  */
 export class CullResults {
-  /** The backend's frame count when its owner last drew; the backend frees the results once it falls far behind */
+  /** The frame its owner last drew, which the backend's `IdleFreeMap` frees the results by */
   public usedFrame = 0;
 
   private readonly _byBatch: Record<number, CullResult | undefined> = Object.create(null);

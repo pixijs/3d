@@ -16,7 +16,7 @@ export const GRASS_CULL_BYTES = 160;
 export class GrassCullStateGpu {
   /** The pipe's frame number of the last cull, so a second pass from the same camera doesn't cull again */
   public culledFrame = -1;
-  /** The pipe's frame number of the last prepare or draw, which `GrassDrawGpu` ages states out by */
+  /** The frame of the last prepare or draw, which `GrassDrawGpu`'s `IdleFreeMap` frees states by */
   public usedFrame = 0;
 
   /** `drawIndexedIndirect`'s five `u32`s; the cull adds to the instance count after the pipe zeroes it */
