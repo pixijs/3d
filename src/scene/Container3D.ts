@@ -513,13 +513,6 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   /** @internal */
   public _relativeSceneDepth = 0;
 
-  /**
-   * Whether the scene update rewrites this node's whole store row; a move or a visibility flip
-   * doesn't need it, since the transform pass writes those lanes
-   * @internal
-   */
-  public _storeDirty = false;
-
   /** Bumped each time {@link Container3D.worldTransform} is recomputed @internal */
   public _worldTransformId = 0;
 

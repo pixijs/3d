@@ -18,14 +18,12 @@ const visit = (root: Container3D) => {
 };
 
 describe('updateTransformAndChildren3D — work-skipping by flag', () => {
-  it('visibility-only flip does NOT recompute world matrix or set _storeDirty', () => {
+  it('visibility-only flip does NOT recompute or publish the world matrix', () => {
     const root = new Container3D();
     const child = new Container3D();
     root.addChild(child);
 
     visit(root);
-    root._storeDirty = false;
-    child._storeDirty = false;
 
     const childWorldBefore = new Float32Array(child.worldTransform.elements as Float32Array);
     const childStoreSpy = vi.spyOn(child, '_storeWorldTransform');
@@ -39,8 +37,6 @@ describe('updateTransformAndChildren3D — work-skipping by flag', () => {
     expect(child.worldVisible).toBe(1);
 
     expect(Array.from(child.worldTransform.elements as Float32Array)).toEqual(Array.from(childWorldBefore));
-    expect(root._storeDirty).toBe(false);
-    expect(child._storeDirty).toBe(false);
     expect(childStoreSpy).not.toHaveBeenCalled();
   });
 
@@ -62,7 +58,6 @@ describe('updateTransformAndChildren3D — work-skipping by flag', () => {
     expect(childLocalSpy).not.toHaveBeenCalled();
     expect(child.worldTransform.elements[12]).toBe(5);
     expect(childStoreSpy).toHaveBeenCalledTimes(1);
-    expect(child._storeDirty).toBe(false);
   });
 });
 

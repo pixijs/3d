@@ -291,6 +291,13 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
   public didRenderableUpdate = false;
 
   /**
+   * Whether the mesh pipe's update rewrites this mesh's whole store row; a move or a visibility flip
+   * doesn't need it, since the transform pass writes those lanes
+   * @internal
+   */
+  public _storeDirty = false;
+
+  /**
    * Creates a new `Mesh3D`; add it under {@link View3D.root | view.root} to draw it
    * @example
    * ```ts
