@@ -180,8 +180,51 @@ describe('View3D pipe ids', () => {
   });
 });
 
+class EmptyablePipe extends NodePipe {
+  public empty = true;
+  public updates = 0;
+
+  public isEmpty(): boolean {
+    return this.empty;
+  }
+
+  public update(): void {
+    this.updates++;
+  }
+}
+
 for (const preference of ['webgpu', 'webgl'] as const) {
   describe(`View3D pipes (${preference})`, () => {
+    it('draws nothing, background included, while every pipe says it is empty', async () => {
+      const app = await getApp<Renderer>({
+        id: `view3d-pipes-empty-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE },
+      });
+
+      try {
+        const pipe = new EmptyablePipe();
+        const view3d = new View3D({ width: SIZE, height: SIZE, background: 0xff0000, pipes: [pipe] });
+        view3d.camera.position.set(0, 0, 5);
+        app.stage.addChild(view3d);
+
+        const empty = await renderFrame(app);
+
+        expect(pipe.updates, 'an empty view runs no update').toBe(0);
+
+        pipe.empty = false;
+        const drawn = await renderFrame(app);
+
+        expect(pipe.updates, 'the view updates its pipes once one has something').toBeGreaterThan(0);
+        expect([...drawn.subarray(CENTER, CENTER + 4)], 'the background draws once the pipe has something').not.toEqual(
+          [...empty.subarray(CENTER, CENTER + 4)],
+        );
+
+        view3d.destroy({ children: true });
+      } finally {
+        app.destroy();
+      }
+    });
+
     it('draws nothing for a mesh whose renderPipeId names no pipe of the view, and warns once', async () => {
       const app = await getApp<Renderer>({
         id: `view3d-pipes-missing-${preference}`,

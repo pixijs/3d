@@ -1549,6 +1549,20 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     }
   }
 
+  /**
+   * Whether every pipe says, through its optional `isEmpty`, that it has nothing to draw; asked before the scene update,
+   * since `validateCamera` there throws on a hidden camera and an empty view must not
+   * @internal
+   */
+  public _drawsNothing(): boolean {
+    const pipes = this._pipes;
+    for (let i = 0; i < pipes.length; i++) {
+      if (!pipes[i].isEmpty?.()) return false;
+    }
+
+    return true;
+  }
+
   private _notifyShaderSettingsChanged(): void {
     for (let i = 0; i < this._pipes.length; i++) this._pipes[i].onShaderSettingsChanged?.();
   }

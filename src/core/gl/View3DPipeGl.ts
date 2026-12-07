@@ -251,7 +251,7 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
     glData.globalUniformGroup.uniforms.uEnvironmentMaxMipLevel = environmentSource.mipLevelCount - 1;
 
     const lights = view3d.lights;
-    if (view3d._pipes.length === 1 && view3d._meshPipe.isEmpty()) return;
+    if (view3d._drawsNothing()) return;
 
     const renderSession: RenderSession = {
       view3d: view3d,
