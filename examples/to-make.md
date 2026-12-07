@@ -253,6 +253,13 @@ the pass's camera. A folder example,
 so the pipe reads on its own. Scene: a grid of lines under a clay cube, which hides the lines behind it. Pane: the pipe
 on or off, and its colour.
 
+### shaders_compute-pipe: A compute pass in your pipe
+
+A `DrawPipe` that moves its own data on the GPU: its `update` runs a compute pass on pixi's device, which writes the
+buffer its `draw` then reads. WebGL has no compute, so the CPU writes the same buffer there. A folder example, so the
+pipe reads on its own. Scene: a swarm of dots circling a clay cube, which hides the dots behind it. Pane: the swarm
+paused, and which side moved it.
+
 ## Lighting and environment
 
 ### lighting_light-types: The light types

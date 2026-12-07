@@ -1,6 +1,6 @@
 # Pipes: to do
 
-**Status, 7 December 2026.** Steps 1 to 4b are on branch `pixijs-pipes-bind-groups`, as the table below says. This copy is on branch `gpu-driven-grass-pipe`, in the worktree `pixijs-grass-pipe-8709d7fb`, local only: nothing is pushed and no PR is open. On top of `5c522032` it holds Mat's review diff, the batching move into the mesh pipe, the grass pipe and its distance thinning, the guide, Mat's GridPipe example, the shader-settings hook that replaced PipeShaderCache, five fixes from Astra's audit, and 4e's guide section, one commit each. Mat reviews them commit by commit. Their benchmarks wait for a quiet machine, at the end. Next: 4e's example. Dennis's PRs wait until after 4c. What is not closed is under "Open".
+**Status, 7 December 2026.** Steps 1 to 4b are on branch `pixijs-pipes-bind-groups`, as the table below says. This copy is on branch `gpu-driven-grass-pipe`, in the worktree `pixijs-grass-pipe-8709d7fb`, local only: nothing is pushed and no PR is open. On top of `5c522032` it holds Mat's review diff, the batching move into the mesh pipe, the grass pipe and its distance thinning, the guide, Mat's GridPipe example, the shader-settings hook that replaced PipeShaderCache, five fixes from Astra's audit, and 4e's guide section and example, one commit each. Mat reviews them commit by commit. Their benchmarks wait for a quiet machine, at the end. Next: Mat's read of 4c to 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
 
 Read this file first at the start of a step. Update it in the same commit as each change. A tick means done and committed on this branch.
 
@@ -418,7 +418,7 @@ Written on 7 December as `src/__docs__/concepts/pipes.md`, with grass as the wor
 
 ### 4e: a minimal compute hook
 
-No public change is needed. A pipe already runs its own compute pass on pixi's device, in `update` for work done once a frame and in `prepare` for work per camera, as grass culls. On 7 December the guide got a section on it, "A compute pass of your own": submit straight away, keep one output buffer per camera, and call a changed pixi `Buffer`'s `update()` before submitting, which uploads it at once. The example is next.
+No public change is needed. A pipe already runs its own compute pass on pixi's device, in `update` for work done once a frame and in `prepare` for work per camera, as grass culls. On 7 December the guide got a section on it, "A compute pass of your own": submit straight away, keep one output buffer per camera, and call a changed pixi `Buffer`'s `update()` before submitting, which uploads it at once. The example is `examples/shaders_compute-pipe`, also 7 December: a swarm that a compute pass in `update` moves, and the CPU on WebGL. The box stays open until Mat's read.
 
 - [ ] A pipe can run its own compute pass each frame, before the render submit, with the smallest public change. If a pipe can already do that safely with the device today, 4e is only a doc and an example
 

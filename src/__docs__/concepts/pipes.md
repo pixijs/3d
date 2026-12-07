@@ -150,3 +150,4 @@ WebGL has no compute. Do the work on the CPU there, as grass does its culling, o
 
 - [How a frame renders](./rendering.md): the passes a pipe draws in, and their order.
 - [Grass](/3d/examples?example=instancing_grass): a `GrassPipe` field under a floating logo, casting blade-shaped shadows.
+- [A compute pass in your pipe](/3d/examples?example=shaders_compute-pipe): a swarm of dots that a compute pass moves each frame, with the CPU doing it on WebGL.
