@@ -106,8 +106,8 @@ export function resolveInstanceAccess(
 
 /**
  * Without this check, a missing slot drops the access code and the compile fails at the first
- * `instance.<field>` with no hint why. The vertex slot may sit in a bit's `vertex.source`, which fills the
- * template's vertex stage
+ * `instance.<field>` with no hint why. The vertex slot may sit in a bit's `vertex.source`, when the template
+ * has the hole that source fills
  */
 function assertInstanceSlots(
   bits: readonly ShaderBit[],
@@ -119,20 +119,25 @@ function assertInstanceSlots(
   let vertex = (platform === 'gpu' ? template.gpu : template.gl?.vertex) ?? '';
   let missing: string | null = null;
 
-  for (const bit of bits) vertex += bit[platform]?.vertex?.source ?? '';
+  if (vertex.includes(platform === 'gpu' ? '{{vertexSource}}' : '{{source}}')) {
+    for (const bit of bits) vertex += bit[platform]?.vertex?.source ?? '';
+  }
 
   if (platform === 'gpu') {
-    if (!vertex.includes('{{vertexStoreAccess}}')) missing = '{{vertexStoreAccess}}';
-    else if (fragmentReads && !template.gpu!.includes('{{fragmentStoreAccess}}')) missing = '{{fragmentStoreAccess}}';
+    if (!vertex.includes('{{vertexStoreAccess}}'))
+      missing = "{{vertexStoreAccess}} in its template or its pipe's vertex bit";
+    else if (fragmentReads && !template.gpu!.includes('{{fragmentStoreAccess}}')) {
+      missing = '{{fragmentStoreAccess}} in its template';
+    }
   } else if (!vertex.includes('{{storeAccess}}')) {
-    missing = '{{storeAccess}} in its vertex source';
+    missing = "{{storeAccess}} in its vertex source, the template's or its pipe's vertex bit's";
   } else if (fragmentReads && !template.gl!.fragment.includes('{{storeAccess}}')) {
     missing = '{{storeAccess}} in its fragment source';
   }
 
   if (missing) {
     throw new Error(
-      `[instanceData] A bit reads instance data, but the shader template has no ${missing}. ` +
+      `[instanceData] A bit reads instance data, but the shader has no ${missing}. ` +
         `Add the slot where the draw's store row is in scope, or use the material's own template.`,
     );
   }

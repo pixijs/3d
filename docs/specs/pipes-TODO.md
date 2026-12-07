@@ -1,6 +1,6 @@
 # Pipes: to do
 
-**Status, 4 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. Done: both "Before" items, steps 1 to 3, 4a, and two pieces of 4b, its first piece and the split of the engine template, each committed on 4 December once Mat said so. Next: the call that compiles a material with a pipe's vertex bits, then the rest of 4b and 4c to 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
+**Status, 4 December 2026.** Branch `pixijs-pipes-bind-groups`, local only: nothing is pushed and no PR is open. Head is the commit that last changed this file. Done: both "Before" items, steps 1 to 3, 4a, and two pieces of 4b, its first piece and the split of the engine template, each committed on 4 December once Mat said so. In the working tree and not committed: the call that compiles a material with a pipe's bits, and on top of it the move of the per-mesh shader choices into the mesh pipe. Both wait for Mat's review. 4c has a plan page and no code. Next: that review, then 4c to 4e. Dennis's PRs wait until after 4c. What is not closed is under "Open".
 
 Read this file first at the start of a step. Update it in the same commit as each change. A tick means done and committed on this branch.
 
@@ -15,7 +15,7 @@ The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned
 | 2      | `5a4aa901` to `4e42c9b3`, eight commits | `a43c0a4a`    |
 | 3      | `f2d005b5` to `d1339561`, three commits | `4e42c9b3`    |
 | 4a     | `ad724303`, `c26e2a14`                  | `d1339561`    |
-| 4b     | `ec9949f5`, then the commit after it    | `c26e2a14`    |
+| 4b     | `ec9949f5`, `5c522032`                  | `c26e2a14`    |
 
 `c1836c86`, between step 1's two commits, only adds the `b256-shadows` and `b64-shadows` bench variants. Neither gives a clean reading on WebGPU. Mat keeps it for now, as of 3 December.
 
@@ -143,9 +143,9 @@ Gate for 4a, against `d1339561`:
 
 - [x] First piece, in the order Mat set on 4 December: a pipe compiles a template of its own through the engine's compiler, with `cameraBit` and the global bit included, so its shader reads the camera's block and declares none of it
 - [x] Split the engine template into a pipe's vertex half and a shared fragment half. Mat agreed option A on 3 December: a `{{vertexSource}}` hole in the template, filled by a mesh vertex bit, one per backend. The skinning and morph bits require it. See "The split, as committed" below
-- [ ] Give a pipe the call that compiles its vertex bit with a material, on the shared fragment half. Not designed yet. The plan's pick is one method on the material system that takes a material, the pass and the pipe's vertex bits
-- [ ] `anisotropyBit` and `tangentNormalMappingBit` read `aTangent.w` from the mesh's vertex input, not from a local. Decide what a second pipe's vertex half supplies there
-- [ ] Say what colour space a pipe's fragment code writes, with and without a `'beforeToneMapping'` effect. See the rough edges under 4a
+- [ ] Give a pipe the call that compiles its vertex bit with a material, on the shared fragment half. Built on 4 December as `renderer.material3d.compileMaterialShader`, not committed. See "The compile call" below
+- [ ] `anisotropyBit` and `tangentNormalMappingBit` read `aTangent.w` from the mesh's vertex input, not from a local. Decide what a second pipe's vertex half supplies there. Picked with the compile call, not committed: nothing. A pipe's shader takes the forms that need no vertex tangent
+- [ ] Say what colour space a pipe's fragment code writes, with and without a `'beforeToneMapping'` effect. See the rough edges under 4a. Picked with the compile call, not committed: see "The compile call" below
 
 4b's first piece, as committed:
 
@@ -173,7 +173,7 @@ Open in this piece, for Mat:
 
 The split, as committed on 4 December, after Mat reviewed its diff. His go set four things: the split alone, with no compile call for a pipe yet; `requires` stays on the skinning and morph bits; `instanceFetchBitGl` stays as it is; the instance-data check reads the hole's code. The plan page is 4b-template-split.html in the folder .pipes-proof:
 
-- The WGSL vertex entry point left the template in `MaterialSystemGpu.ts` for `meshVertexBitGpu`, cut out as it is. The template keeps its declarations, the `{{vertexSource}}` hole and the fragment entry point. The GLSL vertex `main` left the vertex template in `MaterialSystemGl.ts` the same way, for `meshVertexBitGl`, and its hole is `{{source}}`. Each bit's text, put back in its hole, gives the old template byte for byte.
+- The WGSL vertex entry point left the template in `MaterialSystemGpu.ts` for `meshPipeVertexBitGpu`, cut out as it is. The template keeps its declarations, the `{{vertexSource}}` hole and the fragment entry point. The GLSL vertex `main` left the vertex template in `MaterialSystemGl.ts` the same way, for `meshPipeVertexBitGl`, and its hole is `{{source}}`. Each bit's text, put back in its hole, gives the old template byte for byte.
 - A bit fills the hole from its `vertex.source`, by the rule every slot follows. `fillTemplateSlots` already fills slots inside a slot's code on the next pass, so no compiler code changed.
 - The mesh compile, `compileShader` on each material system, adds the mesh vertex bit when the template has the hole. A template with a vertex stage of its own, as the test copies have, compiles as before. The shader cache key already holds the template's identity, so it did not change.
 - The skinning and morph bits of both backends require the mesh vertex bit, since they read names only that vertex stage declares.
@@ -190,9 +190,71 @@ Gate for the split, against `ec9949f5`:
 - Pixels: match. 571 of 586 images are the same in every run of both trees, and 14 flicker on the parent. Three glTF scenes on WebGPU differed in the full run, and each made an earlier tree's image when run again: `gltf-chronograph-watch` and `gltf-carbon-frame-bike` in three reruns of three, `gltf-iridescence-metallic-spheres` in two of three
 - Perf: not run. The shaders and the draws are the same bytes. The new work is at shader compile only: one more bit in the list and one more pass of slot filling
 
+The compile call, in the working tree since 4 December. Not committed: it waits for Mat's review. Mat set its first change, that the pipe supplies its own bits, and asked for one public method, the rename and the error wording. The open points were left to pick, and the picks are listed.
+
+- The pipe supplies its bits. `compileShader` on each material system takes the pipe's bits as its first argument and lists them first. It no longer adds the mesh pipe's two bits itself and no longer looks at the template for the hole. The mesh draw path passes `meshPipeBitsGpu` or `meshPipeBitsGl`: the stores bit, then the vertex bit. The pipe bits' names lead the shader cache key, and each is checked by `assertBitIdentity`, as every bit in a key is.
+- `compileShader` takes the material and no mesh. See "The mesh pipe picks what a mesh needs" below for what replaced the mesh and the batch.
+- A template with a vertex stage of its own has no hole, so it takes no pipe's vertex source. The two slot plugins drop a bit's `vertex.source` for such a template before they look for unused slots, so no warning fires. `assertInstanceSlots` counts a bit's `vertex.source` only when the template has the hole. The one hole check `compileShader` had became these three small ones. The third is a change to that check beyond its wording: without it the mesh path's vertex bit, now always passed, would hide a custom template's missing slot.
+- The rename. The mesh pipe's vertex bits are `meshPipeVertexBitGpu` and `meshPipeVertexBitGl`, in files of those names, beside `meshPipeBitGpu` and `meshPipeBitGl` for its stores. Their `name` fields are `'meshPipeVertex'` and `'meshPipeVertexGl'`. The old names, meshVertex and meshVertexGl, already followed the convention: the WebGPU bit takes the plain name and its WebGL twin adds `Gl`, as `'meshPipe'` and `'meshPipeGl'` do. So only the stem changed.
+- `assertInstanceSlots` says the shader has no slot "in its template or its pipe's vertex bit".
+- Mat's call on 4 December: no flag on a bit that says it supplies instance data.
+
+The public method, on both material systems:
+
+```ts
+renderer.material3d.compileMaterialShader(material, passBit, session, bits, inputs?): Shader
+```
+
+- A pipe calls it before each draw, with the same `bits` array and the same `inputs` object. Its bits hold its vertex stage as a `vertex.source`, its attributes and its own values in the `pipe` group. The shader comes back with the material bound at `MATERIAL_GROUP`. The pipe sets groups 0 to 2, as with `compileViewShader`, and draws at once.
+- It compiles on the first call for a material and a pass, and again when the material's descriptor or the view's shader version changes. Those are the two things a mesh's shader goes stale on. A different `bits` array or `inputs` object compiles again too. `PipeShaderCache` keeps the shader per material and pass. A call that finds it does one lookup and five comparisons, then binds the material.
+- The first call registers the material with the view's material store and uploads its row, since no mesh may draw it.
+- On WebGPU the shader is the direct form: the material's own bind group, with its row as a uniform. On WebGL it is the merged form, the only one there. A bit of the engine's, `materialRowBitGl`, takes the place of the mesh's fetch and reads the row from a plain uniform, `uMaterialRow`. The method binds the program and sets it, as `Mesh3DBatcherGl` sets `uInstanceBase`. So the pipe's author plumbs no row on either backend.
+- `session` is an argument because the method needs the view, and the WebGL system holds no renderer.
+
+Picks, the simplest that fit:
+
+- `aTangent.w`: a pipe whose geometry has `aTangent` says so in its `inputs`, and its shader then reads it as a mesh's does. Without it the shader takes the normal map form that builds the tangent frame from derivatives, and the anisotropy form without vertex tangents. Both exist for meshes with no `aTangent`.
+- Colour space: a material compiled for a pipe writes what it writes for a mesh. That is display colour after the view's tone curve, or linear light when a `'beforeToneMapping'` effect moves the curve to the output pass. The same `selectColorSpaceBit` picks it. A pipe with a template of its own, from `compileViewShader`, writes the target's values as they are: display colour with no such effect, linear light with one. No new API. The guide in 4d says so.
+- A pipe's shader has no instance data. Vertex colours, a billboard mode and not receiving shadows are in its `inputs`. With none it has no vertex colours and no billboard, and it receives shadows whenever the view casts them.
+- The pipe draws with `material.state`.
+- A material or a pass whose shader brings a template with a vertex stage of its own draws that stage, not the pipe's.
+
+Test: `src/core/shader/__tests__/compileMaterialShader.test.ts`, on both backends. A pipe draws a tilted quad with a lit, textured `Material3D` through the call, and a mesh draws the same quad with an equal material. The pipe's vertex stage sets no normal and no UV: its `inputs` name both, so the engine's bits read them from its geometry. The two frames match within one level in every channel. They still match after a colour change, and after the view turns fog on, which compiles the shader again.
+
+For the doc check, which reads `git ls-files`, the two renames and the two new source files are in the index: the old paths removed, the new ones added with no content staged.
+
+Gate for the compile call, against `5c522032`, on the uncommitted tree:
+
+- `npm test`: all five stages pass, 3697 tests, two more for the new test. The browser stage took three runs. The first lost one test to the 15 second limit on a busy machine: the 72-frame WebGPU case in `drawListMembership.test.ts`, which takes a third of a second alone. The second hung in the browser with two files unreported, and both pass alone. The third passed
+- Shader sources: 5285 of 5285 pairs identical, with the same 3695 keys on both sides. The new test adds two keys. One scene, `edit-new-kinds` on WebGPU, compiled one shader where the parent's capture has two. The parent's run drew 205 frames of it and this run 18, and only the long runs reach the frame that takes the merged form: the captures of 64 and 205 frames have it, and the seven of 10 to 25 frames don't
+- Draw submissions: 3694 of 3694 identical, with the one key on the noisy list left out. The new test adds two keys
+- Pixels: match. 570 of 586 images are the same in every run of both trees, and 15 flicker on the parent. `gltf-buggy` on WebGL differed by 2 pixels in the full run and made the parent's image in three reruns of three
+- Perf: not run. The mesh shaders and the draws are the same bytes, and the new work for a mesh is at shader compile only
+- Not tested: a pipe that draws a material in the shadow pass or the transparent pass. The call runs the same code for them, and nothing draws through it there yet. 4c's grass does
+
+The mesh pipe picks what a mesh needs, in the working tree since 4 December, on top of the compile call. Not committed. Mat asked for it on 4 December: what is mesh-related belongs in the mesh pipe, not in the material system.
+
+- `compileShader` on each material system takes no mesh and no batch. Its arguments are the pipe's bits, the descriptor, the material, the pipe's trailing bits, the instance data layout and the form (the GLSL options on WebGL).
+- The mesh pipe picks the position, morph and skinning bits for one mesh, in `meshPipeTrailingBitsGpu` and `meshPipeTrailingBitsGl`, beside `meshPipeBitsGpu` and `meshPipeBitsGl`. They are a second list because they must stay last. In the pipe's first list the position bit's line would move ahead of the normal and UV lines in the vertex input slot, and the attribute order would change, so no mesh shader would keep its bytes. Skinning would also run before a material's own vertex bits. With the second list every mesh shader is the same text.
+- `MaterialShaderInputs` is new and public: `normal`, `uv` (the attribute's format), `tangent`, `color`, `billboard` and `receiveShadow`, all optional. It says which standard attributes a pipe's geometry carries and how it draws. `_passShaderDescriptor` reads it where it read the mesh, and picks the same bits from it. The mesh pipe fills one from a mesh in `meshShaderInputs`, in `src/core/MeshPipeBase.ts`.
+- `compileMaterialShader` takes it as an optional fifth argument, so a pipe from outside names its attributes the same way. The engine's bits then declare and read them, and the pipe's vertex stage leaves those locals alone. With none the shader is what it was before the argument, but for one thing: it reads a normal map only when `inputs.uv` is set, as a mesh's shader reads one only when its geometry has UVs. `PipeShaderCache` compares the object, as it compares the `bits` array.
+- On WebGL `_passShaderDescriptor` also takes the bit that tells the vertex stage its material row. The mesh draw path passes `instanceFetchMaterialBitGl` and `compileMaterialShader` passes `materialRowBitGl`. It stays in the same place in the list.
+- The shader cache key changed in text only: the two morph bits join it by their names, and each trailing bit goes through `assertBitIdentity`.
+- Not moved: `ensurePassShader`, `ensureMergedShader`, `computeBatchKey` and the `batcher` are still on each material system. They are the mesh draw path's own, so by the same rule they belong with the mesh pipe. They are per renderer and the mesh pipe is per view, so they need a home first, and the scene update, a pass's dirty hook, the batcher and five test files call them. That is a step of its own, with its own gate. Open for Mat.
+
+Gate for the move, on the uncommitted tree, against the compile call's tree and against `5c522032`:
+
+- `npm test`: all five stages pass, 3697 tests. The browser stage passed in one run
+- Shader sources: 5285 of 5285 pairs identical against both, with the same 3695 keys on both sides. The compile call's test has a new title, since its pipe now names its normal and UV through `inputs`, so its two keys pair with nothing and its two shaders are not compared. They are the only shaders meant to change
+- Draw submissions: 3695 of 3695 identical against the compile call's tree. Against `5c522032`, 3694 of 3694, with the one key on the noisy list left out
+- Pixels: match. 569 of 586 images are the same in every run of both trees, and 16 flicker on the parent. Four differed in the full run, and each made a parent's image in three reruns of three: `shadow-cull-gpu` on WebGL, by 1 pixel, and `gltf-car-concept`, `gltf-anisotropy-strength-test` and `gltf-iridescence-metallic-spheres` on WebGPU
+- Perf: not run. The shaders and the draws are the same bytes. The changed work is at shader resolve only: one scratch object and one scratch array filled per mesh, where the code read the mesh in place
+
 ### 4c: GrassPipe
 
 Outside the no-change gate, since it adds something to draw.
+
+Plan only so far, as Mat asked on 4 December: the page 4c-grass-pipe.html in the folder .pipes-proof. It lists nine open calls, each with a pick. No code until Mat answers them.
 
 - [ ] GrassPipe, GPU-driven with indirect draws
 - [ ] Gap 1, cull state per pipe

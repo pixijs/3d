@@ -1,7 +1,9 @@
 import { BindGroup } from 'pixi.js';
 
 import type { View3D } from '../../../scene/View3D';
+import type { Mesh3DData } from '../../batcher/Mesh3DData';
 import { EMPTY_BUFFER_RESOURCE } from '../../buffers/emptyBufferResource';
+import { getPositionBit } from '../../shader/bits/positionBit';
 import {
   BoneMatrixStruct,
   GeometryDataStruct,
@@ -9,14 +11,19 @@ import {
   RenderableStruct,
 } from '../../shader/bits/shaderStructs';
 import type { ShaderBit } from '../../shader/ShaderBit';
+import { meshPipeVertexBitGpu } from '../bits/meshPipeVertexBitGpu';
+import { morphTargetBitGpu, morphTargetNormalBitGpu } from '../bits/morphTargetBitGpu';
+import { skinningBitGpu } from '../bits/skinningBitGpu';
+
+const trailingBits: ShaderBit[] = [];
 
 /**
- * `MaterialSystemGpu.compileShader` lists it first, so these `'vertex'` tags are the ones `compileWgslSource`
- * keeps, which fits WebGPU's default of 8 storage buffers per stage. Every binding needs a resource of its
- * name in `createMeshPipeBindGroupGpu`
+ * `meshPipeBitsGpu` lists it first, so these `'vertex'` tags are the ones `compileWgslSource` keeps, which fits
+ * WebGPU's default of 8 storage buffers per stage. Every binding needs a resource of its name in
+ * `createMeshPipeBindGroupGpu`
  * @internal
  */
-export const meshPipeBitGpu: ShaderBit = {
+const meshPipeBitGpu: ShaderBit = {
   name: 'meshPipe',
   structs: {
     Renderable: RenderableStruct,
@@ -34,6 +41,30 @@ export const meshPipeBitGpu: ShaderBit = {
     },
   },
 };
+
+/**
+ * What the mesh pipe gives `MaterialSystemGpu.compileShader` to list first: its stores, then its vertex stage
+ * @internal
+ */
+export const meshPipeBitsGpu: readonly ShaderBit[] = [meshPipeBitGpu, meshPipeVertexBitGpu];
+
+/**
+ * What the mesh pipe gives `MaterialSystemGpu.compileShader` to list last, for one mesh: its position, morph and
+ * skinning bits. They go after the material's bits, so skinning moves a vertex the material and the morph have
+ * already moved
+ * @returns A scratch array, which the next call overwrites
+ * @internal
+ */
+export function meshPipeTrailingBitsGpu(mesh: Mesh3DData): readonly ShaderBit[] {
+  const geometry = mesh.geometry;
+
+  trailingBits.length = 0;
+  trailingBits.push(getPositionBit(geometry.attributes.aPosition.format!));
+  if (mesh._morph) trailingBits.push(geometry.hasMorphNormals ? morphTargetNormalBitGpu : morphTargetBitGpu);
+  if (mesh.skeleton) trailingBits.push(skinningBitGpu);
+
+  return trailingBits;
+}
 
 /**
  * `uInstanceStorage` is the slot `instanceAccessPlugin` declares, only in shaders that read it

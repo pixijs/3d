@@ -3,12 +3,40 @@ import type { BindGroup } from 'pixi.js';
 import { Box } from '../math/shapes/Box';
 import { Sphere } from '../math/shapes/Sphere';
 import type { View3D } from '../scene/View3D';
+import type { Mesh3DData } from './batcher/Mesh3DData';
 import { DrawModeBit } from './DrawPipe';
 import type { DrawPipe, PipeDraw } from './DrawPipe';
 import type { RenderSession } from './render-passes/RenderSession';
+import type { MaterialShaderInputs } from './shader/MaterialShaderInputs';
 
 const scratchSphere = new Sphere();
 const scratchBox = new Box();
+const scratchInputs: MaterialShaderInputs = {
+  normal: false,
+  uv: undefined,
+  tangent: false,
+  color: false,
+  billboard: 'none',
+  receiveShadow: true,
+};
+
+/**
+ * What a mesh gives its material's shader: the attributes its geometry has, and how it draws
+ * @returns A scratch object, which the next call overwrites
+ * @internal
+ */
+export function meshShaderInputs(mesh: Mesh3DData): MaterialShaderInputs {
+  const attributes = mesh.geometry.attributes;
+
+  scratchInputs.normal = !!attributes.aNormal;
+  scratchInputs.uv = attributes.aUV?.format;
+  scratchInputs.tangent = !!attributes.aTangent;
+  scratchInputs.color = !!attributes.aColor;
+  scratchInputs.billboard = mesh.billboardMode;
+  scratchInputs.receiveShadow = mesh.receiveShadow;
+
+  return scratchInputs;
+}
 
 /**
  * What the WebGPU and WebGL mesh pipes share: what they answer about a view's mesh batches

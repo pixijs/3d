@@ -7,7 +7,9 @@ import { PIPE_GROUP } from '~/core/batcher/batchConstants';
 import { createInstanceDataLayout } from '~/core/batcher/instanceDataLayout';
 import { EMPTY_BUFFER_RESOURCE } from '~/core/buffers/emptyBufferResource';
 import type { InstanceDataStoreBuffer } from '~/core/buffers/InstanceDataStoreBuffer';
+import { meshPipeBitsGl, meshPipeTrailingBitsGl } from '~/core/gl/shader/meshPipeBitGl';
 import { GPU_VISIBILITY_MIN } from '~/core/gpu/cull';
+import { meshPipeBitsGpu, meshPipeTrailingBitsGpu } from '~/core/gpu/shader/meshPipeBitGpu';
 import type { MeshPipeBase } from '~/core/MeshPipeBase';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { instanceFetchBitGl } from '~/core/shader/bits/instanceFetchBitGl';
@@ -800,7 +802,13 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
         const { material3d } = app.renderer as unknown as {
           material3d: {
-            compileShader(descriptor: ShaderDescriptor, mesh: unknown, batch: unknown): { shader: Shader };
+            compileShader(
+              pipeBits: readonly ShaderBit[],
+              descriptor: ShaderDescriptor,
+              material: unknown,
+              pipeTrailingBits: readonly ShaderBit[],
+              instanceLayout: unknown,
+            ): { shader: Shader };
           };
         };
         const descriptor = (slots: boolean): ShaderDescriptor =>
@@ -810,7 +818,17 @@ for (const preference of ['webgl', 'webgpu'] as const) {
             template: customTemplate(slots),
           });
 
-        const { shader } = material3d.compileShader(descriptor(true), batched.batch.items[0], batched.batch);
+        const item = batched.batch.items[0];
+        const compile = (slots: boolean): { shader: Shader } =>
+          material3d.compileShader(
+            preference === 'webgpu' ? meshPipeBitsGpu : meshPipeBitsGl,
+            descriptor(slots),
+            material,
+            preference === 'webgpu' ? meshPipeTrailingBitsGpu(item) : meshPipeTrailingBitsGl(item),
+            batched.batch.instanceStoreBuffer!.layout,
+          );
+
+        const { shader } = compile(true);
 
         let compileLog: string;
         if (shader.gpuProgram) {
@@ -830,7 +848,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
             : 'Instance instance = getInstance(renderInstance.x);',
         );
 
-        expect(() => material3d.compileShader(descriptor(false), batched.batch.items[0], batched.batch)).toThrow(
+        expect(() => compile(false)).toThrow(
           preference === 'webgpu' ? /no \{\{vertexStoreAccess\}\}/ : /no \{\{storeAccess\}\} in its vertex source/,
         );
 

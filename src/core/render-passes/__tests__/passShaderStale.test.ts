@@ -145,7 +145,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           RESOLVES[name](scene);
           scene.app.render();
 
-          const resolved = compileShader.mock.calls.filter(([, item]) => item === scene.mesh);
+          const resolved = compileShader.mock.calls.filter(([, , material]) => material === scene.mesh.material);
           expect(resolved.length, 'the opaque and the shadow pass each resolved the mesh').toBeGreaterThanOrEqual(2);
         } finally {
           scene.app.destroy();

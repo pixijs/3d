@@ -36,7 +36,11 @@ function warnUnusedSlots(
   }
 }
 
-/** @internal */
+/**
+ * The GLSL twin of `wgslStageSlotsPlugin`, which drops a bit's `vertex.source` the same way for a vertex template
+ * with a `main` of its own
+ * @internal
+ */
 export const glslStageSlotsPlugin: ShaderCompilerPlugin = {
   injectCode(context) {
     if (!context.stage) return {};
@@ -47,6 +51,8 @@ export const glslStageSlotsPlugin: ShaderCompilerPlugin = {
     for (const [slotName, code] of Object.entries(slotCode)) {
       result[slotName] = code.join('\n');
     }
+
+    if (context.stage === 'vertex' && !context.templateString.includes('{{source}}')) delete result.source;
 
     const checkRecord: Record<string, string[]> = {};
     for (const [k, v] of Object.entries(result)) {

@@ -1,5 +1,5 @@
 // Auto-generated code, do not edit manually
-export * from './bits/meshVertexBitGpu';
+export * from './bits/meshPipeVertexBitGpu';
 export * from './bits/morphTargetBitGpu';
 export * from './bits/shadowBitGpu';
 export * from './bits/skinningBitGpu';

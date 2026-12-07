@@ -6,8 +6,8 @@ import type { ShaderBit } from '../../shader/ShaderBit';
  * `modelMatrix3` follows `vertexBeforeTransform`, which may replace `modelMatrix`
  * @internal
  */
-export const meshVertexBitGpu: ShaderBit = {
-  name: 'meshVertex',
+export const meshPipeVertexBitGpu: ShaderBit = {
+  name: 'meshPipeVertex',
   gpu: {
     vertex: {
       source: /*wgsl*/ `@vertex

@@ -1,17 +1,17 @@
 import { GeometryDataStruct } from '../../shader/bits/shaderStructs';
 import type { ShaderBit } from '../../shader/ShaderBit';
-import { meshVertexBitGpu } from './meshVertexBitGpu';
+import { meshPipeVertexBitGpu } from './meshPipeVertexBitGpu';
 
 /**
  * WebGPU twin of `morphTargetBitGl`, reading `uMorphStorage` as `MorphStoreBuffer` lays it out. `vid` and
- * `renderable` come from `meshVertexBitGpu`. The `weight != 0` branch is uniform per instance, so it stays.
+ * `renderable` come from `meshPipeVertexBitGpu`. The `weight != 0` branch is uniform per instance, so it stays.
  */
 function createMorphTargetBitGpu(hasNormals: boolean): ShaderBit {
   const stride = hasNormals ? 8 : 4;
 
   return {
     name: hasNormals ? 'morphTargetNormal' : 'morphTarget',
-    requires: [meshVertexBitGpu],
+    requires: [meshPipeVertexBitGpu],
     structs: {
       GeometryData: GeometryDataStruct,
     },

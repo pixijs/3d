@@ -3,6 +3,7 @@ import { ShaderStage } from 'pixi.js';
 import type { Application, Shader, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { meshPipeBitsGpu, meshPipeTrailingBitsGpu } from '~/core/gpu/shader/meshPipeBitGpu';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
 import { ShaderDescriptor } from '~/core/shader/ShaderDescriptor';
@@ -74,7 +75,12 @@ describe('WebGPU storage buffer budget', () => {
       const material3d = app.renderer.material3d;
 
       device.pushErrorScope('validation');
-      const atBudget = material3d.compileShader(meshShaderWithExtraStorage(room), mesh, view3d._sceneBatch).shader;
+      const atBudget = material3d.compileShader(
+        meshPipeBitsGpu,
+        meshShaderWithExtraStorage(room),
+        mesh.material,
+        meshPipeTrailingBitsGpu(mesh),
+      ).shader;
       expect(vertexStorageBuffers(atBudget)).toBe(limit);
       app.renderer.shader.getProgramData(atBudget.gpuProgram);
       expect((await device.popErrorScope())?.message ?? null, `WebGPU takes a layout of ${limit}`).toBe(null);
@@ -82,7 +88,12 @@ describe('WebGPU storage buffer budget', () => {
       device.pushErrorScope('validation');
       let thrown: unknown = null;
       try {
-        material3d.compileShader(meshShaderWithExtraStorage(room + 1), mesh, view3d._sceneBatch);
+        material3d.compileShader(
+          meshPipeBitsGpu,
+          meshShaderWithExtraStorage(room + 1),
+          mesh.material,
+          meshPipeTrailingBitsGpu(mesh),
+        );
       } catch (error) {
         thrown = error;
       }

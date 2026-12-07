@@ -1,14 +1,14 @@
 import type { ShaderBit } from '../../shader/ShaderBit';
 
 /**
- * The GLSL twin of `meshVertexBitGpu`, which fills the `{{source}}` hole of the vertex template in
+ * The GLSL twin of `meshPipeVertexBitGpu`, which fills the `{{source}}` hole of the vertex template in
  * `MaterialSystemGl`, so bits see the same locals in the same slots; `instanceFetchBitGl` sets `modelMatrix` in the
  * `input` slot. The world normal divides by each column's squared length, exact for rotation and scale and cheaper
  * than an inverse
  * @internal
  */
-export const meshVertexBitGl: ShaderBit = {
-  name: 'meshVertexGl',
+export const meshPipeVertexBitGl: ShaderBit = {
+  name: 'meshPipeVertexGl',
   gl: {
     vertex: {
       source: `void main() {

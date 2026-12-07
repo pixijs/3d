@@ -84,7 +84,9 @@ export function releasePipeDraw(draw: PipeDraw): void {
  * uniforms of your own. On WebGPU a frame's draws all run after its last uniform write, so a
  * copied matrix draws every camera, and every shadow cascade, from the last one written.
  * `renderer.material3d`'s {@link MaterialSystemGpu#compileViewShader | compileViewShader} compiles a
- * shader that reads the camera without declaring it.
+ * shader that reads the camera without declaring it, and its
+ * {@link MaterialSystemGpu#compileMaterialShader | compileMaterialShader} draws a material on
+ * vertices of your own.
  * @example
  * ```ts
  * class MyPipe implements DrawPipe {
