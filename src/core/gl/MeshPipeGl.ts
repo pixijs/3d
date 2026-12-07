@@ -23,7 +23,7 @@ import { packGlBatchKey } from './shader/packGlBatchKey';
 import type { View3DPipeGl } from './View3DPipeGl';
 
 /**
- * The WebGL half of a view's mesh pipe, which draws its batches; `MeshPipe.init` makes it
+ * The WebGL half of a view's mesh pipe, which draws its batches; `MeshPipe.update` makes it
  * @internal
  */
 export class MeshPipeGl implements MeshPipeBackend {

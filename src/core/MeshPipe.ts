@@ -1,5 +1,5 @@
 import { clearList } from 'pixi.js';
-import type { BindGroup, WebGLRenderer, WebGPURenderer } from 'pixi.js';
+import type { BindGroup } from 'pixi.js';
 
 import type { GeometryAtlasPool } from '../geometry/GeometryAtlasPool';
 import { Box } from '../math/shapes/Box';
@@ -65,8 +65,8 @@ export interface MeshPipeShared {
 }
 
 /**
- * The half of the mesh pipe that draws, `MeshPipeGpu` or `MeshPipeGl`: made in `MeshPipe.init` by the renderer's
- * view pipe, and freed by `MeshPipe.unload`
+ * The half of the mesh pipe that draws, `MeshPipeGpu` or `MeshPipeGl`: made by the renderer's view pipe at the first
+ * `MeshPipe.update` with something to draw, and freed by `MeshPipe.unload`
  * @internal
  */
 export interface MeshPipeBackend {
@@ -102,7 +102,7 @@ let shaderVersionCount = 0;
  * A view's meshes, and the pipe that draws them
  *
  * This half is made with the view and needs no renderer: the batches, the mesh lists, the bone pit, what attaches to
- * them and the mesh half of the frame's update. Its backend, made in `init`, draws.
+ * them and the mesh half of the frame's update. Its backend, made by the first update with something to draw, draws.
  * @internal
  */
 export class MeshPipe implements DrawPipe {
@@ -140,7 +140,7 @@ export class MeshPipe implements DrawPipe {
   /** Bumped whenever `batches` gains or loses a batch, so holders of per-batch state rescan only then */
   public batchesDirtyId = 0;
 
-  /** The half that draws, from `init` until `unload` */
+  /** The half that draws, from the first update with a mesh or a batch until `unload` */
   public backend: MeshPipeBackend | null = null;
 
   /**
@@ -229,18 +229,27 @@ export class MeshPipe implements DrawPipe {
     }
   }
 
-  /** Makes the backend for this load; the view calls it on its first render, and again after an `unload` */
-  public init(renderer: WebGLRenderer | WebGPURenderer): void {
-    this.backend = renderer.renderPipes.view3d.createMeshPipe(this);
-  }
-
   /**
    * The mesh half of the frame's update, then the backend's. Bones and morphs settle before the batch walks, since
-   * store rows copy their offsets, and `Mesh3DBatch.applyEdits` runs last, once every joining item has its keys
+   * store rows copy their offsets, and `Mesh3DBatch.applyEdits` runs last, once every joining item has its keys.
+   *
+   * The first update with a mesh or a batch makes the backend, so a view with none makes neither it nor the renderer's
+   * shared mesh stores. Until then the queue can hold only nodes that left, which it drops.
    */
   public update(session: RenderSession): void {
     const viewPipe = session.renderer.renderPipes.view3d;
-    const backend = this.backend!;
+
+    if (!this.backend) {
+      if (this.isEmpty()) {
+        const queue = this.view3d._renderablesToUpdate[this.id];
+        clearList(queue.list, queue.index);
+        queue.index = 0;
+
+        return;
+      }
+      this.backend = viewPipe.createMeshPipe(this);
+    }
+    const backend = this.backend;
 
     this._refillBonePit();
     backend.shared._morphStoreBuffer.sync(this.morphedMeshes.items);
@@ -258,11 +267,11 @@ export class MeshPipe implements DrawPipe {
   }
 
   public prepare(draw: PipeDraw, session: RenderSession): void {
-    this.backend!.prepare?.(draw, session);
+    this.backend?.prepare?.(draw, session);
   }
 
   public draw(draw: PipeDraw, session: RenderSession): void {
-    this.backend!.draw(draw, session);
+    this.backend?.draw(draw, session);
   }
 
   public hasDraws(passBit: number): boolean {

@@ -1,6 +1,6 @@
 import { getApp, renderFrame } from '@test-utils';
 import { Geometry, RenderTexture, Shader, State } from 'pixi.js';
-import type { Renderer } from 'pixi.js';
+import type { Renderer, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DrawModeBit } from '~/core/DrawPipe';
@@ -312,6 +312,35 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const pixels = await renderFrame(app);
 
         expect([...pixels.subarray(CENTER, CENTER + 4)]).toEqual(MAGENTA);
+
+        view3d.destroy({ children: true });
+      } finally {
+        app.destroy();
+      }
+    });
+
+    it('makes no mesh backend and no shared mesh stores until the view has a mesh', async () => {
+      const app = await getApp<Renderer>({
+        id: `view3d-pipes-late-backend-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE },
+      });
+
+      try {
+        const view3d = new View3D({ width: SIZE, height: SIZE, pipes: [new NodePipe()] });
+        view3d.camera.position.set(0, 0, 5);
+        app.stage.addChild(view3d);
+
+        await renderFrame(app);
+
+        expect(view3d._meshPipe.backend).toBeNull();
+        expect((app.renderer as WebGLRenderer | WebGPURenderer).renderPipes.view3d.meshShared).toBeNull();
+
+        view3d.root.addChild(greenBall());
+        const pixels = await renderFrame(app);
+
+        expect(view3d._meshPipe.backend).not.toBeNull();
+        expect((app.renderer as WebGLRenderer | WebGPURenderer).renderPipes.view3d.meshShared).not.toBeNull();
+        expect([...pixels.subarray(CENTER, CENTER + 4)]).toEqual(GREEN);
 
         view3d.destroy({ children: true });
       } finally {

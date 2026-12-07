@@ -25,7 +25,7 @@ import type { View3DPipeGpu } from './View3DPipeGpu';
 const NO_OVERRIDES = new ShaderOverrides({});
 
 /**
- * The WebGPU half of a view's mesh pipe, which draws its batches; `MeshPipe.init` makes it
+ * The WebGPU half of a view's mesh pipe, which draws its batches; `MeshPipe.update` makes it
  * @internal
  */
 export class MeshPipeGpu implements MeshPipeBackend {
