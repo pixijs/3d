@@ -64,7 +64,7 @@ export function meshShaderInputs(mesh: Mesh3DData): MaterialShaderInputs {
 export interface MeshPipeShared {
   readonly atlasPool: GeometryAtlasPool;
   readonly geometryDataStoreBuffer: GeometryDataStoreBuffer;
-  readonly _morphStoreBuffer: MorphStoreBuffer;
+  readonly morphStoreBuffer: MorphStoreBuffer;
 }
 
 /**
@@ -265,7 +265,7 @@ export class MeshPipe implements DrawPipe {
     const backend = this.backend;
 
     this._refillBonePit();
-    backend.shared._morphStoreBuffer.sync(this.morphedMeshes.items);
+    backend.shared.morphStoreBuffer.sync(this.morphedMeshes.items);
 
     this._updateSceneBatch(viewPipe, backend);
     this._updateUserBatches(viewPipe, backend);

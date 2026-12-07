@@ -141,7 +141,7 @@ export class MeshPipeGl implements MeshPipeBackend {
    * re-binds its texture every frame, as it does the bone pit's
    */
   public update(): void {
-    const { atlasPool, geometryDataStoreBuffer: geometryStore, _morphStoreBuffer: morphStore } = this.shared;
+    const { atlasPool, geometryDataStoreBuffer: geometryStore, morphStoreBuffer: morphStore } = this.shared;
     atlasPool.update();
     geometryStore.update();
 

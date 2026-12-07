@@ -63,7 +63,7 @@ describe('morph weight slots, held from joining the scene to leaving it, and the
 
       const morph = mesh._morph!;
       expect(morph._slot).toBeGreaterThanOrEqual(0);
-      expect(getPipe(app).meshShared!._morphStoreBuffer.data[morph._weightIndex]).toBeCloseTo(0.25);
+      expect(getPipe(app).meshShared!.morphStoreBuffer.data[morph._weightIndex]).toBeCloseTo(0.25);
     } finally {
       app.destroy();
     }
@@ -133,7 +133,7 @@ describe('morph weight slots, held from joining the scene to leaving it, and the
       view3d.root.addChild(big);
       app.render();
 
-      const store = getPipe(app).meshShared!._morphStoreBuffer as unknown as { _deltaCapacity: number };
+      const store = getPipe(app).meshShared!.morphStoreBuffer as unknown as { _deltaCapacity: number };
       expect(store._deltaCapacity).toBeGreaterThan(4096);
       expect(meshA._morph!._slot, 'the slot is relative to the weights base').toBe(slotA);
       expect(meshA._morph!._weightIndex, 'the arena doubled, moving the weights base').not.toBe(indexA);

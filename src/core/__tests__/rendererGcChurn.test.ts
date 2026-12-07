@@ -216,7 +216,7 @@ interface PipeProbe {
   materialStoreBuffer: MaterialStoreProbe;
   meshShared: {
     geometryDataStoreBuffer: StoreProbe;
-    _morphStoreBuffer: MorphStoreProbe;
+    morphStoreBuffer: MorphStoreProbe;
     atlasPool: { _atlases: Record<string, AtlasProbe> };
   };
   _managedViews: { _managedViews: { items: Record<number, unknown> } };
@@ -296,7 +296,7 @@ function sample(app: Application<Renderer>, resident: View3D): Sample {
   flat['store.geometry.retiredTextures'] = geometry._retiredTextures.length;
   info['store.geometry.bufferVersion'] = geometry.bufferVersion;
 
-  const morph = pipe.meshShared._morphStoreBuffer;
+  const morph = pipe.meshShared.morphStoreBuffer;
   flat['store._morph.deltaCursor'] = morph._deltaCursor;
   flat['store._morph.weightCursor'] = morph._weightCursor;
   flat['store._morph.freeSlots'] = sumOver(morph._freeSlots.values(), (list) => list.length);

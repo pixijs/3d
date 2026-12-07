@@ -102,8 +102,8 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       const pipeA = appA.renderer.renderPipes.view3d;
       expect(material._uploadQueue).toBe(pipeA.materialStoreBuffer);
       expect(geometry._geometryDataStore).toBe(pipeA.meshShared!.geometryDataStoreBuffer);
-      expect(morphed._morphStore).toBe(pipeA.meshShared!._morphStoreBuffer);
-      expect(morphedMesh._morph!._store).toBe(pipeA.meshShared!._morphStoreBuffer);
+      expect(morphed._morphStore).toBe(pipeA.meshShared!.morphStoreBuffer);
+      expect(morphedMesh._morph!._store).toBe(pipeA.meshShared!.morphStoreBuffer);
 
       appA.destroy();
 
@@ -131,7 +131,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           'its raw targets went at the first pack, so it draws its base pose, as weight 0 did',
         ).toBe(-1);
         expect(morphed._morphStore).toBeNull();
-        expect(morphedMesh._morph!._store).toBe(pipeB.meshShared!._morphStoreBuffer);
+        expect(morphedMesh._morph!._store).toBe(pipeB.meshShared!.morphStoreBuffer);
         expect(morphedMesh._morph!._slot).toBeGreaterThanOrEqual(0);
 
         expect(differingPixels(before, pixels(appB, viewB))).toBe(0);

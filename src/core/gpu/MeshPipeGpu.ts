@@ -182,7 +182,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
    * results drop the batches that left, and an owner unused for 120 frames loses its results
    */
   public update(): void {
-    const { atlasPool, geometryDataStoreBuffer: geometryStore, _morphStoreBuffer: morphStore } = this.shared;
+    const { atlasPool, geometryDataStoreBuffer: geometryStore, morphStoreBuffer: morphStore } = this.shared;
     geometryStore.update();
     atlasPool.update();
 

@@ -131,14 +131,14 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           const pipe = (app.renderer as WebGLRenderer | WebGPURenderer).renderPipes.view3d;
           const { view3d } = buildEarly(app);
           app.render();
-          const morphFloats = pipe.meshShared!._morphStoreBuffer.data.length;
+          const morphFloats = pipe.meshShared!.morphStoreBuffer.data.length;
           const geometryFloats = pipe.meshShared!.geometryDataStoreBuffer.data.length;
           const atlasVersion = pipe.meshShared!.atlasPool.bufferVersion;
 
           addLate(view3d, lateCastShadow);
           const drawn = await renderFrame(app);
           expect(
-            pipe.meshShared!._morphStoreBuffer.data.length,
+            pipe.meshShared!.morphStoreBuffer.data.length,
             'the later wall outgrows the morph store',
           ).toBeGreaterThan(morphFloats);
           expect(

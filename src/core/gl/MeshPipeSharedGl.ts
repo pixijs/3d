@@ -10,7 +10,7 @@ import { Mesh3DBatcherGl } from './Mesh3DBatcherGl';
  * @internal
  */
 export class MeshPipeSharedGl implements MeshPipeShared {
-  public readonly _morphStoreBuffer = new MorphStoreBuffer();
+  public readonly morphStoreBuffer = new MorphStoreBuffer();
 
   public readonly geometryDataStoreBuffer = new GeometryDataStoreBuffer();
 
@@ -21,7 +21,7 @@ export class MeshPipeSharedGl implements MeshPipeShared {
   public readonly batcher = new Mesh3DBatcherGl();
 
   public destroy(): void {
-    this._morphStoreBuffer.destroy();
+    this.morphStoreBuffer.destroy();
     this.geometryDataStoreBuffer.destroy();
   }
 }
