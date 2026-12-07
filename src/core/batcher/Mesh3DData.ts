@@ -105,7 +105,7 @@ export interface Mesh3DData {
   skeleton?: Skeleton;
   _morph?: Morph;
 
-  /** The item's pass-cache entry per `RenderPassBit`, which `ensurePassShader` writes; on the material's main pass bit a pass's own shader wins */
+  /** The item's pass-cache entry per `RenderPassBit`, which the mesh pipe writes; on the material's main pass bit a pass's own shader wins */
   _passCache: Record<number, MeshPassCache>;
 
   receiveShadow: boolean;

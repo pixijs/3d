@@ -3,7 +3,6 @@ import type { BindGroup, RenderBundle, Shader, WebGPURenderer } from 'pixi.js';
 
 import type { View3D } from '../../scene/View3D';
 import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
-import { MeshPassCache } from '../batcher/Mesh3DData';
 import type { Mesh3DData } from '../batcher/Mesh3DData';
 import { EMPTY_BUFFER_RESOURCE } from '../buffers/emptyBufferResource';
 import { cpuSubmissionLimit, resolveCullProducer, transformFrustumToBatch } from '../cull';
@@ -14,10 +13,10 @@ import { meshShaderInputs } from '../MeshPipe';
 import type { MeshPipe, MeshPipeBackend } from '../MeshPipe';
 import type { CullResult } from '../render-passes/CullResult';
 import { CullResults } from '../render-passes/CullResults';
-import { RenderPassBit } from '../render-passes/RenderPass';
 import type { RenderPass } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
 import { calculateTransparentDistances } from '../render-passes/transparent/transparentSortUtils';
+import type { ShaderDescriptor } from '../shader/ShaderDescriptor';
 import { produceCpuCompaction, produceVisibilityCompaction } from './cull';
 import type { MeshPipeSharedGpu } from './MeshPipeSharedGpu';
 import {
@@ -77,53 +76,20 @@ export class MeshPipeGpu implements MeshPipeBackend {
     );
   }
 
-  /**
-   * Writes the mesh's shader, state and topology for `pass` into its pass entry, in place, since
-   * other code holds the entry; it drops the merged shader, which `ensureMergedShader` rebuilds
-   */
-  public ensurePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass): void {
-    const view3d = this._view3d;
+  public compilePassShader(
+    mesh: Mesh3DData,
+    batch: Mesh3DBatch,
+    pass: RenderPass,
+    ownDescriptor: ShaderDescriptor | undefined,
+  ): { shader: Shader; bindsMaterial: boolean } {
     const material3d = this._renderer.material3d;
-    const bit = pass.bit;
     const material = mesh.material;
-    const materialEntry = material._passes[bit];
-    const ownDescriptor =
-      (materialEntry && materialEntry.shaderDescriptor) || (pass.descriptor && pass.descriptor.shaderDescriptor);
-    const level = pass.level;
-    const drawsAsPass = !!level || !!ownDescriptor;
-
-    if (!drawsAsPass && bit !== (material._passBit & RenderPassBit.MATERIAL_PASS_MASK)) return;
-
-    const passEntry = drawsAsPass ? pass.descriptor : undefined;
-    const state = (materialEntry && materialEntry.state) || (passEntry && passEntry.state) || material.state;
-    const topology =
-      (materialEntry && materialEntry.topology) ||
-      (passEntry && passEntry.topology) ||
-      material.topology ||
-      mesh.geometry.topology;
-    const viewShaderVersion = this._meshPipe.shaderVersion;
-    const cache = mesh._passCache[bit];
-
-    if (cache && !cache.isStaleFor(mesh, viewShaderVersion)) {
-      cache.state = state;
-      cache.topology = topology;
-
-      return;
-    }
-
-    if (ownDescriptor && !level && !ownDescriptor.template) {
-      throw new Error(
-        `[MaterialSystemGpu] The '${pass.name}' pass draws ${material.constructor.name} with a shader that has no ` +
-          "template. Give the pass a `level`, such as 'shape', to draw it with the material's own bits, or " +
-          'give the shader a template of its own.',
-      );
-    }
-
     const descriptor =
       ownDescriptor && ownDescriptor.template
         ? ownDescriptor
-        : material3d._passShaderDescriptor(material, pass, view3d, ownDescriptor, meshShaderInputs(mesh));
-    const { shader, bindsMaterial } = material3d.compileShader(
+        : material3d._passShaderDescriptor(material, pass, this._view3d, ownDescriptor, meshShaderInputs(mesh));
+
+    return material3d.compileShader(
       meshPipeBitsGpu,
       descriptor,
       material,
@@ -131,23 +97,9 @@ export class MeshPipeGpu implements MeshPipeBackend {
       meshPipePluginsGpu,
       batch.instanceStoreBuffer?.layout,
     );
-
-    if (cache) {
-      cache.shader = shader;
-      cache.mergedShader = null;
-      cache.state = state;
-      cache.topology = topology;
-      cache.bindsMaterial = bindsMaterial;
-      cache.claimBuiltFrom(mesh, viewShaderVersion);
-    } else {
-      (mesh._passCache[bit] = new MeshPassCache(shader, state, topology, bindsMaterial)).claimBuiltFrom(
-        mesh,
-        viewShaderVersion,
-      );
-    }
   }
 
-  /** Call after `ensurePassShader` has built the mesh's entry for `pass` this frame */
+  /** Call after the mesh pipe has built the mesh's entry for `pass` this frame */
   public ensureMergedShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass): Shader {
     const view3d = this._view3d;
     const material3d = this._renderer.material3d;

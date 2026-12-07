@@ -36,7 +36,7 @@ const noAlloc: {
 const _noPlanes = new Float32Array(24);
 
 /**
- * Every run that binds a material draws merged, the form `MeshPipeGl.ensurePassShader` compiles. Commands draw
+ * Every run that binds a material draws merged, the form `MeshPipeGl.compilePassShader` compiles. Commands draw
  * with a base vertex of 0, since the WebGL atlas bakes it into the indices (`GeometryAtlas.rebaseIndices`).
  * @internal
  */

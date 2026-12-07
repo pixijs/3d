@@ -1,5 +1,5 @@
 import { clearList } from 'pixi.js';
-import type { BindGroup } from 'pixi.js';
+import type { BindGroup, Shader } from 'pixi.js';
 
 import type { GeometryAtlasPool } from '../geometry/GeometryAtlasPool';
 import { Box } from '../math/shapes/Box';
@@ -10,6 +10,7 @@ import type { View3D } from '../scene/View3D';
 import { StableList } from '../utils/StableList';
 import { UnstableList } from '../utils/UnstableList';
 import { Mesh3DBatch } from './batcher/Mesh3DBatch';
+import { MeshPassCache } from './batcher/Mesh3DData';
 import type { Mesh3DData } from './batcher/Mesh3DData';
 import { updateMesh3DKeys } from './batcher/updateMesh3DKeys';
 import { BonePit } from './buffers/BonePit';
@@ -20,10 +21,12 @@ import { DrawModeBit } from './DrawPipe';
 import type { DrawPipe, PipeDraw } from './DrawPipe';
 import type { View3DPipeGl } from './gl/View3DPipeGl';
 import type { View3DPipeGpu } from './gpu/View3DPipeGpu';
+import { RenderPassBit } from './render-passes/RenderPass';
 import type { RenderPass } from './render-passes/RenderPass';
 import type { RenderSession } from './render-passes/RenderSession';
 import { getMeshBillboardBit } from './shader/bits/meshBillboardBits';
 import type { MaterialShaderInputs } from './shader/MaterialShaderInputs';
+import type { ShaderDescriptor } from './shader/ShaderDescriptor';
 
 const scratchSphere = new Sphere();
 const scratchBox = new Box();
@@ -82,8 +85,16 @@ export interface MeshPipeBackend {
   /** The key the batcher splits its runs on, from the mesh's entry for the pass; the entry must exist */
   computeBatchKey(item: Mesh3DData, bit: number): number;
 
-  /** Builds or refreshes the mesh's entry for the pass: its shader, state and topology */
-  ensurePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass): void;
+  /**
+   * Compiles the mesh's shader for a pass: `ownDescriptor` as it is when it has a template, else the material's bits
+   * at the pass's level. `MeshPipe` decides when, and writes the result into the mesh's entry for the pass
+   */
+  compilePassShader(
+    mesh: Mesh3DData,
+    batch: Mesh3DBatch,
+    pass: RenderPass,
+    ownDescriptor: ShaderDescriptor | undefined,
+  ): { shader: Shader; bindsMaterial: boolean };
 
   /**
    * Uploads the shared stores, rebuilds the pipe's draw data when one was reallocated, and re-binds the stores; runs
@@ -479,7 +490,7 @@ export class MeshPipe implements DrawPipe {
           const pass = view3d.passByBit[bit];
           bits ^= bit;
           if (!pass) continue;
-          backend.ensurePassShader(renderable, sceneBatch, pass);
+          this._ensurePassShader(renderable, sceneBatch, pass, backend);
           this._rekeyInPass(pass, renderable, sceneBatch, rebuildsLists, backend);
         }
       }
@@ -544,7 +555,7 @@ export class MeshPipe implements DrawPipe {
           const pass = view3d.passByBit[bit];
           bits ^= bit;
           if (!pass) continue;
-          backend.ensurePassShader(item, batch, pass);
+          this._ensurePassShader(item, batch, pass, backend);
           this._rekeyInPass(pass, item, batch, rebuildsLists, backend);
         }
       }
@@ -569,7 +580,65 @@ export class MeshPipe implements DrawPipe {
   }
 
   /**
-   * Re-keys a mesh in a pass whose shader, material or geometry changed; `ensurePassShader` must have written its pass
+   * Writes the mesh's shader, state and topology for `pass` into its pass entry, in place, since other code holds the
+   * entry. A fresh entry only takes the state and topology; a stale or missing one has the backend compile again,
+   * which drops the merged shader
+   */
+  private _ensurePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass, backend: MeshPipeBackend): void {
+    const bit = pass.bit;
+    const material = mesh.material;
+    const materialEntry = material._passes[bit];
+    const ownDescriptor =
+      (materialEntry && materialEntry.shaderDescriptor) || (pass.descriptor && pass.descriptor.shaderDescriptor);
+    const level = pass.level;
+    const drawsAsPass = !!level || !!ownDescriptor;
+
+    if (!drawsAsPass && bit !== (material._passBit & RenderPassBit.MATERIAL_PASS_MASK)) return;
+
+    const passEntry = drawsAsPass ? pass.descriptor : undefined;
+    const state = (materialEntry && materialEntry.state) || (passEntry && passEntry.state) || material.state;
+    const topology =
+      (materialEntry && materialEntry.topology) ||
+      (passEntry && passEntry.topology) ||
+      material.topology ||
+      mesh.geometry.topology;
+    const viewShaderVersion = this.shaderVersion;
+    const cache = mesh._passCache[bit];
+
+    if (cache && !cache.isStaleFor(mesh, viewShaderVersion)) {
+      cache.state = state;
+      cache.topology = topology;
+
+      return;
+    }
+
+    if (ownDescriptor && !level && !ownDescriptor.template) {
+      throw new Error(
+        `[MeshPipe] The '${pass.name}' pass draws ${material.constructor.name} with a shader that has no ` +
+          "template. Give the pass a `level`, such as 'shape', to draw it with the material's own bits, or " +
+          'give the shader a template of its own.',
+      );
+    }
+
+    const { shader, bindsMaterial } = backend.compilePassShader(mesh, batch, pass, ownDescriptor);
+
+    if (cache) {
+      cache.shader = shader;
+      cache.mergedShader = null;
+      cache.state = state;
+      cache.topology = topology;
+      cache.bindsMaterial = bindsMaterial;
+      cache.claimBuiltFrom(mesh, viewShaderVersion);
+    } else {
+      (mesh._passCache[bit] = new MeshPassCache(shader, state, topology, bindsMaterial)).claimBuiltFrom(
+        mesh,
+        viewShaderVersion,
+      );
+    }
+  }
+
+  /**
+   * Re-keys a mesh in a pass whose shader, material or geometry changed; `_ensurePassShader` must have written its pass
    * entry first, and a mesh with no entry gets no key
    */
   private _rekeyInPass(
