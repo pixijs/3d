@@ -1,7 +1,6 @@
 import { Color, CubeTexture, ExtensionType, Rectangle, Shader, State } from 'pixi.js';
 import type {
   Geometry,
-  GPU,
   InstructionPipe,
   InstructionSet,
   Texture,
@@ -111,13 +110,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
    * Runs after the limits system, which joined the runner first, and keeps the store across a device
    * restore, since materials hold places in it
    */
-  public contextChange(gpu: GPU): void {
-    if (!gpu.device.features.has('indirect-first-instance')) {
-      throw new Error(
-        "@pixi/3d requires the WebGPU 'indirect-first-instance' feature (used by the batched indirect draw path).",
-      );
-    }
-
+  public contextChange(): void {
     this.materialStoreBuffer ??= new MaterialDataStoreBuffer({
       alignment: this.renderer.limits.minUniformBufferOffsetAlignment,
       rendererType: this.renderer.type,

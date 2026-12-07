@@ -33,11 +33,13 @@ export class MeshPipeGpu implements MeshPipeBackend {
   private readonly _meshPipe: MeshPipe;
   private readonly _view3d: View3D;
   private readonly _viewPipe: View3DPipeGpu;
+  private readonly _indirectFirstInstance: boolean;
 
   constructor(meshPipe: MeshPipe, viewPipe: View3DPipeGpu) {
     this._meshPipe = meshPipe;
     this._view3d = meshPipe.view3d;
     this._viewPipe = viewPipe;
+    this._indirectFirstInstance = viewPipe.renderer.gpu.device.features.has('indirect-first-instance');
     this.bindGroup = createMeshPipeBindGroupGpu(this._view3d);
   }
 
@@ -214,6 +216,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
       list.claimDrawBuilt();
 
       const direct = list.view.count <= cpuSubmission;
+      this._checkIndirect(direct);
       const result = cullResults.ensure(batch, draw.cullIndex);
       result.sync(list, direct);
 
@@ -336,6 +339,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
         }
 
         const direct = renderables.count <= cpuSubmission;
+        this._checkIndirect(direct);
         result.sync(list, direct);
 
         bindBatchStorage(pipeBindGroup, batch, result);
@@ -390,6 +394,15 @@ export class MeshPipeGpu implements MeshPipeBackend {
 
   public destroy(): void {
     this.bindGroup.destroy();
+  }
+
+  /** Only a mesh batch's indirect draw needs `indirect-first-instance`, so a view that draws no mesh runs without it */
+  private _checkIndirect(direct: boolean): void {
+    if (direct || this._indirectFirstInstance) return;
+
+    throw new Error(
+      "@pixi/3d draws meshes with the WebGPU 'indirect-first-instance' feature, which this device doesn't have.",
+    );
   }
 }
 

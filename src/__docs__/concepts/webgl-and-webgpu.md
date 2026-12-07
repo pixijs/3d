@@ -12,7 +12,7 @@ PixiJS 3D draws with whichever GPU renderer PixiJS starts, WebGPU or WebGL2. Sce
 
 Ask for WebGPU with PixiJS's `preference` option. PixiJS starts WebGPU where the browser has it and falls back to WebGL2 where it doesn't. If you leave `preference` out, PixiJS tries WebGL2 first, even in a browser that has WebGPU.
 
-On WebGPU, PixiJS 3D needs a GPU with the `'indirect-first-instance'` feature. On a GPU without it, `app.init` throws instead of falling back to WebGL2. To fall back on those GPUs too, check for the feature before you start:
+On WebGPU, PixiJS 3D draws meshes with the GPU's `'indirect-first-instance'` feature. On a GPU without it, a view throws when it first draws a mesh, instead of falling back to WebGL2. To fall back on those GPUs too, check for the feature before you start:
 
 ```ts
 import { Application, RendererType } from 'pixi.js';

@@ -351,6 +351,44 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 }
 
 describe('GrassPipe (webgpu)', () => {
+  it("draws on a device without 'indirect-first-instance', where a mesh throws", async () => {
+    const features = GPUSupportedFeatures.prototype;
+    const has = Object.getOwnPropertyDescriptor(features, 'has')!;
+    const hasFeature = has.value as (this: GPUSupportedFeatures, feature: string) => boolean;
+
+    features.has = function (this: GPUSupportedFeatures, feature: string): boolean {
+      return feature !== 'indirect-first-instance' && hasFeature.call(this, feature);
+    };
+
+    try {
+      const app = await getApp<Renderer>({
+        id: 'grass-pipe-no-indirect-first-instance-webgpu',
+        appOptions: { preference: 'webgpu', width: SIZE, height: SIZE, backgroundColor: 0x000000 },
+      });
+
+      try {
+        const grass = field();
+        const view3d = fieldView(grass);
+
+        app.stage.addChild(view3d);
+
+        expect(lit(await renderFrame(app)), 'the grass draws').toBeGreaterThan(SIZE * SIZE * 0.2);
+
+        view3d.root.addChild(new Mesh3D({ geometry: new PlaneGeometry(), material: new Material3D() }));
+
+        await expect(renderFrame(app), 'a mesh needs the feature').rejects.toThrow(/indirect-first-instance/);
+
+        view3d.destroy({ children: true, geometry: true, material: true });
+        grass.material.destroy();
+        grass.destroy();
+      } finally {
+        app.destroy();
+      }
+    } finally {
+      Object.defineProperty(features, 'has', has);
+    }
+  });
+
   it("frees a camera's cull state once the camera stops drawing", async () => {
     const app = await getApp<Renderer>({
       id: 'grass-pipe-idle-webgpu',
