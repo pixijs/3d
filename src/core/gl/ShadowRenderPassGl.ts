@@ -43,6 +43,31 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, Shado
   /** WebGL keeps the native [-1, 1] depth range, which `shadowBitsGl` maps to [0, 1] when it samples */
   protected override readonly _applyZRangeFix = false;
 
+  /** Asks each pipe to prepare each cascade it will draw, before any layer is bound */
+  public override prepare(session: RenderSession): void {
+    const { view3d, lights } = session;
+    const pipes = view3d._pipes;
+    const draw = this._draw;
+
+    for (const light of lights) {
+      if (!castsShadowThisFrame(light)) continue;
+
+      const cascadeCount = cascadeCountFor(light);
+
+      for (let c = 0; c < cascadeCount; c++) {
+        const slot = this._cascadeSlot(light, c);
+        if (!slot.needsRender) continue;
+
+        draw.cameraData = slot.cameraData;
+        draw.cullFrustum = slot.cameraData.frustum;
+
+        for (let p = 0; p < pipes.length; p++) {
+          if (pipes[p].modes & draw.mode) pipes[p].prepare?.(draw, session);
+        }
+      }
+    }
+  }
+
   /** Layers are bound, not pushed, so `session.activeTarget` is reset */
   public render(session: RenderSession): void {
     const { view3d, lights } = session;

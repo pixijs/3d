@@ -108,7 +108,15 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
     return new MeshPipeGl(meshPipe, this);
   }
 
-  public prepareForward(_desc: RenderForwardDescriptor, _session: RenderSession): void {}
+  public prepareForward(desc: RenderForwardDescriptor, session: RenderSession): void {
+    const draw = fillForwardDraw(this._forwardDraw, desc, session);
+    const pipes = session.view3d._pipes;
+
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].modes & draw.mode) pipes[i].prepare?.(draw, session);
+    }
+    releasePipeDraw(draw);
+  }
 
   public renderForward(desc: RenderForwardDescriptor, session: RenderSession): void {
     const draw = fillForwardDraw(this._forwardDraw, desc, session);
