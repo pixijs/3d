@@ -143,6 +143,8 @@ const wheels = model.getChildrenByLabel(/^Wheel/, true); // labels are the file'
 
 `traverse` visits the model and every node under it. A search walks the tree, so search once and keep the result. `model.destroy({ children: true })` removes a model and its player but never the source; `await Assets.unload(url)` destroys the source and its textures.
 
+A node with `EXT_mesh_gpu_instancing` loads as a `Container3D` whose first child is a `BatchedMesh3D`, with a slot for each copy of each part, so a `traverse` that looks for `Mesh3D` skips it. `model.materials`, `castShadow` and `receiveShadow` apply to its slots. Reach the batch with `model.getChildByLabel('Trees', true)!.children[0] as BatchedMesh3D`; its `cull` is `'off'` until you set it. On WebGPU, its `'blend'` copies can overlap in the wrong order unless every node above them, the model included, sits at the origin, unturned and unscaled; give them an `alphaMode: 'mask'` copy of the material where the look allows.
+
 ## Dissolve one model
 
 `dissolveBit` from `@pixi/3d/extras` cuts a surface away in noisy holes with a glowing edge, on any material. Add it to copies, so the other models from the source stay whole:

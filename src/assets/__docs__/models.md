@@ -85,7 +85,17 @@ car.logHierarchy();
 //   ...
 ```
 
-**Instanced meshes.** A node with the `EXT_mesh_gpu_instancing` extension draws its mesh many times, such as the trees of a forest. It becomes a {@link Container3D} holding one {@link BatchedMesh3D}, with a slot for each part of each copy. Each copy takes its position, rotation and scale from the file, and moving the node moves them all. Other values a file gives each copy, such as a colour, are left out. A skinned mesh ignores the extension and draws once, at its node. To change the batch, such as turning on {@link BatchedMesh3D#cull | cull} for copies spread well beyond the view, find the node by its label and take its first child. [Batched meshes](../../scene/__docs__/batched-mesh.md) covers what a batch can do.
+**Instanced meshes.** A node with the `EXT_mesh_gpu_instancing` extension draws its mesh many times, such as the trees of a forest. It becomes a {@link Container3D} holding one {@link BatchedMesh3D}, with a slot for each part of each copy. Each copy takes its position, rotation and scale from the file. Moving the node moves them all. Each copy draws in the same passes as a mesh with its material, an outline included.
+
+The loader ignores any other value the file gives each copy, such as a colour. A skinned mesh ignores the extension and draws once. On WebGPU, copies whose material has an {@link BaseMaterial3D#alphaMode | alphaMode} of `'blend'` can overlap in the wrong order unless every node above them, the model included, sits at the origin, unturned and unscaled. A `'mask'` material avoids that where the look allows. [Batched meshes](../../scene/__docs__/batched-mesh.md) covers what a batch can do.
+
+To change the batch, find the node by its label and take its first child. A batch tests no copies against the view by default, so turn on {@link BatchedMesh3D#cull | cull} when the copies spread well beyond it:
+
+```ts
+const trees = model.getChildByLabel('Trees', true)!.children[0] as BatchedMesh3D;
+
+trees.cull = 'gpu';
+```
 
 **Cameras.** The file's cameras become {@link Camera3D} nodes where the file placed them, listed in {@link Model3D#cameras | model.cameras}. [Switching cameras](../../scene/__docs__/cameras.md#switching-cameras) shows how to draw from one.
 
