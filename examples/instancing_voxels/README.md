@@ -69,6 +69,8 @@ matrix a frame and no meshing at all.
 - `controls.ts`: the pane and the pointer. `visuals.ts`: the wire box.
 - `DESIGN.md` and `ENGINE-LOG.md`: the plan the example was built from, its measured results, and what it wished the
   engine had.
+- `bench/voxels.bench.ts`, at the repository's root: the pipe against a `Mesh3D` per chunk from the same mesher, with
+  shadows, and with an edit every frame. `benchy bench/voxels.bench.ts` runs it.
 
 From the theme kit (`examples/shared/theme/README.md`): `ThemeStage`, whose key light casts the shadows,
 `createClayMaterial`, `DARK_ORANGE`, `BoxHelper`, `loadPixiLogo`, `ThemePane`, `LoadingScreen` and `fitPortrait`.

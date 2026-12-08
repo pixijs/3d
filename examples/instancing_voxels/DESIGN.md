@@ -253,7 +253,7 @@ What the example claims, and how each claim gets a number. The build fills in "R
 | An edit touches only its chunks                    | 1 to 8 chunks remeshed, their pages uploaded                                                 | The pane's last remesh row                              |
 | Moving a volume costs one matrix                   | 80 bytes written, no remesh                                                                  | Clouds drift with the remesh row at zero                |
 | Greedy merging cuts quads                          | Flat ground merges, shaded edges don't                                                       | Quads before and after step 9                           |
-| The pipe beats a mesh per chunk, or doesn't        | Not argued                                                                                   | The bench in step 11                                    |
+| The pipe beats a mesh per chunk, or doesn't        | Not argued                                                                                   | The bench in step 12                                    |
 
 The last row is the honest one. The engine's mesh pipe already batches and culls on the GPU, so a `Mesh3D` per chunk is not a weak baseline here. If the bench says the mesh pipe keeps up, that is a finding for the engine log, not a failure of the example.
 
@@ -357,3 +357,26 @@ Page size, merged, with two clouds (63,886 quads):
 | 64           | 1,196 | 84%  | 1,061 KB   | 1.70 ms |
 
 The frame times sit inside the reload spread, so page size doesn't show in frame time at this scale. 32 stays: half the pages of 16 for the cull to walk, and 8 points fuller than 64.
+
+### The bench (step 12)
+
+`bench/voxels.bench.ts`, on an Apple M3 Max, macOS 27.2, Chrome 158.0.8127.108, WebGPU, 1920 × 1080 device pixels with 4× MSAA, 8 blocks a bench. The island and two drifting clouds, the camera circling at the example's opening distance, the sun's one shadow map. Sessions `2026-12-08T02-18-58-400-voxels-chrome-5a96` and `2026-12-08T02-21-12-357-voxels-edit-chrome-48f2`.
+
+| Bench         | Variant     | GPU frame | CPU frame | Shift on the primary, 95% CI | Verdict           |
+| ------------- | ----------- | --------- | --------- | ---------------------------- | ----------------- |
+| `voxels`      | pipe        | 187.7 µs  | 0.147 ms  | baseline                     |                   |
+| `voxels`      | pipe-shadow | 362.9 µs  | 0.324 ms  | +93.2% (+92.9 to +93.7)      | slower            |
+| `voxels`      | mesh        | 184.7 µs  | 0.099 ms  | −1.6% (−1.8 to −1.4)         | neutral, under 5% |
+| `voxels edit` | pipe        | 187.5 µs  | 0.063 ms  | baseline                     |                   |
+| `voxels edit` | pipe-edit   | 696.2 µs  | 1.599 ms  | +2,424% (+2,360 to +2,493)   | slower            |
+
+`voxels` is judged on GPU frame time and `voxels edit` on CPU frame time.
+
+- **The pipe against a `Mesh3D` per chunk: a tie on frame time.** The same quads, as 72 meshes (one per chunk that has blocks) that the engine's mesh pipe batches and culls on the GPU, cost the same GPU time within 2%. benchy reads both arms as GPU-bound, so the meshes' 32% less CPU time is frames waiting on the GPU, not a verdict. Where the pipe wins is memory: 1.07 MB on the GPU against about 6.9 MB of mesh geometry (63,886 quads at 108 bytes: four vertices of position, 16-bit normal and colour, and six 16-bit indices; the perf story's guess was 170), and a JS heap of 22 MB against 45 MB at the window's end. The mesh variant doesn't edit, so what rebuilding a chunk's geometry costs is not measured.
+- **Shadows nearly double the GPU time.** The sun's default is one shadow map, so a frame is two culls and two draws, not the five the perf story pictured with four cascades. The example's key light casts one map too: the pane's draw row reads 2.
+- **An edit costs its remesh.** Each frame of `pipe-edit` puts the last ball of radius 4 back and digs a new one, 2.7 chunks remeshed and about 34 KB of pages uploaded on average (replayed in Node with the same path), so 1.54 ms of CPU a frame is about 0.57 ms a chunk, as the pane's remesh row says. The GPU's rise to 696 µs is not the edit: a probe that spent 1.5 ms of CPU a frame with no edit read 719 µs (`2026-12-08T02-23-31-645-voxels-probe-chrome-5d13`, 4 blocks, a scratch file not kept), so it is the GPU running slower when frames come further apart.
+
+The A/A controls (`--aa`, 4 blocks):
+
+- WebGPU: speed neutral, +0.1% (−0.2 to +0.7) for `pipe` at a resolution of 0.3%, and +0.9% (−6.3 to +5.6) for `pipe-edit`, but the pixel gate failed: 470 and 447 single pixels (0.02% of the frame) moved, up to 13 and 41 steps, on seams all over the island and the clouds (`2026-12-08T01-49-53-963-voxels-chrome-16ac`, `2026-12-08T01-51-38-616-voxels-edit-chrome-0c07`). The compute cull appends each visible page with an atomic, so the pages draw in a different order each run, and where a merged quad meets smaller ones (a T-junction) a sample on the seam is covered twice, and which page wins the depth tie depends on that order. Step 9's 135 pixels between merged and unmerged frames are the same seams.
+- WebGL2, whose cull walks the pages in order on the CPU: neutral and not one pixel changed on either bench, +3.3% (−6.4 to +11.4) and −1.8% (−7.1 to +3.4) (`2026-12-08T02-16-57-830-voxels-chrome-eb5e`, `2026-12-08T02-17-47-568-voxels-edit-chrome-4514`). So the frame is deterministic once the order is, and the WebGPU verdicts above rest on speed, which the A/A shows is steady. A pipe that needs the same pixels every run on WebGPU would compact its survivors in page order, with a prefix sum rather than an atomic; the engine's own GPU cull has the same trait, and benches of meshes turn it off with `cull: 'cpu'`.
