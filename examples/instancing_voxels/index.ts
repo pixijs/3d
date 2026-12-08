@@ -48,7 +48,7 @@ palette[BLOCK.snow] = CLAY.white;
 palette[BLOCK.leaves] = CLAY.pink;
 palette[BLOCK.cloud] = CLAY.white;
 
-const voxels = new VoxelPipe({ material: createClayMaterial({ color: 'white' }), palette, castShadow: false });
+const voxels = new VoxelPipe({ material: createClayMaterial({ color: 'white' }), palette, castShadow: true });
 const view3d = new View3D({ autoResize: true, pipes: [voxels] });
 const stage = new ThemeStage(view3d, { theme, fog: { near: 24, far: 70 } });
 

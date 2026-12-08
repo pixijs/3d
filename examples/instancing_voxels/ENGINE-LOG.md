@@ -29,6 +29,7 @@ Line numbers are as of that commit.
 
 - Workaround: the pipe passes the vertex bit alone for the shadow pass and both bits for the forward passes. It picks by `PipeDraw.mode`.
 - The engine could: filter a pipe's bits by `ShaderBit.level` as it does the material's, or say in the docs of `compileMaterialShader` that it doesn't.
+- **Hit, step 5.** `VoxelPipe.draw` passes the vertex bit alone when `draw.mode` is `DEPTH`, and both bits otherwise. Two lines, one of them a comment, but a pipe that doesn't know has a shadow shader with a dead varying and a fragment line that may read what the pass doesn't bind.
 
 ### 4. The store a pipe needs exists, and it is internal
 
@@ -65,6 +66,7 @@ Line numbers are as of that commit.
 
 - Workaround: a `stateFor3D()` state with depth writing on, and one look at the result. Flip the culling if the wrong faces cast.
 - The engine could: say in the guide which faces a depth pass draws, or hand the pipe the state on `PipeDraw`.
+- **Hit, step 5, and easy.** A `stateFor3D()` with `depthMask` on drew the right faces the first time. The engine's own shadow state culls back faces with counter-clockwise fronts too (`src/core/gpu/ShadowRenderPassGpu.ts:20`), so the face test keeps the same sign in both passes. Learning that took a read of the engine's shadow pass, which the guide could have said in a line.
 
 ### 9. A node's change counter is internal
 
@@ -123,6 +125,8 @@ The design's "Check first" list, answered as each step met it.
 - **`storage<vec2<u32>>` and `texture_2d<u32>` on `rg32uint`.** Both accepted (steps 2 and 3), for the quads and the page headers. Pixi's ranged `BufferImageSource.update` works out texels from the array's length, so a two-word texel uploads right. One snag: `Texture.source` is typed as the base `TextureSource`, whose `update` takes no range, so the WebGL backend keeps the `BufferImageSource`s themselves and binds them without a `Texture`.
 - **Four storage buffers in the vertex stage.** No throw from `assertStageBindingBudget` on an M-series Mac (step 2).
 - **Several ranged `Buffer.update` calls in one frame.** Pixi's `GpuBufferSystem.updateBuffer` writes each call at once with `writeBuffer` (`node_modules/pixi.js/lib/rendering/renderers/gpu/buffer/GpuBufferSystem.mjs:33`), so ranges don't replace each other. Before the buffer has a GPU copy, the copy is made from the whole array.
+
+- **Which way faces wind in the shadow pass.** As in the forward passes: counter-clockwise is front, back faces culled (step 5). No flip, and the face-direction test needs no sign change for depth draws. A cascade's `CameraData.projection` has 0 at `elements[11]`, which is how the pipe tells an orthographic cascade from a perspective camera.
 
 ## To reflect on after the build
 
