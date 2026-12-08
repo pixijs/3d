@@ -82,7 +82,7 @@ export class CameraData {
    * - `uProjectionMatrix`, a `mat4x4<f32>`: {@link CameraData#projection | projection}
    * - `uViewProjectionMatrix`, a `mat4x4<f32>`: {@link CameraData#viewProjection | viewProjection}
    *
-   * A shader from {@link MaterialSystemGpu#compileViewShader | compileViewShader} reads them with no
+   * A shader from `renderer.material3d`'s `compileViewShader` reads them with no
    * declaration. In a shader you write whole, a WGSL struct declares them in that order, as far as
    * the last one it reads, and GLSL declares only the uniforms it reads, by name. The fields after
    * these four are for the engine's own shaders.
