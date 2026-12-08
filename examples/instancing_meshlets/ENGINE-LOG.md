@@ -21,7 +21,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 | 6   | Occlusion culling                               | met      | Large: gap 2, already listed                |
 | 7   | Whether a material shader reads its material    | met      | Tiny                                        |
 | 8   | A draw with no vertex attributes                | met      | None in the engine; a pixi id bug           |
-| 9   | Colouring by meshlet inside the material shader | expected | Small, or nothing                           |
+| 9   | Colouring by meshlet inside the material shader | fine     | Nothing; a line on bit order                |
 | 10  | The compute bind group boilerplate              | met      | Small helper, or the compute system         |
 | 11  | Drawn counts for the pane                       | met      | Small: already an idea in the pipes to-do   |
 | 12  | The pass check written twice                    | met      | Known rough edge                            |
@@ -112,6 +112,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** A material takes a tint from `aColor` when `MaterialShaderInputs.color` is set (`src/core/shader/MaterialShaderInputs.ts`), which is a vertex attribute, and this pipe has none. A bit can fill fragment slots (`src/core/shader/ShaderBit.ts:418`), so a bit of the pipe's own might do it.
 - **Workaround.** A second, unlit shader through `compileViewShader`.
 - **Expected change.** Probably nothing. Check the fragment slots first and write down which one worked.
+- **Step 5: fine.** The fragment `material` slot did it, with no second shader. `meshletColorBit` declares a `u32` varying, sets it from the item in the vertex `end` slot, and writes `albedo` from a hash in `material` (20 lines in `meshletBits.ts`). The stones stay lit, shadowed and fogged. One thing to know: a pipe's bits go before the material's (`src/core/gpu/shader/MaterialSystemGpu.ts:460`), and the material multiplies `albedo` by its base colour, so a pipe can tint the material but not replace it. Replacing would need the trailing bits only the mesh pipe can pass, through the internal `compileShader`. **Change:** nothing; a line on bit order in `compileMaterialShader`'s doc would save the next pipe the read.
 
 ### 10. The compute bind group boilerplate
 
@@ -128,6 +129,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Workaround.** Copy the args to a mappable buffer every tenth frame and read them when the map resolves.
 - **Expected change.** The pipes to-do already floats a stats call per pipe on the view. This is one more user for it.
 - **Step 3: met.** The read-back in `MeshletCull` is about 35 lines: a `MAP_READ` buffer, a `copyBufferToBuffer` after every tenth main-camera cull, `mapAsync`, a sum, and a rejection handler for a buffer destroyed mid-map. The pane's rows lag the picture by a few frames, which nobody will notice. Draw calls came free from `drawCallCount`.
+- **Step 5.** The pane can't show the mesh pipe's draw calls beside the meshlet pipe's: the view's pipes are internal (`_pipes`, `src/scene/View3D.ts:727`) and nothing else counts them, so `draw calls` shows a dash while the stones are meshes. A per-pipe stats call on the view would give the A/B its third number. The reference shot shows dashes for the two read-back rows, on two runs out of two: under the shot test's fake clock the map never resolves within its 30 frames. Stable, so nothing was rounded, but a count the GPU reports can't be in a reference picture.
 
 ### 12. The pass check written twice
 
@@ -140,6 +142,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** It is all there: `DrawPipe.id`, `attach` and `detach` (`src/core/DrawPipe.ts:118`), the option on `Mesh3D` (`src/scene/Mesh3D.ts:132`), and the setter that moves a node at once (`src/scene/Container3D.ts:561`). `attach` can come before `init`, and the doc says so.
 - **Expected.** Nothing needed. Two things to confirm in the build: a node arrives typed `Container3D`, so the pipe narrows it with `instanceof`; and a mesh the pipe holds still answers pointer events and bounds queries.
 - **Step 1: fine.** `attach` came before `init`, as documented, and `node instanceof Mesh3D` was all the narrowing needed. The mesh's `worldTransform` and `worldVisible` are kept up to date by the view whatever pipe holds it.
+- **Step 5: fine, both checks.** A stone the meshlet pipe holds answered `pointerdown` when clicked at its screen position, and `getLocalBounds` is its geometry's: picking raycasts the geometry on the CPU (`src/events/intersectRayGeometry.ts`), whichever pipe draws it.
 
 ### 14. Camera, frustum and cull key in `PipeDraw`
 

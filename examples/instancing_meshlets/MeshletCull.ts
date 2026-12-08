@@ -7,9 +7,12 @@
  * cone holds every triangle's facing, so if the eye is behind all of them, none can show.
  */
 
+import { RenderPassBit } from '@pixi/3d';
+import type { PipeDraw, RenderSession } from '@pixi/3d';
 import type { WebGPURenderer } from 'pixi.js';
 
 import { MESH_ROW_SHIFT, MESHLET_MASK } from './meshletBits';
+import { CULL_BYTES } from './MeshletCullState';
 import type { MeshletCullState } from './MeshletCullState';
 import type { MeshletStore } from './MeshletStore';
 
@@ -65,6 +68,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 /** Refilled per submit, so a cull allocates no array */
 const submitList: GPUCommandBuffer[] = [];
 
+/** What a cull does besides the frustum test, as bits of `run`'s `flags` */
+export const CullFlag = {
+  /** Drops meshlets whose every triangle faces away from the eye */
+  FACING: 1,
+  /** Puts every survivor in draw 0, for a shadow map whose shader doesn't read the material */
+  ONE_DRAW: 2,
+  /** Copies the draw args out after the cull, for the pane's counts */
+  READ_BACK: 4,
+} as const;
+
 export class MeshletCull {
   /** Meshlets the main camera kept at its last read-back, a few frames late; -1 before the first one lands */
   public drawnMeshlets = -1;
@@ -74,6 +87,12 @@ export class MeshletCull {
   /** A copy of the main camera's draw args the CPU can map; one read in flight at a time */
   private _readback: GPUBuffer | null = null;
   private _reading = false;
+  /** One cull's inputs, refilled per camera: the planes and eye as floats, the counts and flags as `u32`s */
+  private readonly _inputs = new ArrayBuffer(CULL_BYTES);
+  private readonly _floats = new Float32Array(this._inputs);
+  private readonly _counts = new Uint32Array(this._inputs, CULL_BYTES - 16, 4);
+  /** The view camera's eye on the last frame it culled against its own frustum, for a frustum swapped in to freeze it */
+  private readonly _liveEye = new Float32Array(3);
 
   /**
    * Culls for one camera: writes its inputs and zeroed draw args, then dispatches and submits at once, so the cull
@@ -81,22 +100,24 @@ export class MeshletCull {
    * @param renderer - The renderer drawing the view.
    * @param state - The camera's buffers.
    * @param store - The meshes and meshlets to cull.
-   * @param inputs - The six planes, the eye and the flags, as `CULL_WGSL` declares `Cull`.
-   * @param zeroArgs - The draw args with every count at 0.
-   * @param readBack - Whether to copy the draw args out for the pane after the cull.
+   * @param draw - The pass: its camera, its frustum, and whether it is a shadow map.
+   * @param session - The frame, for the view's camera.
+   * @param flags - `CullFlag` bits.
    */
   public run(
     renderer: WebGPURenderer,
     state: MeshletCullState,
     store: MeshletStore,
-    inputs: ArrayBuffer,
-    zeroArgs: Uint32Array,
-    readBack: boolean,
+    draw: PipeDraw,
+    session: RenderSession,
+    flags: number,
   ): void {
     const device = renderer.gpu.device;
     const drawArgs = renderer.buffer.getGPUBuffer(state.drawArgs);
+    const zeroArgs = store.zeroArgs;
 
-    device.queue.writeBuffer(renderer.buffer.getGPUBuffer(state.cullInputs), 0, inputs);
+    this._fillInputs(draw, session, store.itemCount, flags);
+    device.queue.writeBuffer(renderer.buffer.getGPUBuffer(state.cullInputs), 0, this._inputs);
     device.queue.writeBuffer(drawArgs, 0, zeroArgs);
     if (!this._pipeline) this._buildPipeline(device);
 
@@ -108,7 +129,7 @@ export class MeshletCull {
     pass.dispatchWorkgroups(Math.ceil(store.itemCount / WORKGROUP_SIZE));
     pass.end();
 
-    const reading = readBack && !this._reading;
+    const reading = (flags & CullFlag.READ_BACK) !== 0 && !this._reading;
 
     if (reading) {
       if (this._readback?.size !== zeroArgs.byteLength) {
@@ -135,6 +156,30 @@ export class MeshletCull {
     this._reading = false;
     this._pipeline = null;
     this._layout = null;
+  }
+
+  /** The camera's planes and eye, then the item count and the flags, as `CULL_WGSL` declares `Cull` */
+  private _fillInputs(draw: PipeDraw, session: RenderSession, itemCount: number, flags: number): void {
+    const floats = this._floats;
+    const camera = session.view3d.camera;
+    const eye = draw.cameraData.position;
+
+    floats.set(draw.cullFrustum.planesData);
+    floats[24] = eye.x;
+    floats[25] = eye.y;
+    floats[26] = eye.z;
+    // A frustum swapped in for the camera's own, as `freeze cull` does, carries no eye: the last live one goes with it.
+    if (draw.cullFrustum === camera.cullFrustum && camera.cullFrustum !== camera.frustum) {
+      floats.set(this._liveEye, 24);
+    } else if (draw.cullFrustum === camera.frustum) {
+      this._liveEye[0] = eye.x;
+      this._liveEye[1] = eye.y;
+      this._liveEye[2] = eye.z;
+    }
+    floats[27] = flags & CullFlag.FACING ? 1 : 0;
+    this._counts[0] = itemCount;
+    this._counts[1] = flags & CullFlag.ONE_DRAW ? 1 : 0;
+    this._counts[2] = draw.passBit === RenderPassBit.SHADOW ? 1 : 0;
   }
 
   /** Maps the copy; `_onMapped` sums it. A buffer destroyed meanwhile rejects, and the read is let go */

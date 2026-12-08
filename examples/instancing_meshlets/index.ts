@@ -1,10 +1,14 @@
 /**
- * Meshlets: step 4, rings of stones in six materials, drawn by the meshlet pipe or the mesh pipe, the meshlets culled
- * on the GPU per camera and shadow map
+ * Meshlets: a draw pipe of your own that draws ordinary `Mesh3D`s as meshlets, small patches of 64 triangles each,
+ * culled on the GPU and drawn with one indirect draw per material
  *
- * Controls: drag to orbit; the pane's `drawn by` row moves every stone between the two pipes, `freeze cull` pins the
- * camera the cull tests against, and `cone cull` turns the facing test off and on. URL flags:
- * `?theme=light|dark`, `?renderer=webgl|webgpu`.
+ * The view takes a `MeshletPipe` in `pipes`, and every stone whose `renderPipeId` is `'meshlets'` goes to it instead of
+ * the engine's mesh pipe. The stones stay plain nodes with a geometry, a material and a transform; only who draws them
+ * changes, so the `drawn by` row is a one-line A/B. The pipe culls each patch against the camera and drops the ones
+ * that face away, which a mesh pipe that culls whole meshes can't do.
+ *
+ * Controls: drag to orbit. The pane switches the pipe, colours each meshlet, pins the cull and turns the facing test
+ * off. URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
  */
 
 import { Mesh3D, View3D } from '@pixi/3d';
@@ -17,9 +21,11 @@ import { LoadingScreen } from '../shared/theme/LoadingScreen';
 import { THEMES, themeFromUrl } from '../shared/theme/palette';
 import { ThemePane } from '../shared/theme/ThemePane';
 import { ThemeStage } from '../shared/theme/ThemeStage';
-import { MESHLET_TRIANGLES } from './buildMeshlets';
+import { createControls } from './controls';
+import type { StonePipe } from './controls';
 import { MeshletPipe } from './MeshletPipe';
 import { layOutRings, STONE_COLORS, STONE_SHAPES, stoneGeometry } from './scene';
+import { createVisuals } from './visuals';
 
 const theme = themeFromUrl();
 const loading = new LoadingScreen({ theme, label: 'Meshlets' });
@@ -36,24 +42,28 @@ await app.init({
 });
 loading.progress(0.2);
 
-// WebGL has no compute and no storage buffers, so there the view has no meshlet pipe and every stone stays a mesh.
+// The cull is a compute pass and the vertices are read from storage buffers, both WebGPU only. On WebGL the view has
+// no meshlet pipe, and every stone stays with the mesh pipe.
 const webgpu = app.renderer.type === RendererType.WEBGPU;
 const meshlets = new MeshletPipe();
 const view3d = new View3D({ autoResize: true, pipes: webgpu ? [meshlets] : [] });
 const stage = new ThemeStage(view3d, { theme });
+const drawnBy: StonePipe = webgpu ? 'meshlets' : 'mesh';
 
 app.stage.addChild(view3d);
 
+// Four carved shapes of 48,768 triangles each, shared by every stone of that shape, in six clay colours.
 const geometries = Object.fromEntries(STONE_SHAPES.map((shape) => [shape, stoneGeometry(shape)]));
 const materials = STONE_COLORS.map((color) => clayMaterial(color));
-const settings = { drawnBy: webgpu ? 'meshlets' : 'mesh', freezeCull: false };
+
+loading.progress(0.6);
 
 const stones = layOutRings().map(
   (stone) =>
     new Mesh3D({
       geometry: geometries[stone.shape],
       material: materials[stone.color],
-      renderPipeId: settings.drawnBy,
+      renderPipeId: drawnBy,
       castShadow: true,
       position: { x: stone.x, y: 0, z: stone.z },
       rotation: { x: stone.lean, y: stone.yaw, z: 0 },
@@ -62,65 +72,35 @@ const stones = layOutRings().map(
     }),
 );
 
+view3d.camera.fov = 40;
+view3d.camera.position.set(0, 13, 19);
+
+const orbit = new OrbitCamera({ view: view3d, target: { x: 0, y: 0.5, z: 0 }, enableDamping: true });
+const visuals = createVisuals({ view3d });
+
 /** Moves every stone to the other pipe: the view detaches each from one and attaches it to the other at once */
-function setDrawnBy(): void {
-  for (const stone of stones) stone.renderPipeId = settings.drawnBy;
+function drawBy(pipeId: StonePipe): void {
+  for (const stone of stones) stone.renderPipeId = pipeId;
 }
 
 /**
- * Culls against a copy of what the camera sees now, while the camera moves on: both pipes cull against the camera's
- * `cullFrustum`, so the mesh path drops whole stones and the meshlet path drops meshlets
+ * Culls against a copy of what the camera sees now while the camera moves on. Every pipe culls against the camera's
+ * `cullFrustum`, so the mesh pipe keeps or drops whole stones and the meshlet pipe keeps or drops patches
  */
-function freezeCull(): void {
+function freezeCull(on: boolean): void {
   const camera = view3d.camera;
 
-  camera.cullFrustum = settings.freezeCull ? camera.frustum.clone() : camera.frustum;
+  camera.cullFrustum = on ? camera.frustum.clone() : camera.frustum;
+  if (on) visuals.pin();
 }
-
-/** The pane's read-only rows; -1 shows a dash, while the meshlet pipe draws nothing or its first count is on its way */
-const drawn = { meshlets: -1, triangles: -1, draws: -1 };
-
-function readCounts(): void {
-  const on = settings.drawnBy === 'meshlets';
-
-  drawn.meshlets = on ? meshlets.drawnMeshlets : -1;
-  // Every stone's meshlets are full, 48,768 triangles in 762 of them, so this is exact.
-  drawn.triangles = drawn.meshlets < 0 ? -1 : drawn.meshlets * MESHLET_TRIANGLES;
-  drawn.draws = on ? meshlets.drawCallCount() : -1;
-}
-
-/** A row's count beside the scene's total */
-function ofTotal(total: () => number): (count: number) => string {
-  return (count) => (count < 0 ? '–' : `${count.toLocaleString()} of ${total().toLocaleString()}`);
-}
-
-view3d.camera.fov = 40;
-view3d.camera.position.set(0, 6, 17);
-
-const orbit = new OrbitCamera({ view: view3d, target: { x: 0, y: 1.2, z: 0 }, enableDamping: true });
 
 const pane = new ThemePane({ title: 'Meshlets', stage });
-
-pane
-  .addBinding(settings, 'drawnBy', {
-    label: 'drawn by',
-    options: { meshlets: 'meshlets', meshes: 'mesh' },
-    disabled: !webgpu,
-  })
-  .on('change', setDrawnBy);
-pane.addBinding(settings, 'freezeCull', { label: 'freeze cull' }).on('change', freezeCull);
-pane.addBinding(meshlets, 'coneCull', { label: 'cone cull', disabled: !webgpu });
-pane.addBinding(drawn, 'meshlets', { readonly: true, format: ofTotal(() => meshlets.store.itemCount) });
-pane.addBinding(drawn, 'triangles', { readonly: true, format: ofTotal(() => meshlets.store.triangleCount) });
-pane.addBinding(drawn, 'draws', {
-  label: 'draw calls',
-  readonly: true,
-  format: (count: number) => (count < 0 ? '–' : count.toFixed(0)),
-});
+const controls = createControls({ pane, meshlets, drawnBy, webgpu, actions: { drawBy, freezeCull } });
 
 app.ticker.add((ticker) => {
   stage.update(Math.min(ticker.deltaMS / 1000, 1 / 15));
-  readCounts();
+  visuals.update();
+  controls.update();
 });
 
 orbit.update();

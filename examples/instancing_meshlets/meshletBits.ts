@@ -95,5 +95,33 @@ fn mainVertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) slot:
   },
 };
 
+/**
+ * Each meshlet in its own colour, from a hash of its item, so two stones sharing a geometry differ too. A pipe's bits
+ * run before the material's, and the material multiplies `albedo` by its base colour, so the meshlet's colour shows
+ * under the stone's and is lit, shadowed and fogged like it
+ */
+export const meshletColorBit: ShaderBit = {
+  name: 'meshletPipeColor',
+  interStage: { vMeshletItem: 'u32' },
+  gpu: {
+    header: /* wgsl */ `
+// The darkest a channel goes, so every colour stays bright enough to read under the stone's own.
+const MESHLET_COLOR_FLOOR: f32 = 0.25;
+
+fn meshletColor(item: u32) -> vec3<f32> {
+  var hash = item * 747796405u + 2891336453u;
+  hash = ((hash >> ((hash >> 28u) + 4u)) ^ hash) * 277803737u;
+  let hue = f32((hash >> 22u) ^ hash) / 4294967295.0;
+  let rgb = clamp(abs(fract(hue + vec3<f32>(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
+
+  return mix(vec3<f32>(MESHLET_COLOR_FLOOR), vec3<f32>(1.0), rgb);
+}`,
+    vertex: { end: 'output.vMeshletItem = item;' },
+    fragment: { material: 'albedo = meshletColor(input.vMeshletItem);' },
+  },
+};
+
 /** What `compileMaterialShader` takes as the pipe's bits */
 export const meshletBits: readonly ShaderBit[] = [meshletVertexBit];
+/** The same, with each meshlet in its own colour */
+export const meshletColorBits: readonly ShaderBit[] = [meshletVertexBit, meshletColorBit];

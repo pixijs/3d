@@ -13,9 +13,9 @@ import { Geometry } from 'pixi.js';
 import type { GpuEncoderSystem, Shader, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import { IdleFreeMap } from './IdleFreeMap';
-import { meshletBits } from './meshletBits';
-import { MeshletCull } from './MeshletCull';
-import { CULL_BYTES, MeshletCullState } from './MeshletCullState';
+import { meshletBits, meshletColorBits } from './meshletBits';
+import { CullFlag, MeshletCull } from './MeshletCull';
+import { MeshletCullState } from './MeshletCullState';
 import { MeshletStore } from './MeshletStore';
 
 /** Bytes of one `drawIndirect`'s four numbers */
@@ -66,14 +66,20 @@ export class MeshletPipe implements DrawPipe {
     (state) => state.destroy(),
   );
   private readonly _cull = new MeshletCull();
-  /** One cull's inputs, refilled per camera: the planes and eye as floats, the counts and flags as `u32`s */
-  private readonly _inputs = new ArrayBuffer(CULL_BYTES);
-  private readonly _inputFloats = new Float32Array(this._inputs);
-  private readonly _inputCounts = new Uint32Array(this._inputs, CULL_BYTES - 16, 4);
-  /** The view camera's eye on the last frame it culled against its own frustum, for a frustum swapped in to freeze it */
-  private readonly _liveEye = new Float32Array(3);
+  /** The bits the forward pass compiles with: the vertex stage, and the meshlet colours while `showMeshlets` */
+  private _bits = meshletBits;
   private _renderer: WebGPURenderer | null = null;
   private _drawCallCount = 0;
+
+  /** Each meshlet in its own colour under its material's, still lit, shadowed and fogged */
+  public get showMeshlets(): boolean {
+    return this._bits === meshletColorBits;
+  }
+
+  public set showMeshlets(value: boolean) {
+    this._bits = value ? meshletColorBits : meshletBits;
+    this._shaders[RenderPassBit.OPAQUE].clear();
+  }
 
   /** Meshlets the main camera drew, read back a few frames late; -1 until the first read lands */
   public get drawnMeshlets(): number {
@@ -123,14 +129,15 @@ export class MeshletPipe implements DrawPipe {
     const main = draw.cullFrustum === session.view3d.camera.cullFrustum;
 
     if (shadow && this._shadowDraws === 0) this._shadowDraws = this._countShadowDraws(session);
-    this._fillInputs(draw, session, shadow);
     this._cull.run(
       this._renderer!,
       state,
       this.store,
-      this._inputs,
-      this.store.zeroArgs,
-      main && states.frame % READ_BACK_EVERY === 0,
+      draw,
+      session,
+      (this.coneCull && !shadow ? CullFlag.FACING : 0) |
+        (shadow && this._shadowDraws === 1 ? CullFlag.ONE_DRAW : 0) |
+        (main && states.frame % READ_BACK_EVERY === 0 ? CullFlag.READ_BACK : 0),
     );
   }
 
@@ -200,7 +207,9 @@ export class MeshletPipe implements DrawPipe {
     let shader = shaders.get(material);
 
     if (!shader) {
-      shader = this._renderer!.material3d.compileMaterialShader(material, passBit, session, meshletBits);
+      const bits = passBit === RenderPassBit.OPAQUE ? this._bits : meshletBits;
+
+      shader = this._renderer!.material3d.compileMaterialShader(material, passBit, session, bits);
       shaders.set(material, shader);
     }
 
@@ -216,30 +225,6 @@ export class MeshletPipe implements DrawPipe {
     }
 
     return 1;
-  }
-
-  /** The camera's planes and eye, then the item count and the flags */
-  private _fillInputs(draw: PipeDraw, session: RenderSession, shadow: boolean): void {
-    const floats = this._inputFloats;
-    const camera = session.view3d.camera;
-    const eye = draw.cameraData.position;
-
-    floats.set(draw.cullFrustum.planesData);
-    floats[24] = eye.x;
-    floats[25] = eye.y;
-    floats[26] = eye.z;
-    // A frustum swapped in for the camera's own, as `freeze cull` does, carries no eye: the last live one goes with it.
-    if (draw.cullFrustum === camera.cullFrustum && camera.cullFrustum !== camera.frustum) {
-      floats.set(this._liveEye, 24);
-    } else if (draw.cullFrustum === camera.frustum) {
-      this._liveEye[0] = eye.x;
-      this._liveEye[1] = eye.y;
-      this._liveEye[2] = eye.z;
-    }
-    floats[27] = this.coneCull && !shadow ? 1 : 0;
-    this._inputCounts[0] = this.store.itemCount;
-    this._inputCounts[1] = shadow && this._shadowDraws === 1 ? 1 : 0;
-    this._inputCounts[2] = shadow ? 1 : 0;
   }
 }
 
