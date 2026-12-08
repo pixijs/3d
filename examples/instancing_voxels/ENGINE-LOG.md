@@ -1,0 +1,117 @@
+# Voxels: engine log
+
+What this example wished the engine had, what it worked around, and what it expects the engine might change. Read it with [DESIGN.md](DESIGN.md).
+
+Started on 8 December 2026 at the design stage, against `269e5a66`. Every entry is marked **expected** until the build meets it. The build task changes each mark to **hit**, **not hit** or **closed**, adds what happened, and appends anything new under "Found while building". It changes nothing under `src/`.
+
+Line numbers are as of that commit.
+
+## Wishes, each with a workaround
+
+### 1. A pipe from outside can't hear its material change
+
+**Expected.** A material tells whatever draws it when its shader goes stale, through its `_users` list. `GrassPipe` joins that list in `init` (`src/extras/grass/GrassPipe.ts:344`). The list and the `MaterialUser` type are `@internal` (`src/materials/BaseMaterial3D.ts:439`, `src/materials/BaseMaterial3D.ts:601`), and `docs/architecture.md:61` says a pipe from outside can't join.
+
+- Workaround: the pipe keeps its shaders until the view calls `onShaderSettingsChanged`. An app that changes what the material is made of, such as its `alphaMode`, calls that method on the pipe itself. The example never changes the material that way, so it may not show.
+- The engine could: make joining public. Either `MaterialUser` as it is, or an event on the material.
+
+### 2. A pipe's colour has to come from a vertex attribute
+
+**Expected.** A pipe's vertex stage sets `position`, `normal` and `uv` as locals, and the engine's bits read them. Colour is different. `vertexColorBit` reads `input.aColor` straight from the geometry (`src/core/shader/bits/vertexColorBit.ts:18`), and `MaterialShaderInputs.color` only says the geometry has that attribute (`src/core/shader/MaterialShaderInputs.ts:27`). A pipe that pulls its vertices from a storage buffer has no such attribute.
+
+- Workaround: a bit of the example's own with a varying and one line in the fragment `material` slot that multiplies `albedo`.
+- A side effect to watch: the pick of colour space counts vertex colours as linear inputs (`src/core/gpu/shader/MaterialSystemGpu.ts:576`). It can't know about the example's tint. With a lit material that changes nothing. With an unlit one in display colour it would.
+- The engine could: make colour a local like the other three, so a pipe sets it in its vertex stage and `vertexColorBit` reads the local.
+
+### 3. The engine doesn't filter a pipe's bits by the pass's level
+
+**Expected.** A pass with a `level` drops the material's bits above it (`src/core/gpu/shader/MaterialSystemGpu.ts:642`, `src/core/gl/shader/MaterialSystemGl.ts:435`). The pipe's own bits are copied in as they are (`src/core/gpu/shader/MaterialSystemGpu.ts:478`). So the example's colour bit would put its varyings and its fragment line into the shadow shader.
+
+- Workaround: the pipe passes the vertex bit alone for the shadow pass and both bits for the forward passes. It picks by `PipeDraw.mode`.
+- The engine could: filter a pipe's bits by `ShaderBit.level` as it does the material's, or say in the docs of `compileMaterialShader` that it doesn't.
+
+### 4. The store a pipe needs exists, and it is internal
+
+**Expected, and the biggest one.** The example needs a block of data that is a storage buffer on WebGPU and a data texture on WebGL, read by index in the vertex stage, and uploaded in ranges. It needs three of them: quads, page headers, volume rows. The engine has exactly this for its own stores: `DataStoreBuffer` (`src/core/buffers/DataStoreBuffer.ts:26`), the dirty ranges in `src/core/buffers/DirtySlots.ts` with upload sizes tuned on phones, and the texel address helpers (`src/core/buffers/dataTextureLayout.ts:77`). All `@internal`.
+
+- Workaround: the example writes the pair by hand, a WebGPU file and a WebGL file, as grass does with `GrassDrawGpu` and `GrassDrawGl`. It tracks dirty ranges itself with none of the tuning.
+- The engine could: offer a public store for pipes. One object, a `ShaderBit` that declares it for both backends, one read function in the shader, ranged uploads. That would remove most of the example's backend split. The compute cull and the CPU cull would still be two.
+
+### 5. State per camera has no release call
+
+**Expected.** A GPU cull needs buffers per camera, and `DrawPipe` has no call that says a camera or a pass went away. `PipeDraw.cameraData` is promised to be the same object from frame to frame (`src/core/DrawPipe.ts:45`), so a pipe can key by it. The engine frees such state after 120 idle frames with `IdleFreeMap` (`src/core/IdleFreeMap.ts:11`), which is `@internal` and not exported.
+
+- Workaround: the example writes its own small map with the same idle count.
+- The engine could: export `IdleFreeMap` as advanced API, or give the pipe a call when an owner is released.
+
+### 6. A hit volume of your own needs a triangle index to report a normal
+
+**Expected.** Picking a block needs the face the ray entered through, to know where a new block goes. An `IHitVolume3D` can write `out.normal`, but the picker reports it only when the hit has a triangle index (`src/events/EventBoundary3D.ts:491`, `src/events/HitResult3D.ts:200`).
+
+- Workaround: the volume sets `triangleIndex` to the face direction, 0 to 5. It is not a triangle.
+- The engine could: report the normal whenever a volume wrote one.
+
+### 7. Nothing counts what a GPU-culled pipe drew
+
+**Expected.** `drawCallCount` is the one number the engine asks a pipe for (`src/core/DrawPipe.ts:227`). With an indirect draw the instance count exists only on the GPU, so the example can't show how much the cull dropped without a readback.
+
+- Workaround: step 10 of the build copies the count out after the cull and maps it a few frames later, with raw WebGPU calls. WebGL has the count on the CPU.
+- The engine could: build the stats call that `docs/specs/pipes-TODO.md:472` already lists, with instances as well as draws.
+
+### 8. The shadow pass leaves the render state to the pipe
+
+**Expected, to check.** In a forward pass the pipe draws with `material.state`. In the shadow pass it brings a state of its own, as grass does (`src/extras/grass/GrassPipe.ts:320`). Grass turns culling off, so it never had to know which way the shadow pass winds its faces. Voxels want back faces culled there.
+
+- Workaround: a `stateFor3D()` state with depth writing on, and one look at the result. Flip the culling if the wrong faces cast.
+- The engine could: say in the guide which faces a depth pass draws, or hand the pipe the state on `PipeDraw`.
+
+### 9. A node's change counter is internal
+
+**Expected, small.** The pipe wants to skip a volume whose transform didn't move. The counter that says so, `_worldTransformId`, is `@internal` (`src/scene/Container3D.ts:517`).
+
+- Workaround: write every volume's row every frame. At 80 bytes a volume it costs nothing worth measuring.
+- The engine could: nothing, unless a pipe with thousands of nodes turns up.
+
+## Wishes with no workaround here
+
+### 10. Occlusion culling
+
+**Expected.** Terrain is the textbook case: a hill hides every chunk behind it. A pipe can't read last frame's depth and the pass can't call it twice. This is gap 2 in `docs/specs/pipes.md:282`. The example culls by frustum and face direction only, and says so.
+
+### 11. Transparent blocks
+
+**Expected.** Water and glass need the transparent pass, and draws from different pipes don't sort against each other. Gap 3 in `docs/specs/pipes.md:283`. The example has opaque blocks only.
+
+### 12. One submit per camera
+
+**Expected.** Each cull runs on its own command encoder and submits at once (`src/extras/grass/GrassDrawGpu.ts:184` is the pattern). With four shadow cascades that is five submits a frame. `docs/specs/pipes-TODO.md:303` measured grass's at about 37 microseconds each and names the fix: a hook that records into the frame's own encoder. The bench in step 12 will say what five cost here.
+
+### 13. Pipes and their modes are fixed when the view is made
+
+**Expected.** A view takes pipes only through its `pipes` option (`src/scene/View3D.ts:426`), and reads `modes` once. So the example can't offer a pane row for shadows on the pipe, and its bench has to push into `_pipes` as grass's does (`docs/specs/pipes-TODO.md:299`). Not a problem for the example itself.
+
+## Nothing needed, as far as the design can tell
+
+Each of these is a part of the pipe API the example leans on and expects to work as written. The build confirms or moves it up.
+
+- **Routing.** `renderPipeId`, `attach` and `detach` do what the example needs: a node at any depth reaches the pipe, and leaves it when removed (`src/scene/View3D.ts:1559`). `attach` can come before `init`, which suits a pipe that keeps CPU data per node.
+- **A compute pass in `prepare`.** Pixi's device, an encoder of the pipe's own, one submit. The guide's section on it is enough.
+- **The indirect draw.** One `drawIndirect` per camera. Pages make that enough, so no multi-draw is wished for.
+- **Ranged uploads.** Pixi 8.23.0 has both: `Buffer.update` takes a size and an offset, and `BufferImageSource.update` takes a texel range.
+- **Picking.** A node that isn't a mesh is picked through `IHitVolume3D`, and pointer events reach it. Only entry 6 is in the way.
+- **The shadow fit.** `renderableCount` and `renderableBounds` are easy for a pipe that knows its volumes' boxes (`src/core/render-passes/shadow/ShadowRenderPassBase.ts:398`). The open question on them, #90, doesn't touch this example.
+- **The material shader.** `compileMaterialShader` gives lighting, shadows, fog and tone mapping to a vertex stage that owns no vertices. Apart from entries 2 and 3, nothing is missing.
+- **Visibility.** `worldVisible` is public, so the pipe can skip a hidden volume.
+
+## Found while building
+
+Empty. The build adds entries here in the same shape: what it met, where in the source, what the example did, what the engine could change.
+
+## To reflect on after the build
+
+Questions the numbers should settle, for the talk about what the engine changes:
+
+- Does the voxel pipe beat a `Mesh3D` per chunk on frame time, or only on memory and on edits? The mesh pipe already batches and culls on the GPU.
+- How much of the example is backend split that a public store (entry 4) would remove? Count the lines in the WebGPU and WebGL files.
+- Did any workaround cost more than a few lines? Those are the entries worth an engine change.
+- What did the build have to read in `src/` to get unstuck? Each is a gap in the guide.
