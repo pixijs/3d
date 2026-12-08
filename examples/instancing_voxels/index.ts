@@ -15,6 +15,7 @@ import { loadPixiLogo } from '../shared/theme/logo';
 import { CLAY, THEMES, themeFromUrl } from '../shared/theme/palette';
 import { ThemePane } from '../shared/theme/ThemePane';
 import { ThemeStage } from '../shared/theme/ThemeStage';
+import { createControls } from './controls';
 import { BLOCK, fillIsland } from './terrain';
 import { VoxelPipe } from './VoxelPipe';
 import { VoxelVolume } from './VoxelVolume';
@@ -73,10 +74,12 @@ view3d.camera.position.set(0, 16, 30);
 
 const orbit = new OrbitCamera({ view: view3d, target: { x: 0, y: 3, z: 0 }, enableDamping: true });
 
-new ThemePane({ title: 'Voxels', stage });
+const pane = new ThemePane({ title: 'Voxels', stage });
+const controls = createControls({ pane, voxels });
 
 app.ticker.add((ticker) => {
   stage.update(Math.min(ticker.deltaMS / 1000, 1 / 15));
+  controls.update();
 });
 
 orbit.update();

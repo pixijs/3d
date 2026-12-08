@@ -43,6 +43,7 @@ Line numbers are as of that commit.
 
 - Workaround: the example writes its own small map with the same idle count.
 - The engine could: export `IdleFreeMap` as advanced API, or give the pipe a call when an owner is released.
+- **Hit, step 4.** `VoxelDrawGpu` keeps a `Map` keyed by `PipeDraw.cameraData`, a frame counter, and a `forEach` callback bound once that frees a state unused for 120 frames: about 12 lines. Cheap to write, but every GPU-culled pipe writes the same 12 lines, and gets the lifetime wrong if it forgets the idle free.
 
 ### 6. A hit volume of your own needs a triangle index to report a normal
 
@@ -85,6 +86,8 @@ Line numbers are as of that commit.
 ### 12. One submit per camera
 
 **Expected.** Each cull runs on its own command encoder and submits at once (`src/extras/grass/GrassDrawGpu.ts:184` is the pattern). With four shadow cascades that is five submits a frame. `docs/specs/pipes-TODO.md:303` measured grass's at about 37 microseconds each and names the fix: a hook that records into the frame's own encoder. The bench in step 12 will say what five cost here.
+
+- **Hit, step 4.** `VoxelDrawGpu.prepare` submits one encoder per camera, as grass does.
 
 ### 13. Pipes and their modes are fixed when the view is made
 
