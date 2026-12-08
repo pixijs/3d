@@ -83,7 +83,9 @@ One more thing for splats, which no flag fixes: captures are trained to blend in
 
 ## 4. Compute is raw WebGPU, with a submit of its own
 
-Kind: wish. Status: expected.
+Kind: wish. Status: hit.
+
+Build: as predicted, and about 90 lines of plumbing round 100 lines of WGSL. `buildSortPipelines` in `splatSort.ts` writes the bind group layout by hand and builds six pipelines from one module. `SplatSortStateGpu.ts` makes a raw bind group of seven buffers per camera; two of them are pixi `Buffer`s with `autoGarbageCollect` off, and the other five are raw buffers it destroys itself. `SplatDrawGpu.prepare` makes an encoder, a compute pass and a submit per camera per frame, and skips all three when neither the camera nor the cloud moved. Nothing surprised; the guide's section was enough.
 
 The guide's section "A compute pass of your own" in `src/__docs__/concepts/pipes.md` is accurate and enough to build on. What it costs a pipe that does more than one dispatch:
 
@@ -153,7 +155,9 @@ What would lift it: a fog function the compiler gives a view shader, picked by t
 
 ## 9. State per camera needs a hand-made idle map
 
-Kind: wish. Status: expected.
+Kind: wish. Status: hit.
+
+Build: smaller than predicted, 12 lines: a frame counter, a stamp on each state in `prepare`, and a `forEach` in `update` that frees states idle for 120 frames, in `SplatDrawGpu.ts`. Checked with a second camera drawing into a render texture through `new MeshPass({ name: 'transparent', camera })`: two states, then one, with the other's buffers destroyed, 120 frames after the pass was taken away.
 
 The sort's outputs are per camera, keyed by `PipeDraw.cameraData` as its docs suggest. `DrawPipe` has no call that says a camera went away, so the state has to be freed after some idle frames. The engine's tool for exactly this is `IdleFreeMap`, `src/core/IdleFreeMap.ts`, which is `@internal`. Grass can use it from `src/extras`. An example can't.
 

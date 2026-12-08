@@ -18,6 +18,8 @@ import type { SplatSortPipelines } from './splatSort';
 import { SplatSortStateGpu } from './SplatSortStateGpu';
 import type { SplatSortShared } from './SplatSortStateGpu';
 
+/** Frames a camera can go without drawing before its state is freed, as the engine's own per-camera state does */
+const IDLE_FRAMES = 120;
 /** Every this many sorts, a camera's sort also reads its kept count back, for the pane */
 const COUNT_EVERY = 30;
 const RADIX = 256;
@@ -43,8 +45,16 @@ export class SplatDrawGpu {
   private readonly _states = new Map<CameraData, SplatSortStateGpu>();
   /** The splats in whole blocks, which every buffer of the sort is sized to */
   private readonly _slots: number;
+  private _frame = 0;
   private readonly _onCount = (count: number): void => {
     this.drawnCount = count;
+  };
+
+  /** `DrawPipe` says nothing when a camera goes away, so a camera that stops drawing the cloud is freed in a while */
+  private readonly _freeIdle = (state: SplatSortStateGpu, camera: CameraData): void => {
+    if (this._frame - state.usedFrame < IDLE_FRAMES) return;
+    state.destroy();
+    this._states.delete(camera);
   };
 
   constructor(renderer: WebGPURenderer, cloud: GaussianSplats3D) {
@@ -75,13 +85,15 @@ export class SplatDrawGpu {
     };
   }
 
-  /** Once a frame: the cloud's place in the world and its splat scale, the same for every camera */
+  /** Once a frame: the cloud's place in the world and its splat scale, the same for every camera; frees idle cameras */
   public update(cloud: GaussianSplats3D): void {
     const shared = this._shared.uniforms;
 
     (shared.uniforms.uModel as Float32Array).set(cloud.worldTransform.elements);
     shared.uniforms.uSplatScale = cloud.splatScale;
     shared.update();
+    this._frame++;
+    this._states.forEach(this._freeIdle);
   }
 
   /**
@@ -91,6 +103,7 @@ export class SplatDrawGpu {
   public prepare(draw: PipeDraw, cloud: GaussianSplats3D, pipelines: SplatSortPipelines, follow: boolean): void {
     const state = this._state(draw.cameraData, pipelines);
 
+    state.usedFrame = this._frame;
     if (!needsSort(state.lastSort, draw, cloud, follow)) return;
 
     const device = this._renderer.gpu.device;
