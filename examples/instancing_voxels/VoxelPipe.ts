@@ -14,6 +14,7 @@ import type { Shader, State, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import { ChunkMesh, meshChunk } from './meshChunk';
 import { voxelColorBit } from './voxelColorBit';
+import { VoxelDrawGl } from './VoxelDrawGl';
 import { VoxelDrawGpu } from './VoxelDrawGpu';
 import { CHUNK_SIZE, MAX_VOLUMES, VOLUME_ROW_VEC4S } from './voxelFaces';
 import { VoxelPages } from './VoxelPages';
@@ -66,7 +67,10 @@ export class VoxelPipe implements DrawPipe {
   public readonly material: BaseMaterial3D;
   public readonly castShadow: boolean;
   public readonly pages = new VoxelPages(FIRST_CAPACITY);
-  /** Each volume's row: its matrix with the block size in it, so shaders work in blocks, then the chunk radius and visibility */
+  /**
+   * Each volume's row: its matrix with the block size in it, so shaders work in blocks, then a chunk's bounding radius,
+   * the volume's visibility and half a chunk's side, in world units
+   */
   public readonly rows = new Float32Array(MAX_VOLUMES * ROW_FLOATS);
 
   /** How much corner shading darkens the blocks, 0 to 1 */
@@ -145,8 +149,10 @@ export class VoxelPipe implements DrawPipe {
   }
 
   public init(renderer: WebGLRenderer | WebGPURenderer): void {
-    if (renderer.type !== RendererType.WEBGPU) throw new Error('[VoxelPipe] WebGL comes in step 3.');
-    this._backend = new VoxelDrawGpu(renderer as WebGPURenderer, this._uniforms, this.rows, this._geometry);
+    this._backend =
+      renderer.type === RendererType.WEBGPU
+        ? new VoxelDrawGpu(renderer as WebGPURenderer, this._uniforms, this.rows, this._geometry)
+        : new VoxelDrawGl(renderer as WebGLRenderer, this._uniforms, this.rows, this._geometry, this._records);
   }
 
   /** Once a frame before any pass: write the rows, remesh what an edit touched, upload what changed */
@@ -274,7 +280,7 @@ export class VoxelPipe implements DrawPipe {
     this.remeshMs = performance.now() - start;
   }
 
-  /** The volume's world matrix with its block size in the first three columns, then its chunk radius and visibility */
+  /** The volume's world matrix with its block size in the first three columns, then its chunk radius, visibility and half extent */
   private _writeRow({ volume, row }: VolumeRecord): void {
     const m = volume.worldTransform.elements;
     const out = this.rows;
@@ -286,6 +292,7 @@ export class VoxelPipe implements DrawPipe {
     for (let c = 0; c < 3; c++) scale = Math.max(scale, Math.hypot(m[c * 4], m[c * 4 + 1], m[c * 4 + 2]));
     out[base + 16] = Math.sqrt(3) * (CHUNK_SIZE / 2) * size * scale;
     out[base + 17] = volume.worldVisible ? 1 : 0;
+    out[base + 18] = (CHUNK_SIZE / 2) * size * scale;
   }
 
   /** The camera's planes and eye; with Freeze cull, the forward camera keeps the ones it had */

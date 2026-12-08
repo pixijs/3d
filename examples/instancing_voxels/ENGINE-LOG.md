@@ -116,8 +116,8 @@ Each of these is a part of the pipe API the example leans on and expects to work
 
 The design's "Check first" list, answered as each step met it.
 
-- **A pipe's bit adds a varying and a fragment `material` line.** Yes on WebGPU (step 2): `voxelColorBit` writes two varyings in the vertex `end` slot and multiplies `albedo` in `material`, through `compileMaterialShader`, with no engine change.
-- **`storage<vec2<u32>>` as a binding type.** Accepted on WebGPU (step 2) for the quads and the page headers.
+- **A pipe's bit adds a varying and a fragment `material` line.** Yes on both backends (steps 2 and 3): `voxelColorBit` writes two varyings in the vertex `end` slot and multiplies `albedo` in `material`, through `compileMaterialShader`, with no engine change.
+- **`storage<vec2<u32>>` and `texture_2d<u32>` on `rg32uint`.** Both accepted (steps 2 and 3), for the quads and the page headers. Pixi's ranged `BufferImageSource.update` works out texels from the array's length, so a two-word texel uploads right. One snag: `Texture.source` is typed as the base `TextureSource`, whose `update` takes no range, so the WebGL backend keeps the `BufferImageSource`s themselves and binds them without a `Texture`.
 - **Four storage buffers in the vertex stage.** No throw from `assertStageBindingBudget` on an M-series Mac (step 2).
 - **Several ranged `Buffer.update` calls in one frame.** Pixi's `GpuBufferSystem.updateBuffer` writes each call at once with `writeBuffer` (`node_modules/pixi.js/lib/rendering/renderers/gpu/buffer/GpuBufferSystem.mjs:33`), so ranges don't replace each other. Before the buffer has a GPU copy, the copy is made from the whole array.
 
