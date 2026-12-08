@@ -227,7 +227,7 @@ function randomDirection(out: Vector3): Vector3 {
   return out.set(Math.cos(angle) * ring, y, Math.sin(angle) * ring);
 }
 
-/** A branch picked by its surface, so the trunk and the twigs are covered alike; picks again, by chance, until one takes */
+/** A branch picked by its surface, so trunk and twigs are covered alike; picks again, by chance, until one takes */
 function barkBranch(branches: Branch[]): Branch {
   for (;;) {
     const branch = branches[Math.floor(random() * branches.length)];

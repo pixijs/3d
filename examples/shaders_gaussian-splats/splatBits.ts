@@ -168,7 +168,8 @@ export const splatTemplate: ShaderBitTemplate = {
 
         float middle = 0.5 * (a + c);
         float spread = length(vec2(0.5 * (a - c), b));
-        vec2 longAxis = normalize((a >= c ? vec2(middle + spread - c, b) : vec2(b, middle + spread - a)) + vec2(1e-9, 0.0));
+        vec2 towards = a >= c ? vec2(middle + spread - c, b) : vec2(b, middle + spread - a);
+        vec2 longAxis = normalize(towards + vec2(1e-9, 0.0));
         float longReach = min(sqrt(2.0 * (middle + spread)), 1024.0);
         float shortReach = min(sqrt(2.0 * max(middle - spread, 0.1)), 1024.0);
         vec2 offset = aPosition.x * longReach * longAxis + aPosition.y * shortReach * vec2(-longAxis.y, longAxis.x);

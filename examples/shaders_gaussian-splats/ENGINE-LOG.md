@@ -185,7 +185,9 @@ What would lift it: maybe nothing. If the option is added to `Container3DOptions
 
 ## 12. The pass check is written twice
 
-Kind: workaround. Status: expected.
+Kind: workaround. Status: hit.
+
+Build: `GaussianSplatPipe.ts` checks for `RenderPassBit.TRANSPARENT` in `hasDraws`, `prepare` and `draw`. It cost two one-line returns.
 
 Every forward pass calls `draw` and `prepare` whatever `hasDraws` answered, so the pipe checks for the transparent pass in all three. `docs/specs/pipes-TODO.md` already lists it, line 125.
 
@@ -219,7 +221,9 @@ A pipe from outside that draws a material through `compileMaterialShader` would 
 
 ## 16. The draw itself
 
-Kind: nothing needed. Status: expected.
+Kind: nothing needed. Status: hit, as far as step 5.
+
+Build: `renderer.encoder.drawIndirect` drew from a raw `GPUBuffer` of arguments that a compute pass filled, with the indexed square, and the drawn count fell to 0 as the tree left the view. The instance index reached the vertex stage as a second parameter. The rest is checked as the later steps reach it.
 
 Checked by reading, to confirm in the build:
 
