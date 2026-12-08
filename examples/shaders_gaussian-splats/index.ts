@@ -1,0 +1,95 @@
+/**
+ * Gaussian splats: a scene node of your own, drawn by a pipe that sorts it on the GPU every frame
+ *
+ * A cloud of splats is a `GaussianSplats3D`, a `Container3D` whose `renderPipeId` names the view's
+ * `GaussianSplatPipe`, so the view hands the cloud to the pipe and it moves, turns and hides like any node. Each
+ * frame the pipe culls the splats and sorts the survivors back to front in a compute pass, then draws them blended
+ * in the transparent pass, where they test the depth the meshes wrote.
+ *
+ * Controls: drag to orbit; the pane turns the sort and the spin off, and sets the splats' size and how many draw.
+ * URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
+ */
+
+import { View3D } from '@pixi/3d';
+import { OrbitCamera } from '@pixi/3d/extras';
+import { Application } from 'pixi.js';
+
+import { rendererPreference } from '../../playground/src/getPreference';
+import { fitPortrait } from '../shared/theme/fitPortrait';
+import { LoadingScreen } from '../shared/theme/LoadingScreen';
+import { THEMES, themeFromUrl } from '../shared/theme/palette';
+import { ThemePane } from '../shared/theme/ThemePane';
+import { ThemeStage } from '../shared/theme/ThemeStage';
+import { GaussianSplatPipe } from './GaussianSplatPipe';
+import { GaussianSplats3D } from './GaussianSplats3D';
+
+const TITLE = 'Gaussian splats';
+/** The narrowest view, width over height, that shows the whole tree from the landscape distance */
+const FIT_ASPECT = 1.1;
+
+const theme = themeFromUrl();
+// Up before the renderer, so the page is never blank.
+const loading = new LoadingScreen({ theme, label: TITLE });
+const app = new Application();
+
+await app.init({
+  preference: rendererPreference,
+  resizeTo: window,
+  background: THEMES[theme].haze,
+  antialias: true,
+  autoStart: false,
+  resolution: Math.min(window.devicePixelRatio, 2),
+  autoDensity: true,
+});
+loading.progress(0.2);
+
+// The pipe goes in the view's `pipes` option: a view takes its pipes only when it is made.
+const splatPipe = new GaussianSplatPipe();
+const view3d = new View3D({ autoResize: true, pipes: [splatPipe] });
+const stage = new ThemeStage(view3d, { theme });
+
+app.stage.addChild(view3d);
+
+const words = new Uint32Array(8);
+const centre = new Float32Array(words.buffer, 0, 3);
+
+centre.set([0, 1.5, 0]);
+words[3] = 0xffd0a0f0;
+
+const cloud = new GaussianSplats3D({
+  data: { words, count: 1, center: [0, 1.5, 0], radius: 0.1, cullMargin: 0.3 },
+  parent: view3d.root,
+});
+
+view3d.camera.fov = 40;
+view3d.camera.position.set(0, 2.6, 9);
+
+const orbit = new OrbitCamera({
+  view: view3d,
+  target: { x: 0, y: 1.6, z: 0 },
+  enableDamping: true,
+  enablePan: false,
+  minDistance: 4,
+  maxDistance: 16,
+  maxPolarAngle: Math.PI * 0.48,
+});
+
+// A portrait screen is narrower than the tree, so the camera and the fog back off until it fits.
+fitPortrait({ renderer: app.renderer, orbit, stage, minAspect: FIT_ASPECT });
+
+const pane = new ThemePane({ title: TITLE, stage });
+
+pane.addBinding(cloud, 'budget', { readonly: true });
+
+app.ticker.add((ticker) => {
+  const dt = Math.min(ticker.deltaMS / 1000, 1 / 15);
+
+  stage.update(dt);
+});
+
+// The canvas joins with its first frame already drawn, then the loading screen dissolves onto it.
+orbit.update();
+app.render();
+document.body.appendChild(app.canvas);
+await loading.finish();
+app.start();

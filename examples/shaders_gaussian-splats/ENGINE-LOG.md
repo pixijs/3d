@@ -163,7 +163,9 @@ What would lift it: nothing needed at this size. A pipe with thousands of nodes 
 
 ## 11. A node of your own takes its pipe id after construction
 
-Kind: workaround. Status: expected.
+Kind: workaround. Status: hit.
+
+Build: `GaussianSplats3D.ts` sets `this.renderPipeId` as the last line of its constructor, and `GaussianSplatPipe.ts` casts in both `attach` and `detach`. It cost one line and one comment. Nothing else came up.
 
 `renderPipeId` is an option on `Mesh3DOptions`, `src/scene/Mesh3D.ts`, line 136, but not on `Container3DOptions`, `src/scene/Container3D.ts`, line 192. A node class of your own sets the property in its constructor after `super`. That turns out to be the right order anyway: `super` adds the node to its parent, and setting the id last means the pipe's `attach` sees a finished node.
 
