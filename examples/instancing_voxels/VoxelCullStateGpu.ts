@@ -16,7 +16,7 @@ export class VoxelCullStateGpu {
   public culledFrame = -1;
   /** The frame of the last prepare or draw; `VoxelDrawGpu` frees a state left unused for long */
   public usedFrame = 0;
-  /** `drawIndexedIndirect`'s five words; the cull adds to the instance count after the pipe zeroes it */
+  /** `drawIndexedIndirect`'s five words; the cull adds to the instance count after the pipe zeroes it, and the pane reads it back */
   public readonly args: Buffer;
   public readonly visible: Buffer;
   public readonly uniforms: Buffer;
@@ -30,7 +30,7 @@ export class VoxelCullStateGpu {
   constructor(pipeUniforms: UniformGroup, quads: Buffer, headers: Buffer, volumes: Buffer, pageCapacity: number) {
     this.args = new Buffer({
       data: new Uint32Array([6, 0, 0, 0, 0]),
-      usage: BufferUsage.STORAGE | BufferUsage.INDIRECT | BufferUsage.COPY_DST,
+      usage: BufferUsage.STORAGE | BufferUsage.INDIRECT | BufferUsage.COPY_DST | BufferUsage.COPY_SRC,
       label: 'voxel_draw_args',
     });
     this.visible = new Buffer({

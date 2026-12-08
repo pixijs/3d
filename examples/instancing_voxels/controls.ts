@@ -41,6 +41,7 @@ interface Numbers {
   chunks: number;
   quads: number;
   pages: number;
+  drawn: string;
   gpuMemory: string;
   remesh: string;
   draws: number;
@@ -122,13 +123,15 @@ export function createControls({ pane, voxels, island, clouds }: ControlsOptions
   culling.addBinding(voxels, 'freezeCull', { label: 'Freeze cull' });
   culling.addBinding(voxels, 'tintChunks', { label: 'Tint chunks' });
 
-  const numbers: Numbers = { chunks: 0, quads: 0, pages: 0, gpuMemory: '', remesh: '0 chunks', draws: 0 };
+  const numbers: Numbers = { chunks: 0, quads: 0, pages: 0, drawn: '', gpuMemory: '', remesh: '0 chunks', draws: 0 };
   const folder = pane.addFolder({ title: 'Numbers' });
   const format = (value: number): string => value.toFixed(0);
 
   folder.addBinding(numbers, 'chunks', { label: 'Chunks', readonly: true, format });
   folder.addBinding(numbers, 'quads', { label: 'Quads', readonly: true, format });
   folder.addBinding(numbers, 'pages', { label: 'Pages', readonly: true, format });
+  // The pages the main camera's cull kept. On WebGPU the count lives on the GPU and arrives a few frames late.
+  folder.addBinding(numbers, 'drawn', { label: 'Drawn', readonly: true });
   folder.addBinding(numbers, 'gpuMemory', { label: 'GPU memory', readonly: true });
   folder.addBinding(numbers, 'remesh', { label: 'Remesh', readonly: true });
   folder.addBinding(numbers, 'draws', { label: 'Voxel draws', readonly: true, format });
@@ -143,6 +146,7 @@ export function createControls({ pane, voxels, island, clouds }: ControlsOptions
       numbers.chunks = voxels.chunkCount;
       numbers.quads = voxels.pages.quadCount;
       numbers.pages = voxels.pages.used;
+      numbers.drawn = `${Math.round((100 * voxels.drawnPages) / Math.max(1, voxels.pages.used))}% of pages`;
       numbers.gpuMemory = megabytes(voxels.gpuBytes);
       if (voxels.remeshedChunks > 0) {
         numbers.remesh = `${voxels.remeshedChunks} chunks, ${voxels.remeshMs.toFixed(1)} ms`;

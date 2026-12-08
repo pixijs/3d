@@ -5,6 +5,7 @@
  * WebGL draws at once, so one visible list texture, rewritten before each draw, serves every camera.
  */
 
+import { DrawModeBit } from '@pixi/3d';
 import type { PipeDraw } from '@pixi/3d';
 import { BindGroup, BufferImageSource } from 'pixi.js';
 import type { Geometry, GlEncoderSystem, Shader, State, UniformGroup, WebGLRenderer } from 'pixi.js';
@@ -57,6 +58,8 @@ export class VoxelDrawGl implements VoxelBackend {
   private _pages: VoxelPages | null = null;
   private _quads: BufferImageSource | null = null;
   private _headers: BufferImageSource | null = null;
+  public drawnPages = 0;
+
   private _visible: BufferImageSource | null = null;
   private _visibleData = new Uint32Array(0);
   private _bindGroup: BindGroup | null = null;
@@ -95,8 +98,10 @@ export class VoxelDrawGl implements VoxelBackend {
   }
 
   /** Culls for this draw's camera, uploads the survivors and draws them */
-  public draw(_draw: PipeDraw, cull: VoxelCull, shader: Shader, state: State): void {
+  public draw(draw: PipeDraw, cull: VoxelCull, shader: Shader, state: State): void {
     const count = this._cull(cull);
+
+    if (draw.mode === DrawModeBit.SHADED) this.drawnPages = count;
 
     if (count === 0) return;
     this._visible!.update(0, count);

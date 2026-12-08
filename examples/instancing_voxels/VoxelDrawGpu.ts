@@ -4,8 +4,12 @@
  *
  * Each cull submits its own command encoder in `prepare`, before the pass binds its target. WebGPU runs submitted
  * work in order, so the cull is done before the frame's draws, which pixi submits at the end of the frame.
+ *
+ * How many pages the cull kept exists only on the GPU. For the pane, the main camera's cull copies its instance count
+ * into a small buffer the CPU maps a few frames later; while that buffer is mapping, no new copy is made.
  */
 
+import { DrawModeBit } from '@pixi/3d';
 import type { CameraData, PipeDraw } from '@pixi/3d';
 import { Buffer, BufferUsage } from 'pixi.js';
 import type { Geometry, GpuEncoderSystem, Shader, State, UniformGroup, WebGPURenderer } from 'pixi.js';
@@ -35,6 +39,7 @@ const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
 
 export class VoxelDrawGpu implements VoxelBackend {
   public readonly vertexBits = [voxelBitGpu];
+  public drawnPages = 0;
 
   private readonly _renderer: WebGPURenderer;
   private readonly _uniforms: UniformGroup;
@@ -56,6 +61,9 @@ export class VoxelDrawGpu implements VoxelBackend {
   private _version = -1;
   private _pipeline: GPUComputePipeline | null = null;
   private _layout: GPUBindGroupLayout | null = null;
+  /** Four bytes the main camera's instance count is copied into, and whether a map of it is under way */
+  private _readback: GPUBuffer | null = null;
+  private _reading = false;
 
   constructor(renderer: WebGPURenderer, uniforms: UniformGroup, rows: Float32Array, geometry: Geometry) {
     this._renderer = renderer;
@@ -118,9 +126,21 @@ export class VoxelDrawGpu implements VoxelBackend {
     pass.setBindGroup(0, state.computeBindGroup(renderer, this._layout!, this._headers!, this._volumes));
     pass.dispatchWorkgroups(Math.ceil(this._pageCapacity / CULL_WORKGROUP));
     pass.end();
+
+    const read = draw.mode === DrawModeBit.SHADED && !this._reading;
+
+    if (read) {
+      this._readback ??= device.createBuffer({
+        size: 4,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+        label: 'voxel_drawn',
+      });
+      encoder.copyBufferToBuffer(renderer.buffer.getGPUBuffer(state.args), 4, this._readback, 0, 4);
+    }
     submitList[0] = encoder.finish();
     device.queue.submit(submitList);
     submitList[0] = null!;
+    if (read) this._readDrawn(this._readback!);
   }
 
   /** Draws what this camera's last cull kept; a camera that was never prepared draws nothing */
@@ -153,8 +173,23 @@ export class VoxelDrawGpu implements VoxelBackend {
     this._quads?.destroy();
     this._headers?.destroy();
     this._volumes.destroy();
+    this._readback?.destroy();
+    this._readback = null;
     this._pipeline = null;
     this._layout = null;
+  }
+
+  /** Maps the copied count and keeps it as pages; a buffer destroyed meanwhile rejects the map, which is fine */
+  private _readDrawn(buffer: GPUBuffer): void {
+    this._reading = true;
+    buffer
+      .mapAsync(GPUMapMode.READ)
+      .then(() => {
+        this.drawnPages = new Uint32Array(buffer.getMappedRange())[0] / PAGE_QUADS;
+        buffer.unmap();
+      })
+      .catch(() => undefined)
+      .finally(() => (this._reading = false));
   }
 
   private _dropStates(): void {

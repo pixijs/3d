@@ -56,6 +56,8 @@ export interface VoxelBackend {
   upload(pages: VoxelPages, rowCount: number): void;
   prepare?(draw: PipeDraw, cull: VoxelCull): void;
   draw(draw: PipeDraw, cull: VoxelCull, shader: Shader, state: State): void;
+  /** The pages the main camera's last known cull kept; on WebGPU a few frames old, read back from the GPU */
+  readonly drawnPages: number;
   /** Bytes the backend holds on the GPU */
   gpuBytes(): number;
   destroy(): void;
@@ -122,6 +124,11 @@ export class VoxelPipe implements DrawPipe {
     if (value === this._mergeFaces) return;
     this._mergeFaces = value;
     for (const record of this._records) record.volume.markAllDirty();
+  }
+
+  /** The pages the main camera drew, a few frames late on WebGPU */
+  public get drawnPages(): number {
+    return this._backend?.drawnPages ?? 0;
   }
 
   public get chunkCount(): number {

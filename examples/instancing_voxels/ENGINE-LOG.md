@@ -60,6 +60,7 @@ Line numbers are as of that commit.
 
 - Workaround: step 10 of the build copies the count out after the cull and maps it a few frames later, with raw WebGPU calls. WebGL has the count on the CPU.
 - The engine could: build the stats call that `docs/specs/pipes-TODO.md:472` already lists, with instances as well as draws.
+- **Hit, step 10.** About 25 lines in `VoxelDrawGpu`: a 4-byte `MAP_READ` buffer made with the raw device, a `copyBufferToBuffer` from the args after the main camera's cull, and a `mapAsync` that skips new copies while it is pending. Pixi's `Buffer` has no read-back, so it is all raw WebGPU. One trap on the way: the args buffer needed `COPY_SRC` in its usage, and without it WebGPU rejected the whole cull encoder, so nothing drew, with only a console warning. Both backends then agree to the page: 1,482 of 2,175 at the opening view, 949 zoomed in.
 
 ### 8. The shadow pass leaves the render state to the pipe
 
