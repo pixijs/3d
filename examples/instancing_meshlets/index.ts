@@ -4,11 +4,12 @@
  *
  * The view takes a `MeshletPipe` in `pipes`, and every stone whose `renderPipeId` is `'meshlets'` goes to it instead of
  * the engine's mesh pipe. The stones stay plain nodes with a geometry, a material and a transform; only who draws them
- * changes, so the `drawn by` row is a one-line A/B. The pipe culls each patch against the camera and drops the ones
- * that face away, which a mesh pipe that culls whole meshes can't do.
+ * changes, so the `drawn by` row is a one-line A/B. The pipe picks each stone's level of detail and culls each patch
+ * against the camera on the GPU, dropping the ones that face away, which a mesh pipe that culls whole meshes can't do.
+ * For the mesh pipe, the lesson picks the same levels in JavaScript and swaps each stone's geometry.
  *
- * Controls: drag to orbit. The pane switches the pipe, colours each meshlet, pins the cull and turns the facing test
- * off. URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
+ * Controls: drag to orbit. The pane switches the pipe, colours each meshlet, sets the level of detail, pins the cull
+ * and turns the facing test off. URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
  */
 
 import { Mesh3D, View3D } from '@pixi/3d';
@@ -23,9 +24,15 @@ import { ThemePane } from '../shared/theme/ThemePane';
 import { ThemeStage } from '../shared/theme/ThemeStage';
 import { createControls } from './controls';
 import type { StonePipe } from './controls';
+import { LevelPick } from './levelPick';
 import { MeshletPipe } from './MeshletPipe';
-import { layOutRings, STONE_COLORS, STONE_SHAPES, stoneGeometry } from './scene';
+import { layOutRings, STONE_COLORS, STONE_SHAPES, stoneLevels } from './scene';
 import { createVisuals } from './visuals';
+
+/** Rings of stones round the middle one: 529 stones */
+const RINGS = 11;
+/** A stone's radius on screen, in pixels, under which it drops a level */
+const DETAIL = 40;
 
 const theme = themeFromUrl();
 const loading = new LoadingScreen({ theme, label: 'Meshlets' });
@@ -42,26 +49,33 @@ await app.init({
 });
 loading.progress(0.2);
 
-// The cull is a compute pass and the vertices are read from storage buffers, both WebGPU only. On WebGL the view has
-// no meshlet pipe, and every stone stays with the mesh pipe.
-const webgpu = app.renderer.type === RendererType.WEBGPU;
-const meshlets = new MeshletPipe();
-const view3d = new View3D({ autoResize: true, pipes: webgpu ? [meshlets] : [] });
-const stage = new ThemeStage(view3d, { theme });
-const drawnBy: StonePipe = webgpu ? 'meshlets' : 'mesh';
-
-app.stage.addChild(view3d);
-
-// Four carved shapes of 48,768 triangles each, shared by every stone of that shape, in six clay colours.
-const geometries = Object.fromEntries(STONE_SHAPES.map((shape) => [shape, stoneGeometry(shape)]));
+// Four carved shapes at four levels each, 48,768 triangles at the finest and 768 at the coarsest, shared by every stone
+// of that shape, in six clay colours.
+const levels = Object.fromEntries(STONE_SHAPES.map((shape) => [shape, stoneLevels(shape)]));
 const materials = STONE_COLORS.map((color) => clayMaterial(color));
 
 loading.progress(0.6);
 
-const stones = layOutRings().map(
+// The cull is a compute pass and the vertices are read from storage buffers, both WebGPU only. On WebGL the view has
+// no meshlet pipe, and every stone stays with the mesh pipe. The pipe takes each finest geometry's coarser levels.
+const webgpu = app.renderer.type === RendererType.WEBGPU;
+const meshlets = new MeshletPipe({
+  levels: new Map(Object.values(levels).map(([finest, ...coarser]) => [finest, coarser])),
+});
+
+meshlets.detail = DETAIL;
+
+const view3d = new View3D({ autoResize: true, pipes: webgpu ? [meshlets] : [] });
+const stage = new ThemeStage(view3d, { theme });
+let drawnBy: StonePipe = webgpu ? 'meshlets' : 'mesh';
+
+app.stage.addChild(view3d);
+
+const placements = layOutRings(RINGS);
+const stones = placements.map(
   (stone) =>
     new Mesh3D({
-      geometry: geometries[stone.shape],
+      geometry: levels[stone.shape][0],
       material: materials[stone.color],
       renderPipeId: drawnBy,
       castShadow: true,
@@ -72,15 +86,30 @@ const stones = layOutRings().map(
     }),
 );
 
+// For the mesh pipe, the same levels picked in JavaScript.
+const levelPick = new LevelPick(
+  stones,
+  placements.map((stone) => levels[stone.shape]),
+);
+
+// Past 256 casters the engine fits the shadow box once and warns, so the stage keeps it over the stones instead.
+stage.shadowOverFloor();
 view3d.camera.fov = 40;
 view3d.camera.position.set(0, 13, 19);
 
 const orbit = new OrbitCamera({ view: view3d, target: { x: 0, y: 0.5, z: 0 }, enableDamping: true });
 const visuals = createVisuals({ view3d });
 
-/** Moves every stone to the other pipe: the view detaches each from one and attaches it to the other at once */
+/**
+ * Moves every stone to the other pipe: the view detaches each from one and attaches it to the other at once. The
+ * meshlet pipe takes each stone at its finest and picks the level itself
+ */
 function drawBy(pipeId: StonePipe): void {
-  for (const stone of stones) stone.renderPipeId = pipeId;
+  drawnBy = pipeId;
+  stones.forEach((stone, i) => {
+    if (pipeId === 'meshlets') stone.geometry = levels[placements[i].shape][0];
+    stone.renderPipeId = pipeId;
+  });
 }
 
 /**
@@ -98,6 +127,7 @@ const pane = new ThemePane({ title: 'Meshlets', stage });
 const controls = createControls({ pane, meshlets, drawnBy, webgpu, actions: { drawBy, freezeCull } });
 
 app.ticker.add((ticker) => {
+  if (drawnBy === 'mesh') levelPick.update(view3d.camera, view3d.height, meshlets.detail);
   stage.update(Math.min(ticker.deltaMS / 1000, 1 / 15));
   visuals.update();
   controls.update();

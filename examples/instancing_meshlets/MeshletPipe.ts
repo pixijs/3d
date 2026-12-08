@@ -3,8 +3,9 @@
  * meshlets of 64 triangles, culled on the GPU per camera and pulled from storage buffers with no vertex buffer
  *
  * Each frame the view calls `update` once, then `prepare` and `draw` for each pass: the forward pass and each shadow
- * map. `prepare` culls the meshlets against the pass's camera in a compute pass, and `draw` draws what survived with
- * one indirect draw per material. WebGPU only: the view takes this pipe only there.
+ * map. `prepare` picks each mesh's level and culls its meshlets against the pass's camera in a compute pass, and
+ * `draw` draws what survived with one indirect draw per material. WebGPU only: the view takes this pipe only there.
+ * At most 16,384 meshes and 262,144 meshlets over every geometry and level.
  */
 
 import { DrawModeBit, Mesh3D, RenderPassBit, stateFor3D } from '@pixi/3d';
@@ -17,6 +18,7 @@ import { meshletBits, meshletColorBits } from './meshletBits';
 import { CullFlag, MeshletCull } from './MeshletCull';
 import { MeshletCullState } from './MeshletCullState';
 import { MeshletStore } from './MeshletStore';
+import type { MeshLevels } from './MeshletStore';
 
 /** Bytes of one `drawIndirect`'s four numbers */
 const DRAW_ARGS_BYTES = 16;
@@ -34,20 +36,28 @@ const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
   indirectOffset: 0,
 };
 
+export interface MeshletPipeOptions {
+  /** Each geometry's coarser levels; a mesh keeps its finest geometry, and the cull picks the level it draws */
+  levels?: MeshLevels;
+}
+
 export class MeshletPipe implements DrawPipe {
   public readonly id = 'meshlets';
   public readonly modes = DrawModeBit.SHADED | DrawModeBit.DEPTH;
 
   /** The meshes, their geometries and their materials, as the GPU reads them */
-  public readonly store = new MeshletStore();
+  public readonly store: MeshletStore;
   /** Drops meshlets whose every triangle faces away from the eye; shadow maps draw both faces and never do */
   public coneCull = true;
+  /**
+   * A mesh's radius on screen, in pixels, under which it drops to its next level; each level after takes over at
+   * half the size of the one before. 0 draws every mesh at its finest
+   */
+  public detail = 0;
 
   /**
-   * What the draw passes as its geometry. The vertex stage reads everything from storage, so no attribute is read and
-   * there is no index buffer. It still carries one attribute: pixi keys a vertex layout by an id it makes from a
-   * string, in one table for every kind of id, so a geometry with no attributes takes the empty string's id, which a
-   * shader with no attributes holds too, and the pair can match the cached layout of an unrelated draw
+   * What the draw passes as its geometry: the vertex stage reads everything from storage. It carries one unread
+   * attribute, as pixi keys a geometry with none like a shader with none (ENGINE-LOG.md, entry 8)
    */
   private readonly _emptyGeometry = new Geometry({
     attributes: { aMeshletUnread: { buffer: new Uint32Array(1), format: 'uint32' } },
@@ -70,6 +80,10 @@ export class MeshletPipe implements DrawPipe {
   private _bits = meshletBits;
   private _renderer: WebGPURenderer | null = null;
   private _drawCallCount = 0;
+
+  constructor({ levels }: MeshletPipeOptions = {}) {
+    this.store = new MeshletStore(levels);
+  }
 
   /** Each meshlet in its own colour under its material's, still lit, shadowed and fogged */
   public get showMeshlets(): boolean {
@@ -116,7 +130,7 @@ export class MeshletPipe implements DrawPipe {
 
   /** Culls once per camera per frame; a later pass from the same camera reuses the result */
   public prepare(draw: PipeDraw, session: RenderSession): void {
-    if (!drawsIn(draw.passBit) || !this.store.items) return;
+    if (!drawsIn(draw.passBit) || !this.store.meshRows) return;
 
     const states = this._states;
     const state = states.use(draw.cameraData);
@@ -138,6 +152,7 @@ export class MeshletPipe implements DrawPipe {
       (this.coneCull && !shadow ? CullFlag.FACING : 0) |
         (shadow && this._shadowDraws === 1 ? CullFlag.ONE_DRAW : 0) |
         (main && states.frame % READ_BACK_EVERY === 0 ? CullFlag.READ_BACK : 0),
+      this.detail,
     );
   }
 

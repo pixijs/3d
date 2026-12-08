@@ -28,7 +28,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 | 13  | Routing by `renderPipeId`                       | fine     | Nothing needed                              |
 | 14  | Camera, frustum and cull key in `PipeDraw`      | fine     | Nothing needed; a frozen frustum has no eye |
 | 15  | Storage buffers and bind groups                 | fine     | Nothing needed, one note                    |
-| 16  | Shadows and the light's fit                     | fine     | Nothing new: #90                            |
+| 16  | Shadows and the light's fit                     | met      | Small: the 256 cap counts a pipe's one box  |
 | 17  | `init`, `unload` and buffer uploads             | expected | Nothing needed                              |
 | 18  | WebGL                                           | fine     | Nothing needed                              |
 | 19  | A pipe's meshes as shadow receivers             | met      | Nothing new: the fit bug the kit names      |
@@ -36,6 +36,8 @@ What the meshlet example wished the engine had, what it worked around, and what 
 | 21  | A throw inside a pipe loses its stack           | met      | Tooling: one `console.error`                |
 | 22  | Freeing a pipe's buffers before its bind groups | met      | Nothing; a line in the guide                |
 | 23  | The `Mesh3D` fields a pipe carries itself       | met      | Nothing; a list in the guide                |
+| 24  | Adding a pipe to a view that already exists     | met      | Small: an add and a remove on the view      |
+| 25  | Levels for the mesh pipe                        | fine     | Nothing to work; cost in step 7             |
 
 ## Entries
 
@@ -121,6 +123,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Workaround.** Copy the pattern, with six buffers where grass has three.
 - **Expected change.** A small public helper, or the public compute system the pipes to-do lists under "Later".
 - **Step 3: met.** `MeshletCullState.computeBindGroup` is 30 lines that compare six GPU buffers with the ones the group was made over and rebuild it when one changed, plus 8 lines of raw `createComputePipeline` with `layout: 'auto'` in `MeshletCull`. It is grass's pattern with six buffers; nothing about it was specific to meshlets.
+- **Step 6: met, and it grew.** Three dispatches share group 0, and an `'auto'` layout ties a bind group to the one pipeline it came from, so the cull now builds its layouts by hand: three bind group layouts and a pipeline layout per pipeline, 25 lines in `createCullPipelines` (`cullShader.ts`). `MeshletCullState.bindCompute` compares eight buffers and makes three groups. Still plain WebGPU with nothing meshlet-specific in it: the public compute system would take most of it.
 
 ### 11. Drawn counts for the pane
 
@@ -150,6 +153,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Expected.** Nothing needed. Phase 2 reads the projection scale from `cameraData.projection` and the height from `session.viewport`; note it here if that turns out awkward.
 - **Step 3: met, a small gap.** `freeze cull` and the read-back need to know a draw is the view's main camera. `PipeDraw` doesn't say, and `session.view3d.camera` doesn't help: its `CameraData` is the internal `_cameraData` (`src/scene/cameras/Camera3D.ts:361`), so the pipe can't compare it with `draw.cameraData`. The example takes `draw.mode === DrawModeBit.SHADED` as the main camera (one line, with a comment), which holds only while the view has no second forward camera. Grass gets away with `session.view3d.camera.worldTransform` because it only needs the eye. **Change:** expose `Camera3D.cameraData` read-only, or put the `Camera3D` on `PipeDraw`.
 - **Step 4: fine after all; step 3 missed it.** `Camera3D.cullFrustum` is public and documented for exactly this: assign a frozen copy to watch culling from elsewhere (`src/scene/cameras/Camera3D.ts:237`), and the forward pass hands it to every pipe as `draw.cullFrustum` (`src/core/render-passes/RenderForwardDescriptor.ts:36`). So `draw.cullFrustum === session.view3d.camera.cullFrustum` says "the view's camera" with public API, and `freeze cull` now sets the camera's `cullFrustum`, which freezes the mesh pipe too. The pipe lost its own `freezeCull` and its copy of the planes. One gap is left: a frustum has no eye, so the facing test against a frozen frustum needs the eye from the frame before the freeze, which the pipe keeps (7 lines). A pipe with no facing test needs nothing.
+- **Step 6: fine.** The level pick reads the view's camera in every pass, shadow maps included, so a stone's shadow matches its picture: `camera.worldTransform` for the eye, `camera.fov` and `view3d.height` for the size on screen, as grass reads the eye (5 lines in `MeshletCull._fillInputs`). The prediction was `cameraData.projection` and `session.viewport`, but in a shadow pass `cameraData` is the light's, and the view's height in CSS pixels keeps `detail` in the pixels the reader sees on any screen. The frozen eye from step 4 now also pins the levels.
 
 ### 15. Storage buffers and bind groups
 
@@ -162,6 +166,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** `renderableCount` and `renderableBounds` are optional and exist for the directional light's fit (`src/core/DrawPipe.ts:192`), with #90 open on whether they stay. `stateFor3D` is public for the depth state (`src/materials/BaseMaterial3D.ts:42`).
 - **Expected.** Nothing new. Check what the fit does with 529 casters, since the spec mentions a 256 rule.
 - **Step 4: fine.** `renderableCount` returns the shown casters and `renderableBounds` one box round them, both kept by the store's walk and refitted only when a row changed (`MeshletStore._fitCasters`, 11 lines). The fit took the pipe's stones like any mesh: the meshlet and mesh pictures, shadows included, differ by at most 27 of 255 on 0.03% of pixels. The 256 cap is still to see: at 529 stones in step 6 the count passes it, and the engine fits once, freezes the box and warns (`src/core/render-passes/shadow/ShadowRenderPassBase.ts:57`).
+- **Step 6: met.** At 529 stones the fit warned, as read: "Shadow auto-fit: 529 shadow casters is over the auto-measure cap (256), so the shadow box was fitted once and frozen", and a warning fails the shot test. The example calls `stage.shadowOverFloor()`, one line, which sets a box of the stage's own and refits it each frame by walking the scene. The cap counts every pipe's `renderableCount` (`_countSceneCasters`, `:393`), but it exists because measuring meshes one by one costs; this pipe answers `renderableBounds` with one box it already keeps, refitted only when a stone moves. **Change:** small. Let the cap count only what is measured per caster, or let a pipe say its bounds are cheap, so a pipe that keeps its own box isn't frozen for the mesh pipe's cost.
 
 ### 17. `init`, `unload` and buffer uploads
 
@@ -204,3 +209,15 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 - **Seen in step 4.** A pipe that takes `Mesh3D`s honours their fields only as far as it reads them. `worldTransform`, `worldVisible`, `geometry` and `material` were in the row from step 2. `castShadow` went in now: one float in the row and one test in the cull, 3 lines, and a stone set to `false` left the caster count and the shadow map. `receiveShadow` is not honoured: in the mesh pipe it picks a shader per mesh (`MaterialShaderInputs.receiveShadow`, read at `src/core/gpu/shader/MaterialSystemGpu.ts:627`), so here it would split each material's draw in two.
 - **Change.** Nothing in the engine. The pipes guide could list the fields a pipe that holds `Mesh3D`s is expected to read, so the next pipe doesn't find them one at a time.
+
+### 24. Adding a pipe to a view that already exists
+
+- **Seen in step 6, writing the bench.** benchy's stage makes the `View3D` before the bench's `create` runs, and a view takes its pipes only at construction (`src/scene/View3D.ts:826`). Grass's bench pushes its pipe into `_pipes`, which is `@internal` but public (`:727`). A pipe with an `id` also needs the id map the constructor fills, and that is `private` (`_pipeById`, `:730`): without it, every stone with `renderPipeId: 'meshlets'` warns that no pipe has that id and draws nothing.
+- **Workaround.** In `bench/meshlets.bench.ts`, a cast to reach `_pipeById`, and both lists set and cleared by hand: 5 lines.
+- **Change.** A public way to add a pipe to a view and take it out again, such as an add and a remove method on `View3D`, which would also let an app add a pipe later, as an extra it loads on demand. Small.
+
+### 25. Levels for the mesh pipe
+
+- **Seen in step 6.** The engine picks no level of detail; `examples/instancing_lod` teaches swapping `Mesh3D.geometry` from application code. The mesh path does that with the meshlet cull's formula: `LevelPick` in `levelPick.ts`, 60 lines with the docs, measuring each stone's world sphere once and setting 529 geometries a frame, which the setter skips when nothing changed (`src/scene/Mesh3D.ts:394`). The meshlet pipe keeps each stone at its finest geometry and picks on the GPU, so its stones still pick and ray-test at full detail.
+- **Seen.** At the opening view and `detail` 40, the cull kept 87,989 meshlets, 5.6 million triangles, against 162,349 and 10.4 million at `detail` 0. The two paths' pictures match: the WebGL shot, which draws meshes with the JavaScript pick, is 0.10% off the WebGPU reference.
+- **Change.** Nothing needed to make it work. What the pick costs a frame is step 7's to measure.

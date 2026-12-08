@@ -15,11 +15,11 @@ export const STONE_SHAPES = ['fluted', 'banded', 'twisted', 'knobbly'] as const;
 
 export type StoneShape = (typeof STONE_SHAPES)[number];
 
-/** The tall stone in the middle, then one colour a ring, outwards: six materials in all */
+/** The tall stone in the middle, then one colour a ring, outwards and round again: six materials in all */
 export const STONE_COLORS: readonly ClayColor[] = ['pink', 'purple', 'sky', 'orange', 'lilac', 'paleSky'];
 
-/** Stones a ring, outwards; with the tall one in the middle, 121 stones */
-const RING_COUNTS = [8, 16, 24, 32, 40];
+/** Stones in the first ring; each ring out holds this many more, so the stones stand about as far apart in each */
+const FIRST_RING_COUNT = 8;
 /** The first ring's radius and the step out to each next one, in metres: room to walk between the stones */
 const FIRST_RING = 3;
 const RING_STEP = 2.2;
@@ -40,11 +40,15 @@ export interface StonePlacement {
   scale: number;
 }
 
-/** The tall stone in the middle and five rings round it, each stone placed from its number alone, so runs match */
-export function layOutRings(): StonePlacement[] {
+/**
+ * The tall stone in the middle and rings round it, each stone placed from its number alone, so runs match: 121
+ * stones in five rings, 529 in eleven
+ */
+export function layOutRings(rings: number): StonePlacement[] {
   const stones: StonePlacement[] = [{ shape: 'twisted', color: 0, x: 0, z: 0, yaw: 0.4, lean: 0, scale: CENTRE_SCALE }];
 
-  RING_COUNTS.forEach((count, ring) => {
+  for (let ring = 0; ring < rings; ring++) {
+    const count = FIRST_RING_COUNT * (ring + 1);
     const radius = FIRST_RING + ring * RING_STEP;
     // Each ring starts half a step round from the last, so stones don't line up in spokes.
     const offset = ring * 0.5 * ((Math.PI * 2) / count);
@@ -56,7 +60,7 @@ export function layOutRings(): StonePlacement[] {
 
       stones.push({
         shape: STONE_SHAPES[(i + ring) % STONE_SHAPES.length],
-        color: ring + 1,
+        color: 1 + (ring % (STONE_COLORS.length - 1)),
         x: Math.cos(angle) * r,
         z: Math.sin(angle) * r,
         yaw: Math.PI / 2 - angle + (hash(n, 2) - 0.5) * 0.6,
@@ -64,7 +68,7 @@ export function layOutRings(): StonePlacement[] {
         scale: 0.8 + 0.35 * hash(n, 4),
       });
     }
-  });
+  }
 
   return stones;
 }
@@ -76,9 +80,16 @@ function hash(n: number, salt: number): number {
   return x - Math.floor(x);
 }
 
-/** Segments around and up at full detail: 192 by 128 is about 49,000 triangles a stone */
-const AROUND = 192;
-const UP = 128;
+/**
+ * Segments around and up at each level of detail, each about a quarter of the triangles of the one before: 48,768,
+ * 12,096, 3,072 and 768. Every count is a multiple of 64, so every meshlet is full
+ */
+const LEVEL_SEGMENTS = [
+  [192, 128],
+  [96, 64],
+  [48, 33],
+  [24, 17],
+] as const;
 /** A stone's height and its half width and half depth, in metres: a slab taller than a person's shoulder */
 const HEIGHT = 2.2;
 const HALF_WIDTH = 0.5;
@@ -99,13 +110,18 @@ const CARVINGS: Record<StoneShape, (angle: number, up: number) => number> = {
     0.07 * Math.sin(6 * angle + 1.3) * Math.sin(5 * Math.PI * up + 0.7) + 0.03 * Math.sin(13 * angle + 9 * up),
 };
 
+/** One shape at every level of detail, finest first, from the same carving at fewer segments */
+export function stoneLevels(shape: StoneShape): Geometry3D[] {
+  return LEVEL_SEGMENTS.map(([around, up]) => stoneGeometry(shape, around, up));
+}
+
 /**
- * One stone's geometry, about 49,000 triangles at the default segments
+ * One stone's geometry
  * @param shape - Which carving.
  * @param around - Segments round the stone.
  * @param up - Segments from foot to crown.
  */
-export function stoneGeometry(shape: StoneShape, around = AROUND, up = UP): Geometry3D {
+function stoneGeometry(shape: StoneShape, around: number, up: number): Geometry3D {
   const rings = up - 1;
   const vertexCount = rings * around + 2;
   const top = vertexCount - 1;

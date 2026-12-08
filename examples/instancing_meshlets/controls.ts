@@ -1,5 +1,5 @@
 /**
- * The pane: which pipe draws the stones and how, the cull's two switches, and what the cull kept
+ * The pane: which pipe draws the stones and how, the level of detail, the cull's two switches, and what the cull kept
  *
  * The rows that move stones between pipes or pin the cull call an action from `index.ts`, so every engine call the
  * lesson teaches stays there. The counts come from the meshlet pipe, read back from the GPU a few frames late.
@@ -50,6 +50,8 @@ export function createControls({ pane, meshlets, drawnBy, webgpu, actions }: Con
   pane
     .addBinding(rows, 'show', { options: { materials: 'materials', meshlets: 'meshlets' }, disabled: !webgpu })
     .on('change', ({ value }) => (meshlets.showMeshlets = value === 'meshlets'));
+  // Both pipes read it: the meshlet cull on the GPU, and the lesson's pick for the mesh path.
+  pane.addBinding(meshlets, 'detail', { min: 0, max: 160, step: 1 });
 
   const cull = pane.addFolder({ title: 'cull' });
 
@@ -71,7 +73,7 @@ export function createControls({ pane, meshlets, drawnBy, webgpu, actions }: Con
       const on = rows.drawnBy === 'meshlets';
 
       drawn.meshlets = on ? meshlets.drawnMeshlets : -1;
-      // Every stone's meshlets are full, 48,768 triangles in 762 of them, so this is exact.
+      // Every level of every stone is whole meshlets, 48,768 triangles in 762 at the finest, so this is exact.
       drawn.triangles = drawn.meshlets < 0 ? -1 : drawn.meshlets * MESHLET_TRIANGLES;
       drawn.draws = on ? meshlets.drawCallCount() : -1;
     },
