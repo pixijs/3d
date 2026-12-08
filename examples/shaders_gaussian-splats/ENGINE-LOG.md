@@ -246,7 +246,7 @@ Checked by reading, to confirm in the build:
 
 Kind: workaround. Status: hit. Found in step 4; not predicted.
 
-The first frame threw `Cannot read properties of undefined (reading 'buffer')` in pixi's `GpuEncoderSystem.setGeometry`. `PipelineSystem.getBufferNamesToBind` (pixi.js 8.23.0, `lib/rendering/renderers/gpu/pipeline/PipelineSystem.mjs`, line 322) caches which attribute to bind to each vertex buffer under a key made of the geometry's layout (offset, format, stride, instancing) and the program's attribute locations. Attribute names aren't in the key. So the splat square, one `float32x2` at location 0 named `aCorner`, got the cached answer for an earlier geometry of the same shape, which was named `aPosition`, and pixi looked up `geometry.attributes.aPosition`.
+The first frame threw `Cannot read properties of undefined (reading 'buffer')` in pixi's `GpuEncoderSystem.setGeometry`. `PipelineSystem.getBufferNamesToBind` (pixi.js 8.23.0, lib/rendering/renderers/gpu/pipeline/PipelineSystem.mjs, line 322) caches which attribute to bind to each vertex buffer under a key made of the geometry's layout (offset, format, stride, instancing) and the program's attribute locations. Attribute names aren't in the key. So the splat square, one `float32x2` at location 0 named `aCorner`, got the cached answer for an earlier geometry of the same shape, which was named `aPosition`, and pixi looked up `geometry.attributes.aPosition`.
 
 What the example does: names the corner `aPosition`, with a comment saying why, `GaussianSplatPipe.ts`. That only works because the first geometry of that shape is named `aPosition`. Any pipe whose geometry matches the layout of an earlier one under other names meets this. It cost about 15 minutes to find.
 

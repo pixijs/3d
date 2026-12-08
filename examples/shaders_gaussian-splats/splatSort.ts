@@ -196,6 +196,9 @@ export function encodeSort(
   bindGroup: GPUBindGroup,
   blocks: number,
 ): void {
+  // A budget of 0 draws nothing; the caller has zeroed the count, and WebGPU warns about a dispatch of 0.
+  if (blocks === 0) return;
+
   const blockGroups = Math.ceil(blocks / BLOCK_WORKGROUP);
 
   pass.setBindGroup(0, bindGroup);

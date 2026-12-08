@@ -3,8 +3,8 @@
  *
  * A cloud of splats is a `GaussianSplats3D`, a `Container3D` whose `renderPipeId` names the view's
  * `GaussianSplatPipe`, so the view hands the cloud to the pipe and it moves, turns and hides like any node. Each
- * frame the pipe culls the splats and sorts the survivors back to front in a compute pass, then draws them blended
- * in the transparent pass, where they test the depth the meshes wrote.
+ * frame the pipe culls the splats and sorts the survivors back to front in a compute pass (on WebGL, on the CPU),
+ * then draws them blended in the transparent pass, where they test the depth the meshes wrote.
  *
  * Controls: drag to orbit; the pane turns the sort and the spin off, and sets the splats' size and how many draw.
  * URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
@@ -32,8 +32,8 @@ const TREE_SPLATS = 600_000;
 const START_BUDGET = 300_000;
 /** The tree's turn, in radians a second */
 const SPIN_SPEED = 0.15;
-/** The clay ball, about half a metre across, in the canopy */
-const BALL = { x: 0.6, y: 2.4, z: 0.7, scale: 0.5 };
+/** The clay ball, about half a metre across, half sunk into the edge of the canopy */
+const BALL = { x: 0.72, y: 2.4, z: 1.97, scale: 0.5 };
 /** The narrowest view, width over height, that shows the whole tree from the landscape distance */
 const FIT_ASPECT = 1.1;
 
@@ -95,7 +95,15 @@ fitPortrait({ renderer: app.renderer, orbit, stage, minAspect: FIT_ASPECT });
 const pane = new ThemePane({ title: TITLE, stage });
 const motion = { spin: true };
 
-pane.addBinding(cloud, 'budget', { readonly: true });
+// Off, each camera keeps its last order as you orbit: far petals draw over near ones, and the trunk shows through.
+pane.addBinding(splatPipe, 'sort', { label: 'Sort' });
+// With the spin off and the camera still, the pipe skips the sort.
+pane.addBinding(motion, 'spin', { label: 'Spin' });
+// Small enough, the canopy falls apart into single ellipses, which shows what a splat is.
+pane.addBinding(cloud, 'splatScale', { label: 'Scale', min: 0.1, max: 1.5, step: 0.01 });
+// The splats were shuffled when the tree was made, so any first stretch of them is an even sample of it.
+pane.addBinding(cloud, 'budget', { label: 'Budget', min: 50_000, max: TREE_SPLATS, step: 1024 });
+pane.addBinding(splatPipe, 'drawnCount', { label: 'Drawn', readonly: true, format: (n: number) => n.toFixed(0) });
 
 app.ticker.add((ticker) => {
   const dt = Math.min(ticker.deltaMS / 1000, 1 / 15);

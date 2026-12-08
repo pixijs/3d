@@ -58,8 +58,8 @@ const along = new Vector3();
 const offset = new Vector3();
 const helper = new Vector3();
 
-/** Builds the tree: `count` splats, about 3.8 metres tall, standing on the origin */
-export function createBlossomTree(count: number, seed = 11): SplatData {
+/** Builds the tree: `count` splats, about 3.5 metres tall, standing on the origin */
+export function createBlossomTree(count: number, seed = 42): SplatData {
   randomState = seed;
   packer = new SplatPacker(count);
 
