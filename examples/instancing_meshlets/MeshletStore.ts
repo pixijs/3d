@@ -6,38 +6,45 @@
  * hides or swaps its geometry or material. `update` walks them every frame and compares (ENGINE-LOG.md, entry 3).
  */
 
+import { Box } from '@pixi/3d';
 import type { BaseMaterial3D, Geometry3D, Mesh3D } from '@pixi/3d';
 import { Buffer, BufferUsage } from 'pixi.js';
 
+import { MESHLET_CORNERS } from './buildMeshlets';
 import { MESH_ROW_SHIFT } from './meshletBits';
 import { MeshletGeometries } from './MeshletGeometries';
 
-/** Floats a mesh's row takes: its world matrix, then its largest scale, its draw, 1 while it shows, and a spare */
+/** Floats a mesh's row takes: its world matrix, then its largest scale, its draw, 1 while it shows, 1 if it casts */
 export const MESH_ROW_FLOATS = 20;
 /** The most meshes an item can name: the high 14 bits of a `u32` */
 const MAX_MESHES = 1 << (32 - MESH_ROW_SHIFT);
 
 const STORAGE = BufferUsage.STORAGE | BufferUsage.COPY_DST;
+/** Scratch for one mesh's world box */
+const meshBox = new Box();
 
 export class MeshletStore {
   /** The meshes, in row order: grouped by material, each material's meshes in the order they were added */
   public readonly meshes: Mesh3D[] = [];
   /** One draw each, in draw order */
   public readonly materials: BaseMaterial3D[] = [];
-  /** Per draw, where its range of the visible list starts, and how many items it holds */
-  public drawFirst = new Uint32Array(0);
-  public drawLength = new Uint32Array(0);
+  /**
+   * Each draw's `drawIndirect` args with the count at 0, which every cull starts from: 192 corners, and where the
+   * draw's range of the visible list starts as `firstInstance`
+   */
+  public zeroArgs = new Uint32Array(0);
   /** Every meshlet of every mesh, and their triangles: what a frame would draw with nothing culled */
   public itemCount = 0;
   public triangleCount = 0;
+  /** The shown meshes that cast a shadow, and a world box round them, for the light's shadow fit */
+  public casterCount = 0;
+  public readonly casterBounds = new Box();
 
   /** The geometries the meshes use, each stored once */
   public readonly geometries = new MeshletGeometries();
   public meshRows: Buffer | null = null;
   /** One `u32` per meshlet of every mesh: the mesh's row in the high 14 bits, the meshlet in the low 18 */
   public items: Buffer | null = null;
-  /** Bumped each time the buffers are freed or made again, so whatever binds them rebuilds its bind groups */
-  public buffersVersion = 0;
 
   /** What each mesh had when its row was written, to see a swap */
   private _rowGeometries: Geometry3D[] = [];
@@ -77,8 +84,8 @@ export class MeshletStore {
   }
 
   /**
-   * Makes the buffers again if stale, then copies each mesh's world matrix and visibility into its row, uploading only
-   * when one changed
+   * Makes the buffers again if stale, then copies each mesh's world matrix, visibility and `castShadow` into its row,
+   * uploading and refitting the casters' box only when one changed
    */
   public update(): void {
     const meshes = this.meshes;
@@ -93,6 +100,7 @@ export class MeshletStore {
       const world = meshes[m].worldTransform.elements;
       const row = m * MESH_ROW_FLOATS;
       const shown = meshes[m].worldVisible ? 1 : 0;
+      const casts = meshes[m].castShadow ? 1 : 0;
       let moved = false;
 
       for (let i = 0; i < 16; i++) {
@@ -101,10 +109,13 @@ export class MeshletStore {
         moved = true;
       }
       if (moved) rows[row + 16] = largestScale(world);
-      changed ||= moved || rows[row + 18] !== shown;
+      changed ||= moved || rows[row + 18] !== shown || rows[row + 19] !== casts;
       rows[row + 18] = shown;
+      rows[row + 19] = casts;
     }
-    if (changed) this.meshRows.update();
+    if (!changed) return;
+    this.meshRows.update();
+    this._fitCasters(rows);
   }
 
   /** Frees the GPU buffers and keeps every geometry's meshlets; the next `update` makes them again */
@@ -119,6 +130,8 @@ export class MeshletStore {
     this._groupByMaterial();
     this.itemCount = 0;
     this.triangleCount = 0;
+    this.casterCount = 0;
+    this.casterBounds.makeEmpty();
     if (this.meshes.length === 0) return;
     if (this.meshes.length > MAX_MESHES) throw new Error(`[MeshletStore] At most ${MAX_MESHES} meshes`);
     this.geometries.build(this._rowGeometries);
@@ -156,17 +169,13 @@ export class MeshletStore {
     }
 
     const items = new Uint32Array(itemCount);
-    const drawCount = this.materials.length;
-
-    this.drawFirst = new Uint32Array(drawCount);
-    this.drawLength = new Uint32Array(drawCount);
+    this.zeroArgs = new Uint32Array(this.materials.length * 4);
     itemCount = 0;
     for (let m = 0; m < meshes.length; m++) {
       const { meshlets, firstMeshlet } = this.geometries.get(meshes[m].geometry);
       const draw = this.materials.indexOf(meshes[m].material);
 
-      if (this.drawLength[draw] === 0) this.drawFirst[draw] = itemCount;
-      this.drawLength[draw] += meshlets.count;
+      if (this.zeroArgs[draw * 4] === 0) this.zeroArgs.set([MESHLET_CORNERS, 0, 0, itemCount], draw * 4);
       for (let i = 0; i < meshlets.count; i++) items[itemCount++] = (m << MESH_ROW_SHIFT) | (firstMeshlet + i);
       // A NaN never equals the matrix, so `update` writes every row and its scale on the first frame.
       rows.fill(NaN, m * MESH_ROW_FLOATS, m * MESH_ROW_FLOATS + 16);
@@ -179,13 +188,24 @@ export class MeshletStore {
     this.meshRows = new Buffer({ data: rows, usage: STORAGE, label: 'meshlet_meshes' });
   }
 
+  private _fitCasters(rows: Float32Array): void {
+    const meshes = this.meshes;
+
+    this.casterBounds.makeEmpty();
+    this.casterCount = 0;
+    for (let m = 0; m < meshes.length; m++) {
+      if (rows[m * MESH_ROW_FLOATS + 18] === 0 || rows[m * MESH_ROW_FLOATS + 19] === 0) continue;
+      this.casterBounds.union(meshes[m].geometry.bounds3D.applyMatrix4(meshes[m].worldTransform, meshBox));
+      this.casterCount++;
+    }
+  }
+
   private _freeBuffers(): void {
     this.geometries.free();
     this.meshRows?.destroy();
     this.items?.destroy();
     this.meshRows = null;
     this.items = null;
-    this.buffersVersion++;
   }
 }
 

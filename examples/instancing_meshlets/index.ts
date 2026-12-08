@@ -1,6 +1,6 @@
 /**
- * Meshlets: step 3, rings of stones in six materials, drawn by the meshlet pipe or the mesh pipe, the meshlets culled
- * on the GPU
+ * Meshlets: step 4, rings of stones in six materials, drawn by the meshlet pipe or the mesh pipe, the meshlets culled
+ * on the GPU per camera and shadow map
  *
  * Controls: drag to orbit; the pane's `drawn by` row moves every stone between the two pipes, `freeze cull` pins the
  * camera the cull tests against, and `cone cull` turns the facing test off and on. URL flags:
@@ -46,7 +46,7 @@ app.stage.addChild(view3d);
 
 const geometries = Object.fromEntries(STONE_SHAPES.map((shape) => [shape, stoneGeometry(shape)]));
 const materials = STONE_COLORS.map((color) => clayMaterial(color));
-const settings = { drawnBy: webgpu ? 'meshlets' : 'mesh' };
+const settings = { drawnBy: webgpu ? 'meshlets' : 'mesh', freezeCull: false };
 
 const stones = layOutRings().map(
   (stone) =>
@@ -65,6 +65,16 @@ const stones = layOutRings().map(
 /** Moves every stone to the other pipe: the view detaches each from one and attaches it to the other at once */
 function setDrawnBy(): void {
   for (const stone of stones) stone.renderPipeId = settings.drawnBy;
+}
+
+/**
+ * Culls against a copy of what the camera sees now, while the camera moves on: both pipes cull against the camera's
+ * `cullFrustum`, so the mesh path drops whole stones and the meshlet path drops meshlets
+ */
+function freezeCull(): void {
+  const camera = view3d.camera;
+
+  camera.cullFrustum = settings.freezeCull ? camera.frustum.clone() : camera.frustum;
 }
 
 /** The pane's read-only rows; -1 shows a dash, while the meshlet pipe draws nothing or its first count is on its way */
@@ -98,7 +108,7 @@ pane
     disabled: !webgpu,
   })
   .on('change', setDrawnBy);
-pane.addBinding(meshlets, 'freezeCull', { label: 'freeze cull', disabled: !webgpu });
+pane.addBinding(settings, 'freezeCull', { label: 'freeze cull' }).on('change', freezeCull);
 pane.addBinding(meshlets, 'coneCull', { label: 'cone cull', disabled: !webgpu });
 pane.addBinding(drawn, 'meshlets', { readonly: true, format: ofTotal(() => meshlets.store.itemCount) });
 pane.addBinding(drawn, 'triangles', { readonly: true, format: ofTotal(() => meshlets.store.triangleCount) });

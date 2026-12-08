@@ -11,30 +11,31 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 ## Summary
 
-| #   | Topic                                           | Status   | Size of the wish                           |
-| --- | ----------------------------------------------- | -------- | ------------------------------------------ |
-| 1   | Many materials in one draw                      | met      | Medium: an option and two public accessors |
-| 2   | Hearing a material or geometry change           | met      | Small: make the user lists public          |
-| 3   | Hearing a node move, hide or swap its parts     | met      | Small to medium                            |
-| 4   | Freeing state per camera                        | met      | Tiny: export one class                     |
-| 5   | One submit per cull                             | met      | Medium: the compute hook after 4e          |
-| 6   | Occlusion culling                               | met      | Large: gap 2, already listed               |
-| 7   | Whether a material shader reads its material    | expected | Tiny                                       |
-| 8   | A draw with no vertex attributes                | met      | None in the engine; a pixi id bug          |
-| 9   | Colouring by meshlet inside the material shader | expected | Small, or nothing                          |
-| 10  | The compute bind group boilerplate              | met      | Small helper, or the compute system        |
-| 11  | Drawn counts for the pane                       | met      | Small: already an idea in the pipes to-do  |
-| 12  | The pass check written twice                    | met      | Known rough edge                           |
-| 13  | Routing by `renderPipeId`                       | fine     | Nothing needed                             |
-| 14  | Camera, frustum and cull key in `PipeDraw`      | met      | Tiny: a read-only accessor                 |
-| 15  | Storage buffers and bind groups                 | fine     | Nothing needed, one note                   |
-| 16  | Shadows and the light's fit                     | expected | Nothing new: #90                           |
-| 17  | `init`, `unload` and buffer uploads             | expected | Nothing needed                             |
-| 18  | WebGL                                           | fine     | Nothing needed                             |
-| 19  | A pipe's meshes as shadow receivers             | met      | Nothing new: the fit bug the kit names     |
-| 20  | Two doc lines that contradict pipes             | met      | Tiny: two doc lines                        |
-| 21  | A throw inside a pipe loses its stack           | met      | Tooling: one `console.error`               |
-| 22  | Freeing a pipe's buffers before its bind groups | met      | Nothing; a line in the guide               |
+| #   | Topic                                           | Status   | Size of the wish                            |
+| --- | ----------------------------------------------- | -------- | ------------------------------------------- |
+| 1   | Many materials in one draw                      | met      | Medium: an option and two public accessors  |
+| 2   | Hearing a material or geometry change           | met      | Small: make the user lists public           |
+| 3   | Hearing a node move, hide or swap its parts     | met      | Small to medium                             |
+| 4   | Freeing state per camera                        | met      | Tiny: export one class                      |
+| 5   | One submit per cull                             | met      | Medium: the compute hook after 4e           |
+| 6   | Occlusion culling                               | met      | Large: gap 2, already listed                |
+| 7   | Whether a material shader reads its material    | met      | Tiny                                        |
+| 8   | A draw with no vertex attributes                | met      | None in the engine; a pixi id bug           |
+| 9   | Colouring by meshlet inside the material shader | expected | Small, or nothing                           |
+| 10  | The compute bind group boilerplate              | met      | Small helper, or the compute system         |
+| 11  | Drawn counts for the pane                       | met      | Small: already an idea in the pipes to-do   |
+| 12  | The pass check written twice                    | met      | Known rough edge                            |
+| 13  | Routing by `renderPipeId`                       | fine     | Nothing needed                              |
+| 14  | Camera, frustum and cull key in `PipeDraw`      | fine     | Nothing needed; a frozen frustum has no eye |
+| 15  | Storage buffers and bind groups                 | fine     | Nothing needed, one note                    |
+| 16  | Shadows and the light's fit                     | fine     | Nothing new: #90                            |
+| 17  | `init`, `unload` and buffer uploads             | expected | Nothing needed                              |
+| 18  | WebGL                                           | fine     | Nothing needed                              |
+| 19  | A pipe's meshes as shadow receivers             | met      | Nothing new: the fit bug the kit names      |
+| 20  | Two doc lines that contradict pipes             | met      | Tiny: two doc lines                         |
+| 21  | A throw inside a pipe loses its stack           | met      | Tooling: one `console.error`                |
+| 22  | Freeing a pipe's buffers before its bind groups | met      | Nothing; a line in the guide                |
+| 23  | The `Mesh3D` fields a pipe carries itself       | met      | Nothing; a list in the guide                |
 
 ## Entries
 
@@ -44,7 +45,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** `compileMaterialShader` on WebGPU compiles the direct form: one material per draw, bound at group 3 (`src/core/gpu/shader/MaterialSystemGpu.ts:413`, and `:476` where `compileShader` defaults `form` to `'direct'`). The merged form exists and reads a row of `uMaterialStorage` by `vMaterialIndex`, but only the mesh pipe can ask for it (`src/core/gpu/MeshPipeGpu.ts:103`), and only the mesh pipe's vertex stage writes `vMaterialIndex`, from its own store (`src/core/gpu/bits/meshPipeVertexBitGpu.ts`). A material's row, `_materialIndex`, is internal (`src/materials/BaseMaterial3D.ts:607`). WebGL already gives a pipe the merged form, with the row in a plain uniform (`src/core/gl/shader/MaterialSystemGl.ts:192`).
 - **Workaround.** One indirect draw per material, each with its own range of the visible list and its own counter in the cull. Six materials are six draws per camera, and the cull does one extra read to find the range.
 - **Expected change.** Let a pipe ask `compileMaterialShader` for the merged form, with the rule that its vertex stage sets `vMaterialIndex`. Give it a public way to read a material's row, and say that `invalidateDrawCaches` is the signal that rows moved (`src/core/DrawPipe.ts:210` already covers a store that grew). Draws would then split by texture set, not by material. Measure the saving before building it: six draws against one is small here.
-- **Step 2: met, and cheap.** Six materials are six `drawIndirect` calls per camera, each with its own range of the visible list (`MeshletStore` groups the rows by material, `drawFirst` and `drawLength`). The store's grouping is 15 lines. Materials of one kind share one compiled `Shader`, so the six draws reuse one pipeline and `bindMaterial` swaps group 3 between them: the cost is six draw calls, not six pipelines.
+- **Step 2: met, and cheap.** Six materials are six `drawIndirect` calls per camera, each with its own range of the visible list (`MeshletStore` groups the rows by material, and each draw's `firstInstance` in `zeroArgs` is where its range starts). The store's grouping is 15 lines. Materials of one kind share one compiled `Shader`, so the six draws reuse one pipeline and `bindMaterial` swaps group 3 between them: the cost is six draw calls, not six pipelines.
 
 ### 2. Hearing a material or geometry change
 
@@ -77,6 +78,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Workaround.** Live with it. Record the measured cost with five cameras.
 - **Expected change.** The compute hook the to-do lists as a follow-up to 4e: a pipe records into an encoder the engine submits once, before the frame's draws.
 - **Step 3: met.** One encoder and one `queue.submit` per camera, after two `writeBuffer` calls (`MeshletCull.run`). With one camera that is one submit a frame; step 4 adds a cull per cascade. The cost is measured in step 7.
+- **Step 4.** The theme's key light draws one shadow map, not cascades, so a frame is two culls and two submits: the view's camera and the map.
 
 ### 6. Occlusion culling
 
@@ -92,6 +94,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** `compileMaterialShader` sets the material's group on the shader only when the shader reads it (`src/core/gpu/shader/MaterialSystemGpu.ts:435`), and `bindMaterial` reads that slot as the sign (`:446`). The group's index, `MATERIAL_GROUP`, is internal (`src/core/batcher/batchConstants.ts:20`).
 - **Workaround.** Test `shader.groups[3]` with the number written out.
 - **Expected change.** Export the constant, or have the call say whether the shader binds a material.
+- **Step 4: met.** The clay material's shadow shader leaves group 3 unset, so every survivor of a shadow cull goes in draw 0 and the shadow map is one draw for six materials (7 draws a frame, not 12). The pipe writes `MATERIAL_GROUP = 3` out with a comment and asks once per material in `_countShadowDraws`, 8 lines; an alpha-tested material would read its texture there and split the draw again.
 
 ### 8. A draw with no vertex attributes
 
@@ -143,6 +146,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** `cameraData` is the same object from frame to frame for one camera or cascade (`src/core/DrawPipe.ts:38`), `cullFrustum.planesData` is public (`src/math/misc/Frustum.ts:59`), and the view's main camera is `session.view3d.camera`, which grass also uses for its shadow passes (`src/extras/grass/GrassPipe.ts:491`).
 - **Expected.** Nothing needed. Phase 2 reads the projection scale from `cameraData.projection` and the height from `session.viewport`; note it here if that turns out awkward.
 - **Step 3: met, a small gap.** `freeze cull` and the read-back need to know a draw is the view's main camera. `PipeDraw` doesn't say, and `session.view3d.camera` doesn't help: its `CameraData` is the internal `_cameraData` (`src/scene/cameras/Camera3D.ts:361`), so the pipe can't compare it with `draw.cameraData`. The example takes `draw.mode === DrawModeBit.SHADED` as the main camera (one line, with a comment), which holds only while the view has no second forward camera. Grass gets away with `session.view3d.camera.worldTransform` because it only needs the eye. **Change:** expose `Camera3D.cameraData` read-only, or put the `Camera3D` on `PipeDraw`.
+- **Step 4: fine after all; step 3 missed it.** `Camera3D.cullFrustum` is public and documented for exactly this: assign a frozen copy to watch culling from elsewhere (`src/scene/cameras/Camera3D.ts:237`), and the forward pass hands it to every pipe as `draw.cullFrustum` (`src/core/render-passes/RenderForwardDescriptor.ts:36`). So `draw.cullFrustum === session.view3d.camera.cullFrustum` says "the view's camera" with public API, and `freeze cull` now sets the camera's `cullFrustum`, which freezes the mesh pipe too. The pipe lost its own `freezeCull` and its copy of the planes. One gap is left: a frustum has no eye, so the facing test against a frozen frustum needs the eye from the frame before the freeze, which the pipe keeps (7 lines). A pipe with no facing test needs nothing.
 
 ### 15. Storage buffers and bind groups
 
@@ -154,6 +158,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 - **Today.** `renderableCount` and `renderableBounds` are optional and exist for the directional light's fit (`src/core/DrawPipe.ts:192`), with #90 open on whether they stay. `stateFor3D` is public for the depth state (`src/materials/BaseMaterial3D.ts:42`).
 - **Expected.** Nothing new. Check what the fit does with 529 casters, since the spec mentions a 256 rule.
+- **Step 4: fine.** `renderableCount` returns the shown casters and `renderableBounds` one box round them, both kept by the store's walk and refitted only when a row changed (`MeshletStore._fitCasters`, 11 lines). The fit took the pipe's stones like any mesh: the meshlet and mesh pictures, shadows included, differ by at most 27 of 255 on 0.03% of pixels. The 256 cap is still to see: at 529 stones in step 6 the count passes it, and the engine fits once, freezes the box and warns (`src/core/render-passes/shadow/ShadowRenderPassBase.ts:57`).
 
 ### 17. `init`, `unload` and buffer uploads
 
@@ -172,6 +177,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 - **Seen in step 1.** A stone drawn by the pipe, under a caster drawn by the mesh pipe, showed no shadow. The theme stage fits the key light's shadow box to the casters it knows (`renderableBounds` on each pipe), and a receiver outside that box reads as lit: the engine bug `examples/shared/theme/README.md` describes under `ThemeStage.ts`. A pipe that casts nothing adds nothing to the box, so its meshes are outside it.
 - **Workaround.** For the check, a fixed `stage.key.shadow.bounds` over both stones: the shadow then lands on the meshlet stone, at the same place and softness as on a mesh. From step 4 the pipe's stones cast and fill `renderableBounds`, which covers them.
+- **Step 4: gone.** With the stones casting, the box covers them and they receive as meshes do.
 - **Change.** Nothing new for pipes: it is the fit bug the theme kit already works around. It shows sooner here because the stones receive before they cast.
 
 ### 20. Two doc lines that say the opposite of what a pipe does
@@ -190,3 +196,8 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Seen in step 2.** Switching `drawn by` made pixi warn four times that a buffer "was destroyed while still bound to a shader". The store rebuilt and destroyed its buffers inside its `update`, before the pipe dropped the bind group over them.
 - **Workaround.** The store answers `isStale()` first; the pipe drops its bind group, then lets the store rebuild. Five lines.
 - **Change.** Nothing. pixi's warning did its job. It is one more ordering rule a pipe from outside learns by hitting it, and the grass pipe follows it without saying so (`src/extras/grass/GrassCullStateGpu.ts:88` destroys its bind group first). A line in the pipes guide would cover it.
+
+### 23. The `Mesh3D` fields a pipe carries itself
+
+- **Seen in step 4.** A pipe that takes `Mesh3D`s honours their fields only as far as it reads them. `worldTransform`, `worldVisible`, `geometry` and `material` were in the row from step 2. `castShadow` went in now: one float in the row and one test in the cull, 3 lines, and a stone set to `false` left the caster count and the shadow map. `receiveShadow` is not honoured: in the mesh pipe it picks a shader per mesh (`MaterialShaderInputs.receiveShadow`, read at `src/core/gpu/shader/MaterialSystemGpu.ts:627`), so here it would split each material's draw in two.
+- **Change.** Nothing in the engine. The pipes guide could list the fields a pipe that holds `Mesh3D`s is expected to read, so the next pipe doesn't find them one at a time.

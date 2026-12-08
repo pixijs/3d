@@ -2,8 +2,8 @@
  * The meshlet cull: a compute pass, one thread per item, that keeps the meshlets a camera can see and writes them into
  * that camera's visible list, each material's into its own range
  *
- * A meshlet is dropped when its mesh is hidden, when its sphere is wholly outside one of the six frustum planes, or
- * when every triangle in it faces away from the eye. The last is meshoptimizer's test for a cone with no apex: the
+ * A meshlet is dropped when its mesh is hidden, or casts no shadow in a shadow pass, when its sphere is wholly outside
+ * one of the six frustum planes, or when every triangle in it faces away from the eye. The last is meshoptimizer's test for a cone with no apex: the
  * cone holds every triangle's facing, so if the eye is behind all of them, none can show.
  */
 
@@ -16,8 +16,8 @@ import type { MeshletStore } from './MeshletStore';
 const WORKGROUP_SIZE = 64;
 
 /**
- * `cull.eye.w` turns the facing test on, and `cull.counts` holds the item count, then 1 when every survivor goes in the
- * first draw. The binding order is `MeshletCullState.computeBindGroup`'s
+ * `cull.eye.w` turns the facing test on. `cull.counts` holds the item count, then 1 when every survivor goes in the
+ * first draw, then 1 in a shadow pass. The binding order is `MeshletCullState.computeBindGroup`'s
  */
 const CULL_WGSL = /* wgsl */ `
 const MESH_ROW_SHIFT: u32 = ${MESH_ROW_SHIFT}u;
@@ -41,7 +41,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
   let item = items[id.x];
   let meshRow = meshes[item >> MESH_ROW_SHIFT];
-  if (meshRow.info.z == 0.0) { return; }
+  if (meshRow.info.z == 0.0 || (cull.counts.z == 1u && meshRow.info.w == 0.0)) { return; }
 
   let bounds = meshletBounds[item & MESHLET_MASK];
   let centre = (meshRow.world * vec4<f32>(bounds.sphere.xyz, 1.0)).xyz;
