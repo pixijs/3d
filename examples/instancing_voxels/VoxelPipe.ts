@@ -111,6 +111,9 @@ export class VoxelPipe implements DrawPipe {
   }
 
   public init(renderer: WebGLRenderer | WebGPURenderer): void {
+    // WebGL flips y when it draws into a texture, which turns the winding round, so the shadow map's front faces are
+    // clockwise there. The engine's own WebGL shadow pass says the same.
+    this._shadowState.clockwiseFrontFace = renderer.type !== RendererType.WEBGPU;
     this._backend =
       renderer.type === RendererType.WEBGPU
         ? new VoxelDrawGpu(renderer as WebGPURenderer, this._uniforms, this.table.rows, this._geometry)

@@ -65,6 +65,8 @@ export class VoxelDrawGpu implements VoxelBackend {
   /** Four bytes the main camera's instance count is copied into, and whether a map of it is under way */
   private _readback: GPUBuffer | null = null;
   private _reading = false;
+  /** The device the pipeline, layout, read-back buffer and cull states were made on */
+  private _device: GPUDevice | null = null;
 
   constructor(renderer: WebGPURenderer, uniforms: UniformGroup, rows: Float32Array, geometry: Geometry) {
     this._renderer = renderer;
@@ -80,6 +82,7 @@ export class VoxelDrawGpu implements VoxelBackend {
   /** Uploads the dirty page ranges, or makes every buffer again when the store grew; frees idle cameras' states */
   public upload(pages: VoxelPages, rowCount: number): void {
     this._frame++;
+    if (this._renderer.gpu.device !== this._device) this._changeDevice();
     this._states.forEach(this._freeIdle);
 
     if (pages.version !== this._version) this._rebuild(pages);
@@ -191,6 +194,20 @@ export class VoxelDrawGpu implements VoxelBackend {
       })
       .catch(() => undefined)
       .finally(() => (this._reading = false));
+  }
+
+  /**
+   * Pixi replaces a lost device on the same renderer and makes its own buffers' GPU copies again from their data, so
+   * the page buffers come back by themselves. What this class made on the old device can't be used on the new one.
+   */
+  private _changeDevice(): void {
+    this._dropStates();
+    this._readback?.destroy();
+    this._readback = null;
+    this._reading = false;
+    this._pipeline = null;
+    this._layout = null;
+    this._device = this._renderer.gpu.device;
   }
 
   private _dropStates(): void {

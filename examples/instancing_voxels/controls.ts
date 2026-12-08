@@ -54,7 +54,8 @@ function megabytes(bytes: number): string {
 export function createControls({ pane, voxels, island, clouds }: ControlsOptions): { cursor: Cursor; update(): void } {
   const brush = { tool: 'dig', radius: 3, block: BLOCK.leaves as number };
   const cursor: Cursor = { active: false, x: 0, y: 0, z: 0, radius: brush.radius };
-  const press = { x: 0, y: 0, down: false };
+  /** The press that may still become a tap: its pointer, -1 for none, and where it went down */
+  const press = { id: -1, x: 0, y: 0 };
 
   /** Aims the brush from the hit: the hit volume puts the face it entered by in `triangleIndex` */
   function follow(e: Pointer3DEvent): void {
@@ -88,16 +89,28 @@ export function createControls({ pane, voxels, island, clouds }: ControlsOptions
   island.on('pointerout', () => (cursor.active = false));
   island.on('pointerdown', (e) => {
     follow(e);
+    // A second finger down makes it a pinch, which is never a tap.
+    press.id = press.id === -1 ? e.pointerId : -1;
     press.x = e.global.x;
     press.y = e.global.y;
-    press.down = true;
+  });
+  // Global, so a drag still counts after it leaves the island; another pointer moving is a pinch.
+  island.on('globalpointermove', (e) => {
+    if (press.id === -1) return;
+    if (e.pointerId !== press.id || Math.hypot(e.global.x - press.x, e.global.y - press.y) > TAP_SLOP) press.id = -1;
   });
   island.on('pointerup', (e) => {
-    if (!press.down) return;
-    press.down = false;
-    if (Math.hypot(e.global.x - press.x, e.global.y - press.y) > TAP_SLOP) return;
+    if (e.pointerId !== press.id) return;
+    press.id = -1;
     follow(e);
     if (cursor.active) applyBrush();
+  });
+  island.on('pointerupoutside', (e) => {
+    if (e.pointerId === press.id) press.id = -1;
+  });
+  // Pixi sends no pointercancel, so the page's own ends a press the browser took over.
+  window.addEventListener('pointercancel', (e) => {
+    if (e.pointerId === press.id) press.id = -1;
   });
 
   pane.addBinding(brush, 'tool', { label: 'Tool', options: { Dig: 'dig', Build: 'build' } });
