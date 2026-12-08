@@ -28,7 +28,8 @@ export type MeshletKnobs = {
   /**
    * The one thing the arm changes: `'none'`; `'unindexed'`, each finest mesh geometry with its index buffer expanded
    * away; `'no-cone'`, no facing test; `'cull-only'`, the cull and no draw; `'both-faces'`, both faces in the shadow
-   * map; `'indexed'`, the meshlets drawn through the index buffer the cull fills
+   * map; `'indexed'`, the meshlets drawn through the index buffer the cull fills; `'shadow-cone'`, the facing test
+   * in the shadow map too; `'indexed-shadow-cone'`, both
    */
   change: string;
 };
@@ -70,7 +71,8 @@ export function createMeshletScene(stage: PixiStage, { pipe, detail, whole, shad
   meshlets.detail = detail;
   meshlets.coneCull = change !== 'no-cone';
   meshlets.draw = change === 'cull-only' ? () => {} : drawMeshlets;
-  meshlets.indexed = change === 'indexed';
+  meshlets.indexed = change === 'indexed' || change === 'indexed-shadow-cone';
+  meshlets.shadowCone = change === 'shadow-cone' || change === 'indexed-shadow-cone';
   meshlets['_draws'].shadowState.culling = change !== 'both-faces';
   view.shadowQuality = 'medium';
   view.shadowFilter = 'pcf';

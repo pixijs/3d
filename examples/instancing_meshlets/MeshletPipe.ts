@@ -36,8 +36,13 @@ export class MeshletPipe implements DrawPipe {
 
   /** The meshes, their geometries and their materials, as the GPU reads them */
   public readonly store: MeshletStore;
-  /** Drops meshlets whose every triangle faces away from the eye; shadow maps leave the facing to the rasterizer */
+  /** Drops meshlets whose every triangle faces away from the eye; shadow maps take it only with `shadowCone` */
   public coneCull = true;
+  /**
+   * Runs the facing test in shadow maps too, along the sun's direction for a sun's map. It drops only what the
+   * rasterizer would, as the shadow map draws front faces only, but before the vertex stage
+   */
+  public shadowCone = false;
   /**
    * A mesh's radius on screen, in pixels, under which it drops to its next level; each level after takes over at
    * half the size of the one before. 0 draws every mesh at its finest
@@ -146,7 +151,7 @@ export class MeshletPipe implements DrawPipe {
       this.store,
       draw,
       session,
-      (this.coneCull && !shadow ? CullFlag.FACING : 0) |
+      (this.coneCull && (!shadow || this.shadowCone) ? CullFlag.FACING : 0) |
         (shadow && pass.shadowDraws === 1 ? CullFlag.ONE_DRAW : 0) |
         (main && states.frame % READ_BACK_EVERY === 0 ? CullFlag.READ_BACK : 0) |
         (!shadow && this.showMeshlets ? CullFlag.NO_INDEX : 0),

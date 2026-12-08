@@ -100,6 +100,20 @@ numbers to read.
   the sun sees more than that holds, and the rest draws the old way (`ENGINE-LOG.md`, entry 28).
 - `meshlets-full` crashed Chrome in the first block, so its row is the other three.
 
+Every arm at the opening view, levels, in the same session:
+
+| Arm                      | Frame    | ÷ meshlets   | ÷ meshes     |
+| ------------------------ | -------- | ------------ | ------------ |
+| Meshes                   | 5.70 ms  |              |              |
+| Meshlets                 | 11.46 ms |              | 1.91 to 2.21 |
+| `indexed`                | 7.59 ms  | 0.64 to 0.70 | 1.32 to 1.45 |
+| `shadowCone`             | 11.03 ms | 0.95 to 0.96 | 1.83 to 2.11 |
+| `indexed` + `shadowCone` | 7.08 ms  | 0.59 to 0.66 | 1.18 to 1.41 |
+
+- `shadowCone`: the facing test in the shadow maps too, along a sun's direction, since its map is orthographic and has
+  no eye. It drops only what the shadow pass's back-face cull would, so the picture doesn't change, but before the
+  vertex stage: 4% off the frame, and 6% off the indexed one (`ENGINE-LOG.md`, entry 29).
+
 ## Files
 
 - `index.ts`: the lesson. The pipe, the view that takes it, the stones and their `renderPipeId`, the mesh path's level

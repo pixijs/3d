@@ -5,6 +5,8 @@
  * `meshlets` draws an instance per meshlet, 192 corners each, pulling each corner's vertex through the visible list
  * and the corner list; `meshes` is the mesh path. `indexed` has the cull copy each visible meshlet's corners into an
  * index buffer, the mesh's row over the vertex's number, and draws each material as one indexed draw, as a mesh draws.
+ * `shadow-cone` runs the facing test in the shadow map too, along the sun's direction, and `indexed-shadow-cone` does
+ * both.
  *
  * Each trio is one view: the example's opening view, the same without the shadow map, the whole scene, and the
  * opening view at full detail, where the shadow map sees more meshlets than the index buffer holds and the rest draw
@@ -20,6 +22,8 @@ frame('meshlet-draws', {
     meshlets: { pipe: 'meshlets', detail: 60, whole: false, shadows: true, change: 'none' },
     meshes: { pipe: 'mesh', detail: 60, whole: false, shadows: true, change: 'none' },
     indexed: { pipe: 'meshlets', detail: 60, whole: false, shadows: true, change: 'indexed' },
+    'shadow-cone': { pipe: 'meshlets', detail: 60, whole: false, shadows: true, change: 'shadow-cone' },
+    'indexed-shadow-cone': { pipe: 'meshlets', detail: 60, whole: false, shadows: true, change: 'indexed-shadow-cone' },
     'meshlets-noshadow': { pipe: 'meshlets', detail: 60, whole: false, shadows: false, change: 'none' },
     'meshes-noshadow': { pipe: 'mesh', detail: 60, whole: false, shadows: false, change: 'none' },
     'indexed-noshadow': { pipe: 'meshlets', detail: 60, whole: false, shadows: false, change: 'indexed' },

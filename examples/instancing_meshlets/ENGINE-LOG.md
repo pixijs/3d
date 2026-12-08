@@ -41,6 +41,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 | 26  | The shadow pass's state                         | met    | Tiny: hand the pass's state to `PipeDraw`      |
 | 27  | What a triangle costs the meshlet draw          | met    | None in the engine; WebGPU has no mesh shaders |
 | 28  | The indexed draw's buffer                       | met    | Small, in pixi: ask for the adapter's limits   |
+| 29  | Whether a camera is orthographic                | met    | Tiny: a flag or a direction on `CameraData`    |
 
 ## Entries
 
@@ -242,7 +243,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 - **Seen in step 7.** The meshlet path draws fewer triangles than the mesh path and still takes about twice the GPU time. Per triangle drawn with no shadow map, the meshlet draw costs 1.8 to 2.3 times what the mesh pipe's does (1.26 against 0.69 ns, and 1.02 against 0.45, in two loaded runs). In the shadow map, which draws depth only, it costs about 2.5 times. The bench rules out three suspects. The cull takes 0.08 ms. An index buffer's vertex reuse is worth nothing measurable: the mesh path with its index buffer expanded away, three vertices a triangle, takes 0.97 to 1.08 times the indexed one's time (`meshes-full-unindexed`, three runs). The facing test saves 12% of the frame rather than costing. That leaves the vertex stage. Each of a meshlet's 192 corners reads the visible list, then the corner list, then the vertex, from storage buffers, and each read waits on the one before (`meshletBits.ts`). I haven't profiled the shader, so that is the suspect left standing, not a measurement.
 - **Today.** WebGPU has no mesh shaders, where a workgroup reads a meshlet once and emits its unique vertices with local indices. It also has no draw that takes an index range per instance. So a meshlet draw can't hand the GPU an index buffer per meshlet, and it pulls its vertices by hand. Neither is the engine's to give.
-- **Change.** Nothing in the engine. Two changes in the example could narrow the gap. The first is built: the cull writes the visible meshlets' corners into one index buffer, so the draw is indexed and the GPU fetches each vertex itself. It takes a third off the opening frame, and without the shadow map it brings the meshlet path within 6% of the mesh path, so the vertex stage was the cost (entry 28). The second isn't built: the shadow passes could test each meshlet's cone against the light's direction, since today they draw every meshlet the light sees.
+- **Change.** Nothing in the engine. Two changes in the example could narrow the gap. The first is built: the cull writes the visible meshlets' corners into one index buffer, so the draw is indexed and the GPU fetches each vertex itself. It takes a third off the opening frame, and without the shadow map it brings the meshlet path within 6% of the mesh path, so the vertex stage was the cost (entry 28). The second is built too: the shadow passes test each meshlet's cone along the light's direction, which takes 4% off the frame, and 6% off the indexed one (entry 29).
 
 ### 28. The indexed draw's buffer
 
@@ -250,3 +251,9 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Cost.** At the example's levels, nothing: the opening view draws 87,989 meshlets. At `detail` 0 the sun's camera sees 53,573 meshlets more than the buffer holds, and those draw the old way, as a second draw a material. A frame time: session `2026-12-08T10-00-23-519-meshlet-draws-chrome-f17a`, four blocks, every one shared with other GPU work (load 6 to 10), so read the ratios. At the opening view the indexed path takes 0.64 to 0.70 of the meshlet path's time and 1.32 to 1.45 of the mesh path's; without the shadow map, 0.59 to 0.64 and 1.03 to 1.06. The session ran the build of workaround 3, whose `indexed` arm runs this code.
 - **Workaround.** Two storage bindings for one buffer, and the overflow draw.
 - **Change.** Small, and pixi's rather than the engine's: request the adapter's `maxBufferSize` and `maxStorageBufferBindingSize`, as pixi already does for its sampler counts. An app can hand `init` its own device in `gpu` today, but the playground and benchy build theirs, so the example can't count on more.
+
+### 29. Whether a camera is orthographic
+
+- **Seen in workaround 2.** `MeshletPipe.shadowCone` runs the facing test in the shadow maps too. A sun's map is orthographic: it has no eye, only the way it looks, and the test takes that instead. `CameraData` carries `position`, the eye, and the matrices (`src/core/CameraData.ts:106`), and nothing says which kind of projection made them. The example reads it off the projection, whose element 11 is -1 for a perspective camera and 0 for an orthographic one, and takes the look from the view matrix's third row, negated (`MeshletCull.ts`).
+- **Cost.** Three lines. The test drops only what the shadow pass's back-face cull would, so the shadow map is the same to the pixel, but it drops it before the vertex stage. Session `…f17a`, as entry 28: at the opening view it takes the meshlet frame to 0.95 to 0.96 of its time, and the indexed one to 0.90 to 0.97.
+- **Change.** Tiny: `CameraData` says whether its projection is orthographic, or carries the direction it looks.

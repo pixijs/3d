@@ -24,7 +24,7 @@ const submitList: GPUCommandBuffer[] = [];
 
 /** What a cull does besides the frustum test, as bits of `run`'s `flags` */
 export const CullFlag = {
-  /** Drops meshlets whose every triangle faces away from the eye */
+  /** Drops meshlets whose every triangle faces away from the eye, or from an orthographic camera's way of looking */
   FACING: 1,
   /** Puts every survivor in draw 0, for a shadow map whose shader doesn't read the material */
   ONE_DRAW: 2,
@@ -153,6 +153,8 @@ export class MeshletCull {
     // A frustum swapped in for the camera's own, as `freeze cull` does, carries no eye: the last live one goes with it,
     // for the facing test and the levels both.
     const frozen = camera.cullFrustum !== camera.frustum;
+    // A perspective projection's third column ends in -1, an orthographic one's in 0.
+    const orthographic = draw.cameraData.projection.elements[11] === 0;
 
     if (!frozen) {
       const world = camera.worldTransform.elements;
@@ -162,7 +164,14 @@ export class MeshletCull {
       live[2] = world[14];
     }
     floats.set(draw.cullFrustum.planesData);
-    if (frozen && draw.cullFrustum === camera.cullFrustum) {
+    if (orthographic) {
+      // The way the camera looks: the view matrix's third row, negated.
+      const look = draw.cameraData.view.elements;
+
+      floats[24] = -look[2];
+      floats[25] = -look[6];
+      floats[26] = -look[10];
+    } else if (frozen && draw.cullFrustum === camera.cullFrustum) {
       floats.set(live, 24);
     } else {
       floats[24] = eye.x;
@@ -171,7 +180,7 @@ export class MeshletCull {
     }
     floats.set(live, 28);
     floats[31] = detail > 0 ? view.height / (2 * Math.tan((camera.fov * DEG_TO_RAD) / 2)) / detail : 0;
-    this._flags[0] = flags & CullFlag.FACING ? 1 : 0;
+    this._flags[0] = flags & CullFlag.FACING ? (orthographic ? 2 : 1) : 0;
     this._flags[1] = flags & CullFlag.ONE_DRAW ? 1 : 0;
     this._flags[2] = draw.passBit === RenderPassBit.SHADOW ? 1 : 0;
   }

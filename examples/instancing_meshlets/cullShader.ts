@@ -8,7 +8,8 @@
  * 2. `sizeWork`, one thread: the work count in workgroups, for the third dispatch.
  * 3. `cullMeshlets`, a thread per item of the work list, sized by `dispatchWorkgroupsIndirect`. It drops a meshlet
  *    wholly outside a plane, or one whose every triangle faces away from the eye: meshoptimizer's test for a cone
- *    with no apex, which holds every triangle's facing, so if the eye is behind all of them none can show. What
+ *    with no apex, which holds every triangle's facing, so if the eye is behind all of them none can show. An
+ *    orthographic camera, such as a sun's shadow map, has no eye, only a direction, and the test takes that. What
  *    survives goes into the visible list, each material's into its own range.
  */
 
@@ -21,10 +22,11 @@ export const LEVEL_COUNT = 4;
 export const CULL_BYTES = 144;
 
 /**
- * `cull.lodEye` is the view camera's eye, which every pass picks levels from, so a stone's shadow matches it. Its `w`
- * is the screen's height in pixels over `2 tan(fov / 2)`, over `detail`: a sphere's radius times it over its distance
- * is its size on screen against `detail`. A `w` of 0 draws every mesh at level 0. `cull.flags` holds 1 for the facing
- * test, 1 when every survivor goes in the first draw, and 1 in a shadow pass
+ * `cull.eye` is the camera's eye, or for an orthographic camera the way it looks. `cull.lodEye` is the view camera's
+ * eye, which every pass picks levels from, so a stone's shadow matches it. Its `w` is the screen's height in pixels
+ * over `2 tan(fov / 2)`, over `detail`: a sphere's radius times it over its distance is its size on screen against
+ * `detail`. A `w` of 0 draws every mesh at level 0. `cull.flags` holds the facing test, 0 for none, 1 from the eye and
+ * 2 along the way the camera looks; then 1 when every survivor goes in the first draw, and 1 in a shadow pass
  */
 const CULL_WGSL = /* wgsl */ `
 const MESH_ROW_SHIFT: u32 = ${MESH_ROW_SHIFT}u;
@@ -108,8 +110,12 @@ fn cullMeshlets(@builtin(global_invocation_id) id: vec3<u32>) {
 
   let axis = normalize((row.world * vec4<f32>(bounds.cone.xyz, 0.0)).xyz);
   let toMeshlet = centre - cull.eye.xyz;
-  let facesAway = dot(toMeshlet, axis) >= bounds.cone.w * length(toMeshlet) + radius;
-  if (cull.flags.x == 1u && facesAway) { return; }
+  let facesAway = select(
+    dot(toMeshlet, axis) >= bounds.cone.w * length(toMeshlet) + radius,
+    dot(cull.eye.xyz, axis) >= bounds.cone.w,
+    cull.flags.x == 2u
+  );
+  if (cull.flags.x != 0u && facesAway) { return; }
 
   let draw = select(u32(row.info.y), 0u, cull.flags.y == 1u);
   let slot = drawArgs[draw].firstInstance + atomicAdd(&drawArgs[draw].instanceCount, 1u);
