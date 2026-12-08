@@ -16,17 +16,17 @@ What the meshlet example wished the engine had, what it worked around, and what 
 | 1   | Many materials in one draw                      | met      | Medium: an option and two public accessors |
 | 2   | Hearing a material or geometry change           | met      | Small: make the user lists public          |
 | 3   | Hearing a node move, hide or swap its parts     | met      | Small to medium                            |
-| 4   | Freeing state per camera                        | expected | Tiny: export one class                     |
-| 5   | One submit per cull                             | expected | Medium: the compute hook after 4e          |
-| 6   | Occlusion culling                               | expected | Large: gap 2, already listed               |
+| 4   | Freeing state per camera                        | met      | Tiny: export one class                     |
+| 5   | One submit per cull                             | met      | Medium: the compute hook after 4e          |
+| 6   | Occlusion culling                               | met      | Large: gap 2, already listed               |
 | 7   | Whether a material shader reads its material    | expected | Tiny                                       |
 | 8   | A draw with no vertex attributes                | met      | None in the engine; a pixi id bug          |
 | 9   | Colouring by meshlet inside the material shader | expected | Small, or nothing                          |
-| 10  | The compute bind group boilerplate              | expected | Small helper, or the compute system        |
-| 11  | Drawn counts for the pane                       | expected | Small: already an idea in the pipes to-do  |
-| 12  | The pass check written twice                    | expected | Known rough edge                           |
+| 10  | The compute bind group boilerplate              | met      | Small helper, or the compute system        |
+| 11  | Drawn counts for the pane                       | met      | Small: already an idea in the pipes to-do  |
+| 12  | The pass check written twice                    | met      | Known rough edge                           |
 | 13  | Routing by `renderPipeId`                       | fine     | Nothing needed                             |
-| 14  | Camera, frustum and cull key in `PipeDraw`      | expected | Nothing needed                             |
+| 14  | Camera, frustum and cull key in `PipeDraw`      | met      | Tiny: a read-only accessor                 |
 | 15  | Storage buffers and bind groups                 | fine     | Nothing needed, one note                   |
 | 16  | Shadows and the light's fit                     | expected | Nothing new: #90                           |
 | 17  | `init`, `unload` and buffer uploads             | expected | Nothing needed                             |
@@ -68,6 +68,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** `DrawPipe` has no call that says a camera went away. The engine's answer is `IdleFreeMap`, which frees a value unused for 120 frames, and its own doc says why it exists. It is `@internal` (`src/core/IdleFreeMap.ts:9`). Grass and the mesh pipe both use it.
 - **Workaround.** Copy its 20 lines into the example.
 - **Expected change.** Export `IdleFreeMap` at the `@advanced` tier. Every pipe that culls per camera needs it.
+- **Step 3: met.** [IdleFreeMap.ts](IdleFreeMap.ts) is the engine's 54 lines less the `kept` callback, 50 with its docs. Each camera gets a uniform, its draw args, a visible list as long as every item, and two bind groups; the copy frees them two seconds after the camera's last pass.
 
 ### 5. One submit per cull
 
@@ -75,6 +76,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** A pipe encodes its own compute pass and submits it straight away (`src/__docs__/concepts/pipes.md`, "A compute pass of your own"; `src/extras/grass/GrassDrawGpu.ts:175`). `prepare` runs per camera, so four cascades and the view are five encoders and five submits a frame. The pipes to-do measured grass's submit at about 37 µs.
 - **Workaround.** Live with it. Record the measured cost with five cameras.
 - **Expected change.** The compute hook the to-do lists as a follow-up to 4e: a pipe records into an encoder the engine submits once, before the frame's draws.
+- **Step 3: met.** One encoder and one `queue.submit` per camera, after two `writeBuffer` calls (`MeshletCull.run`). With one camera that is one submit a frame; step 4 adds a cull per cascade. The cost is measured in step 7.
 
 ### 6. Occlusion culling
 
@@ -82,6 +84,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** Gap 2 of `docs/specs/pipes.md`: a pipe is not a pass, so it can't read last frame's depth pyramid, and nothing calls a pipe twice in one pass for the two-phase test.
 - **Workaround.** None. Not built.
 - **Expected change.** As the spec says. This entry only adds weight to it: without occlusion culling and without an index buffer, a meshlet draw shades 3 vertices per triangle against about 0.6 for an indexed mesh, so it has to cull four fifths of the triangles to break even on vertex work. The build's numbers will say how far the frustum and facing tests get.
+- **Step 3: met, with numbers.** From the default camera the frustum keeps 76,310 of 92,202 meshlets, and the facing test brings that to 58,452: 37% culled, against the 80% the vertex work needs to break even. The facing test drops only 23% of what the frustum keeps, because a carved stone's meshlets bend through wide cones. Without occlusion the meshlet path shades about three times the mesh path's vertices here; step 7 says what that costs in frame time.
 
 ### 7. Whether a material shader reads its material
 
@@ -113,6 +116,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** pixi can give a `Buffer` a new GPU buffer, so a raw `GPUBindGroup` has to be checked and rebuilt before each use. `GrassCullStateGpu.computeBindGroup` is 25 lines of exactly that (`src/extras/grass/GrassCullStateGpu.ts:60`). The engine's own compute system is internal (`src/core/gpu/ComputeSystemGpu.ts:130`).
 - **Workaround.** Copy the pattern, with six buffers where grass has three.
 - **Expected change.** A small public helper, or the public compute system the pipes to-do lists under "Later".
+- **Step 3: met.** `MeshletCullState.computeBindGroup` is 30 lines that compare six GPU buffers with the ones the group was made over and rebuild it when one changed, plus 8 lines of raw `createComputePipeline` with `layout: 'auto'` in `MeshletCull`. It is grass's pattern with six buffers; nothing about it was specific to meshlets.
 
 ### 11. Drawn counts for the pane
 
@@ -120,10 +124,12 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** The count lives in the indirect args on the GPU. `DrawPipe.drawCallCount` covers draw calls only (`src/core/DrawPipe.ts:227`).
 - **Workaround.** Copy the args to a mappable buffer every tenth frame and read them when the map resolves.
 - **Expected change.** The pipes to-do already floats a stats call per pipe on the view. This is one more user for it.
+- **Step 3: met.** The read-back in `MeshletCull` is about 35 lines: a `MAP_READ` buffer, a `copyBufferToBuffer` after every tenth main-camera cull, `mapAsync`, a sum, and a rejection handler for a buffer destroyed mid-map. The pane's rows lag the picture by a few frames, which nobody will notice. Draw calls came free from `drawCallCount`.
 
 ### 12. The pass check written twice
 
 - **Today.** Every pass of a pipe's modes calls `draw`, whatever `hasDraws` answered (`src/core/DrawPipe.ts:176`), so the pipe tests the pass bit in both. The pipes to-do lists it as a known rough edge. Same here, plus `prepare` makes three.
+- **Step 3: met.** `hasDraws`, `prepare` and `draw` each test `passBit === RenderPassBit.OPAQUE`. Three one-line guards, so the cost is reading, not writing.
 
 ### 13. Routing by `renderPipeId`
 
@@ -136,6 +142,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 - **Today.** `cameraData` is the same object from frame to frame for one camera or cascade (`src/core/DrawPipe.ts:38`), `cullFrustum.planesData` is public (`src/math/misc/Frustum.ts:59`), and the view's main camera is `session.view3d.camera`, which grass also uses for its shadow passes (`src/extras/grass/GrassPipe.ts:491`).
 - **Expected.** Nothing needed. Phase 2 reads the projection scale from `cameraData.projection` and the height from `session.viewport`; note it here if that turns out awkward.
+- **Step 3: met, a small gap.** `freeze cull` and the read-back need to know a draw is the view's main camera. `PipeDraw` doesn't say, and `session.view3d.camera` doesn't help: its `CameraData` is the internal `_cameraData` (`src/scene/cameras/Camera3D.ts:361`), so the pipe can't compare it with `draw.cameraData`. The example takes `draw.mode === DrawModeBit.SHADED` as the main camera (one line, with a comment), which holds only while the view has no second forward camera. Grass gets away with `session.view3d.camera.worldTransform` because it only needs the eye. **Change:** expose `Camera3D.cameraData` read-only, or put the `Camera3D` on `PipeDraw`.
 
 ### 15. Storage buffers and bind groups
 

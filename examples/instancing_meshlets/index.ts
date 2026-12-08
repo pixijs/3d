@@ -1,7 +1,9 @@
 /**
- * Meshlets: step 2, rings of stones in six materials, drawn by the meshlet pipe or the mesh pipe
+ * Meshlets: step 3, rings of stones in six materials, drawn by the meshlet pipe or the mesh pipe, the meshlets culled
+ * on the GPU
  *
- * Controls: drag to orbit; the pane's `drawn by` row moves every stone between the two pipes. URL flags:
+ * Controls: drag to orbit; the pane's `drawn by` row moves every stone between the two pipes, `freeze cull` pins the
+ * camera the cull tests against, and `cone cull` turns the facing test off and on. URL flags:
  * `?theme=light|dark`, `?renderer=webgl|webgpu`.
  */
 
@@ -15,6 +17,7 @@ import { LoadingScreen } from '../shared/theme/LoadingScreen';
 import { THEMES, themeFromUrl } from '../shared/theme/palette';
 import { ThemePane } from '../shared/theme/ThemePane';
 import { ThemeStage } from '../shared/theme/ThemeStage';
+import { MESHLET_TRIANGLES } from './buildMeshlets';
 import { MeshletPipe } from './MeshletPipe';
 import { layOutRings, STONE_COLORS, STONE_SHAPES, stoneGeometry } from './scene';
 
@@ -64,6 +67,23 @@ function setDrawnBy(): void {
   for (const stone of stones) stone.renderPipeId = settings.drawnBy;
 }
 
+/** The pane's read-only rows; -1 shows a dash, while the meshlet pipe draws nothing or its first count is on its way */
+const drawn = { meshlets: -1, triangles: -1, draws: -1 };
+
+function readCounts(): void {
+  const on = settings.drawnBy === 'meshlets';
+
+  drawn.meshlets = on ? meshlets.drawnMeshlets : -1;
+  // Every stone's meshlets are full, 48,768 triangles in 762 of them, so this is exact.
+  drawn.triangles = drawn.meshlets < 0 ? -1 : drawn.meshlets * MESHLET_TRIANGLES;
+  drawn.draws = on ? meshlets.drawCallCount() : -1;
+}
+
+/** A row's count beside the scene's total */
+function ofTotal(total: () => number): (count: number) => string {
+  return (count) => (count < 0 ? '–' : `${count.toLocaleString()} of ${total().toLocaleString()}`);
+}
+
 view3d.camera.fov = 40;
 view3d.camera.position.set(0, 6, 17);
 
@@ -78,9 +98,19 @@ pane
     disabled: !webgpu,
   })
   .on('change', setDrawnBy);
+pane.addBinding(meshlets, 'freezeCull', { label: 'freeze cull', disabled: !webgpu });
+pane.addBinding(meshlets, 'coneCull', { label: 'cone cull', disabled: !webgpu });
+pane.addBinding(drawn, 'meshlets', { readonly: true, format: ofTotal(() => meshlets.store.itemCount) });
+pane.addBinding(drawn, 'triangles', { readonly: true, format: ofTotal(() => meshlets.store.triangleCount) });
+pane.addBinding(drawn, 'draws', {
+  label: 'draw calls',
+  readonly: true,
+  format: (count: number) => (count < 0 ? '–' : count.toFixed(0)),
+});
 
 app.ticker.add((ticker) => {
   stage.update(Math.min(ticker.deltaMS / 1000, 1 / 15));
+  readCounts();
 });
 
 orbit.update();

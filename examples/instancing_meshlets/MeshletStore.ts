@@ -6,26 +6,16 @@
  * hides or swaps its geometry or material. `update` walks them every frame and compares (ENGINE-LOG.md, entry 3).
  */
 
-import { getAttributeData } from '@pixi/3d';
 import type { BaseMaterial3D, Geometry3D, Mesh3D } from '@pixi/3d';
 import { Buffer, BufferUsage } from 'pixi.js';
 
-import { buildMeshlets, MESHLET_BOUNDS_FLOATS, MESHLET_CORNERS } from './buildMeshlets';
-import type { Meshlets } from './buildMeshlets';
 import { MESH_ROW_SHIFT } from './meshletBits';
+import { MeshletGeometries } from './MeshletGeometries';
 
 /** Floats a mesh's row takes: its world matrix, then its largest scale, its draw, 1 while it shows, and a spare */
 export const MESH_ROW_FLOATS = 20;
-/** The most meshes and meshlets an item can name: 14 bits and 18 bits of one `u32` */
+/** The most meshes an item can name: the high 14 bits of a `u32` */
 const MAX_MESHES = 1 << (32 - MESH_ROW_SHIFT);
-const MAX_MESHLETS = 1 << MESH_ROW_SHIFT;
-
-/** A geometry's meshlets and where they start in the shared buffers */
-interface StoredGeometry {
-  meshlets: Meshlets;
-  firstVertex: number;
-  firstMeshlet: number;
-}
 
 const STORAGE = BufferUsage.STORAGE | BufferUsage.COPY_DST;
 
@@ -41,22 +31,14 @@ export class MeshletStore {
   public itemCount = 0;
   public triangleCount = 0;
 
-  public vertices: Buffer | null = null;
-  public corners: Buffer | null = null;
-  public bounds: Buffer | null = null;
+  /** The geometries the meshes use, each stored once */
+  public readonly geometries = new MeshletGeometries();
   public meshRows: Buffer | null = null;
   /** One `u32` per meshlet of every mesh: the mesh's row in the high 14 bits, the meshlet in the low 18 */
   public items: Buffer | null = null;
   /** Bumped each time the buffers are freed or made again, so whatever binds them rebuilds its bind groups */
   public buffersVersion = 0;
 
-  /** Where each geometry the meshes use sits in the buffers */
-  private _geometries = new Map<Geometry3D, StoredGeometry>();
-  /**
-   * Each geometry's meshlets, cut once. Weak, so a mesh that leaves and comes back, as the `drawn by` row does to
-   * every stone, costs no second cut, and a geometry nothing holds any more is still collected
-   */
-  private readonly _cuts = new WeakMap<Geometry3D, Meshlets>();
   /** What each mesh had when its row was written, to see a swap */
   private _rowGeometries: Geometry3D[] = [];
   private _rowMaterials: BaseMaterial3D[] = [];
@@ -135,49 +117,12 @@ export class MeshletStore {
     this._dirty = false;
     this._freeBuffers();
     this._groupByMaterial();
-
-    const meshes = this.meshes;
-
-    this._geometries.clear();
     this.itemCount = 0;
     this.triangleCount = 0;
-    if (meshes.length === 0) return;
-    if (meshes.length > MAX_MESHES) throw new Error(`[MeshletStore] At most ${MAX_MESHES} meshes`);
-
-    let vertexCount = 0;
-    let meshletCount = 0;
-
-    const used = new Map<Geometry3D, StoredGeometry>();
-
-    for (const mesh of meshes) {
-      if (!used.has(mesh.geometry))
-        used.set(mesh.geometry, { meshlets: this._cut(mesh.geometry), firstVertex: 0, firstMeshlet: 0 });
-    }
-    this._geometries = used;
-    for (const stored of used.values()) {
-      stored.firstVertex = vertexCount;
-      stored.firstMeshlet = meshletCount;
-      vertexCount += stored.meshlets.vertices.length / 4;
-      meshletCount += stored.meshlets.count;
-    }
-    if (meshletCount > MAX_MESHLETS) throw new Error(`[MeshletStore] At most ${MAX_MESHLETS} meshlets`);
-
-    const vertices = new Float32Array(vertexCount * 4);
-    const corners = new Uint32Array(meshletCount * MESHLET_CORNERS);
-    const bounds = new Float32Array(meshletCount * MESHLET_BOUNDS_FLOATS);
-
-    for (const { meshlets, firstVertex, firstMeshlet } of this._geometries.values()) {
-      vertices.set(meshlets.vertices, firstVertex * 4);
-      bounds.set(meshlets.bounds, firstMeshlet * MESHLET_BOUNDS_FLOATS);
-      for (let c = 0; c < meshlets.corners.length; c++) {
-        corners[firstMeshlet * MESHLET_CORNERS + c] = meshlets.corners[c] + firstVertex;
-      }
-    }
-
+    if (this.meshes.length === 0) return;
+    if (this.meshes.length > MAX_MESHES) throw new Error(`[MeshletStore] At most ${MAX_MESHES} meshes`);
+    this.geometries.build(this._rowGeometries);
     this._writeItems();
-    this.vertices = new Buffer({ data: vertices, usage: STORAGE, label: 'meshlet_vertices' });
-    this.corners = new Buffer({ data: corners, usage: STORAGE, label: 'meshlet_corners' });
-    this.bounds = new Buffer({ data: bounds, usage: STORAGE, label: 'meshlet_bounds' });
   }
 
   /** Orders the meshes by material, numbers the draws, and writes each row's draw */
@@ -204,7 +149,7 @@ export class MeshletStore {
     let itemCount = 0;
 
     for (const mesh of meshes) {
-      const { meshlets } = this._geometries.get(mesh.geometry)!;
+      const { meshlets } = this.geometries.get(mesh.geometry);
 
       itemCount += meshlets.count;
       this.triangleCount += meshlets.triangleCount;
@@ -217,7 +162,7 @@ export class MeshletStore {
     this.drawLength = new Uint32Array(drawCount);
     itemCount = 0;
     for (let m = 0; m < meshes.length; m++) {
-      const { meshlets, firstMeshlet } = this._geometries.get(meshes[m].geometry)!;
+      const { meshlets, firstMeshlet } = this.geometries.get(meshes[m].geometry);
       const draw = this.materials.indexOf(meshes[m].material);
 
       if (this.drawLength[draw] === 0) this.drawFirst[draw] = itemCount;
@@ -234,30 +179,10 @@ export class MeshletStore {
     this.meshRows = new Buffer({ data: rows, usage: STORAGE, label: 'meshlet_meshes' });
   }
 
-  private _cut(geometry: Geometry3D): Meshlets {
-    let meshlets = this._cuts.get(geometry);
-
-    if (!meshlets) {
-      meshlets = buildMeshlets(
-        getAttributeData(geometry, 'aPosition', 3),
-        getAttributeData(geometry, 'aNormal', 3),
-        geometry.indexBuffer.data as Uint32Array | Uint16Array,
-      );
-      this._cuts.set(geometry, meshlets);
-    }
-
-    return meshlets;
-  }
-
   private _freeBuffers(): void {
-    this.vertices?.destroy();
-    this.corners?.destroy();
-    this.bounds?.destroy();
+    this.geometries.free();
     this.meshRows?.destroy();
     this.items?.destroy();
-    this.vertices = null;
-    this.corners = null;
-    this.bounds = null;
     this.meshRows = null;
     this.items = null;
     this.buffersVersion++;
