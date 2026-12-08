@@ -14,7 +14,7 @@
  */
 
 import { DrawModeBit, RenderPassBit } from '@pixi/3d';
-import type { DrawPipe, PipeDraw, RenderSession, ShaderBit, ShaderBitTemplate } from '@pixi/3d';
+import type { DrawPipe, PipeDrawOptions, RenderSession, ShaderBit, ShaderBitTemplate } from '@pixi/3d';
 import { BindGroup, Color, Geometry, State, UniformGroup } from 'pixi.js';
 import type { ColorSource, Shader } from 'pixi.js';
 
@@ -81,7 +81,7 @@ export class GridPipe implements DrawPipe {
   }
 
   /** Every forward pass calls this, whatever `hasDraws` answered, so it checks the pass again */
-  public draw(draw: PipeDraw, session: RenderSession): void {
+  public draw(draw: PipeDrawOptions, session: RenderSession): void {
     if (!this.enabled || draw.passBit !== RenderPassBit.OPAQUE) return;
 
     const shader = (this._shader ??= session.renderer.material3d.compileViewShader([gridBit], gridTemplate));

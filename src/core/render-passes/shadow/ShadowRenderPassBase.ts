@@ -10,7 +10,7 @@ import type { View3D } from '../../../scene/View3D';
 import { warnOnce } from '../../../utils/warnOnce';
 import { CameraData } from '../../CameraData';
 import { DrawModeBit } from '../../DrawPipe';
-import type { PipeDraw } from '../../DrawPipe';
+import type { PipeDrawOptions } from '../../DrawPipe';
 import type { PassBuilder } from '../../render-graph/PassBuilder';
 import type { DepthHandle } from '../../render-graph/ResourceHandle';
 import { DEPTH_EMPTY } from '../../textures/DefaultTextures';
@@ -100,7 +100,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
   private _view3d: View3D | null = null;
 
   /** Refilled per cascade, so a frame allocates none */
-  protected readonly _draw: PipeDraw = {
+  protected readonly _draw: PipeDrawOptions = {
     passBit: this.bit,
     mode: DrawModeBit.DEPTH,
     cameraData: null!,

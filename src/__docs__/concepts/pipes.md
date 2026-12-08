@@ -42,7 +42,7 @@ class MyPipe implements DrawPipe {
     return passBit === RenderPassBit.OPAQUE;
   }
 
-  public draw(draw: PipeDraw, session: RenderSession): void {
+  public draw(draw: PipeDrawOptions, session: RenderSession): void {
     if (draw.passBit !== RenderPassBit.OPAQUE) return;
 
     myShader.groups[0] = draw.cameraData.bindGroup;
@@ -60,7 +60,7 @@ import type { Shader } from 'pixi.js';
 
 let gridShader: Shader | null = null;
 
-function drawGrid(draw: PipeDraw, session: RenderSession): void {
+function drawGrid(draw: PipeDrawOptions, session: RenderSession): void {
   gridShader ??= session.renderer.material3d.compileViewShader([gridBit], gridTemplate);
   gridShader.groups[0] = session.globalBindGroup;
   gridShader.groups[1] = draw.cameraData.bindGroup;
@@ -83,7 +83,7 @@ function onShaderSettingsChanged(): void {
   groundShader = null;
 }
 
-function drawGround(draw: PipeDraw, session: RenderSession): void {
+function drawGround(draw: PipeDrawOptions, session: RenderSession): void {
   const material3d = session.renderer.material3d;
 
   groundShader ??= material3d.compileMaterialShader(groundMaterial, draw.passBit, session, groundBits, groundInputs);
@@ -130,7 +130,7 @@ class MarkerPipe implements DrawPipe {
     return passBit === RenderPassBit.OPAQUE && this._markers.length > 0;
   }
 
-  public draw(draw: PipeDraw, session: RenderSession): void {
+  public draw(draw: PipeDrawOptions, session: RenderSession): void {
     // one instanced draw of every marker, at its worldTransform
   }
 }

@@ -4,7 +4,7 @@ import type { Renderer, Shader } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { DrawModeBit } from '~/core/DrawPipe';
-import type { DrawPipe, PipeDraw } from '~/core/DrawPipe';
+import type { DrawPipe, PipeDrawOptions } from '~/core/DrawPipe';
 import type { RenderGraph } from '~/core/render-graph/RenderGraph';
 import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
@@ -90,7 +90,7 @@ class CompiledTrianglePipe implements DrawPipe {
     return passBit === RenderPassBit.OPAQUE;
   }
 
-  public draw(draw: PipeDraw, session: RenderSession): void {
+  public draw(draw: PipeDrawOptions, session: RenderSession): void {
     if (draw.passBit !== RenderPassBit.OPAQUE) return;
 
     const shader = (this._shader ??= session.renderer.material3d.compileViewShader([triangleBit], triangleTemplate));

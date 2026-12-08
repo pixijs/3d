@@ -2,7 +2,7 @@ import { definedProps, RendererType, UniformGroup } from 'pixi.js';
 import type { Geometry, Shader, State, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import { DrawModeBit } from '../../core/DrawPipe';
-import type { DrawPipe, PipeDraw } from '../../core/DrawPipe';
+import type { DrawPipe, PipeDrawOptions } from '../../core/DrawPipe';
 import { RenderPassBit } from '../../core/render-passes/RenderPass';
 import type { RenderSession } from '../../core/render-passes/RenderSession';
 import { stateFor3D } from '../../materials/BaseMaterial3D';
@@ -379,14 +379,14 @@ export class GrassPipe implements DrawPipe {
   }
 
   /** @ignore */
-  public prepare(draw: PipeDraw, session: RenderSession): void {
+  public prepare(draw: PipeDrawOptions, session: RenderSession): void {
     if (!this._gpu || !this._drawsIn(draw.passBit)) return;
 
     this._gpu.prepare(draw, this._fillCull(draw, session));
   }
 
   /** @ignore */
-  public draw(draw: PipeDraw, session: RenderSession): void {
+  public draw(draw: PipeDrawOptions, session: RenderSession): void {
     if (!this._drawsIn(draw.passBit)) return;
 
     const material3d = session.renderer.material3d;
@@ -484,7 +484,7 @@ export class GrassPipe implements DrawPipe {
    * shadow. The radius grows with the wind, which moves a blade's tip up to its strongest gust, and with how much the
    * furthest blades widen
    */
-  private _fillCull(draw: PipeDraw, session: RenderSession): GrassCullInput {
+  private _fillCull(draw: PipeDrawOptions, session: RenderSession): GrassCullInput {
     const cull = this._cull;
     const field = this._field;
 

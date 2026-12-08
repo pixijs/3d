@@ -34,7 +34,7 @@ Drawing already lives in pipes. Mesh state does not: the view, the two view pipe
 
 **Culling.**
 
-- `src/core/DrawPipe.ts:52` and `:57` were PipeDraw.cullResults and cullIndex, both `@internal`.
+- `src/core/DrawPipe.ts:52` and `:57` were PipeDrawOptions.cullResults and cullIndex, both `@internal`.
 - `src/core/render-passes/ForwardRenderPass.ts:52` makes a `CullResults` per forward pass, hands it over at `:58` and frees it at `:109` and `:114`.
 - `src/core/gpu/ShadowRenderPassGpu.ts:22` keeps one per light. `:66` sweeps detached batches from it, `:73-74` makes and trims it, and `shadowPassUtils.ts:97` frees it.
 - Only `MeshPipeGpu` reads them (`MeshPipeGpu.ts:209`, `:220`, `:264`, `:277`, `:286`). WebGL never does. `GraphDebugSnapshot.ts:851-924` reads them for the debug overlay.
@@ -88,9 +88,9 @@ After review, the mesh pipe owns the queue instead (decision A, 7 December). Onl
 
 As built in step 3, the setter switches the node at once: the view calls the old pipe's `detach` and the new pipe's `attach`, as removing and adding the node would. An earlier draft had the setter raise a flag and the view walk the lists before the next update. That missed a node whose old id named no pipe, since it sits in no list, and it cost a check every frame. Switching at once costs nothing on a frame with no switch.
 
-### `PipeDraw`
+### `PipeDrawOptions`
 
-PipeDraw.cullResults and cullIndex go. One field replaces them:
+PipeDrawOptions.cullResults and cullIndex go. One field replaces them:
 
 ```ts
 /** The pass or the shadow cascade that asks: the same object every frame */
@@ -123,7 +123,7 @@ A GeometryUser is the same, with an _onGeometryChanged() hook. The resource call
 
 - `Container3D.renderPipeId` and `Mesh3DOptions.renderPipeId`: new.
 - `DrawPipe.id`, `attach`, `detach`: new and optional. `isEmpty` was built in step 4 and taken out after review.
-- `PipeDraw.owner`: new. PipeDraw.cullResults and cullIndex go; both were `@internal`.
+- `PipeDrawOptions.owner`: new. PipeDrawOptions.cullResults and cullIndex go; both were `@internal`.
 - **Breaking for pipe authors:** `MaterialShaderInputs.billboard` takes a bit, not a mode.
 - `View3D.meshes` goes. It is `@internal` today, so this breaks no user. `bench/attach.bench.ts:30` and four test files read it.
 - `View3D.cull` and the `cull` option stay. They already only forward to the mesh pipe (`View3D.ts:864`, `:1292-1302`).
@@ -174,7 +174,7 @@ I am unsure what a material that reads instance data does on a pipe without the 
 
 1. **Who is a material's user: the node, or the pipe?** Pick: the node. The list keeps its order and its cost. Pipes as users needs a map from material to meshes in every pipe.
 2. **A node whose id has no pipe.** Pick: draw nothing and warn once per id. A missing mesh with no message is hard to find, and attach is not per-frame code.
-3. **How a pipe keys its cull state.** Pick: a new `PipeDraw.owner`. `cameraData` plus `passBit` adds no field but lets two passes share one bundle.
+3. **How a pipe keys its cull state.** Pick: a new `PipeDrawOptions.owner`. `cameraData` plus `passBit` adds no field but lets two passes share one bundle.
 4. **When cull state is freed.** Pick: after 120 unused frames, as grass does. The other way is a release call on `DrawPipe`, one more member for every pipe.
 5. **The batcher's stamps on resources** (`_captureTick`, `_lastTextureDirtyId`, `_textureSetId`). Pick: leave them. `CODING_STANDARDS.md` prefers a stamp to a lookup, and moving them buys a map read per resource per build.
 6. **`MaterialShaderInputs.billboard` as a bit.** Pick: do it. The other way keeps the mode public and the material system keeps choosing a mesh bit.

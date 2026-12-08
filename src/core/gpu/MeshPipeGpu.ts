@@ -7,7 +7,7 @@ import type { Mesh3DData } from '../batcher/Mesh3DData';
 import { EMPTY_BUFFER_RESOURCE } from '../buffers/emptyBufferResource';
 import { cpuSubmissionLimit, resolveCullProducer, transformFrustumToBatch } from '../cull';
 import { DrawModeBit } from '../DrawPipe';
-import type { PipeDraw } from '../DrawPipe';
+import type { PipeDrawOptions } from '../DrawPipe';
 import { IdleFreeMap } from '../IdleFreeMap';
 import { meshShaderInputs } from '../MeshPipe';
 import type { MeshPipe, MeshPipeBackend } from '../MeshPipe';
@@ -166,7 +166,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
    * each list before the cull, so the other passes on the bit reuse it rather than rebuild it. Only `'off'` may
    * skip a frame; the frustum producers can't, as the camera has no change signal.
    */
-  public prepare(draw: PipeDraw, session: RenderSession): void {
+  public prepare(draw: PipeDrawOptions, session: RenderSession): void {
     if (!draw.cache) return;
 
     const view3d = this._view3d;
@@ -245,7 +245,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
    * Replays the valid bundles in one `executeBundle` after the walk, since WebGPU resets the pass state after each
    * call. An uncached pass binds each batch's storage every frame, rebuilt or not.
    */
-  public draw(draw: PipeDraw, session: RenderSession): void {
+  public draw(draw: PipeDrawOptions, session: RenderSession): void {
     const view3d = this._view3d;
     const renderer = this._renderer;
     const encoder = renderer.encoder;

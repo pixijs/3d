@@ -1,6 +1,6 @@
 import type { Camera3D } from '../../scene/cameras/Camera3D';
 import { getCameraData } from '../CameraData';
-import type { PipeDraw } from '../DrawPipe';
+import type { PipeDrawOptions } from '../DrawPipe';
 import type { RenderSession } from './RenderSession';
 
 /** @internal */
@@ -28,7 +28,11 @@ export function cachesDrawWork(desc: RenderForwardDescriptor): boolean {
  * Refills a view pipe's `draw` for a forward pass, from its camera or the view's
  * @internal
  */
-export function fillForwardDraw(draw: PipeDraw, desc: RenderForwardDescriptor, session: RenderSession): PipeDraw {
+export function fillForwardDraw(
+  draw: PipeDrawOptions,
+  desc: RenderForwardDescriptor,
+  session: RenderSession,
+): PipeDrawOptions {
   const camera = desc.camera ?? session.view3d.camera;
 
   draw.passBit = desc.bit;

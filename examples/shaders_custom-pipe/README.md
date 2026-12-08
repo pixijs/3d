@@ -25,7 +25,7 @@ passes through `modes` and `hasDraws`, and its shader reads each pass's camera f
 - `ShaderBitTemplate`: the shader's entry points in WGSL and GLSL, and its bind groups in order: the engine's `global`
   and `camera`, then the grid's own.
 - `ShaderBit`: what the grid's shader declares, its `aPosition` attribute and its `uColor` uniform.
-- `PipeDraw`: what `draw` receives for one pass. `draw.cameraData.bindGroup` is the pass's camera as a shader binds
+- `PipeDrawOptions`: what `draw` receives for one pass. `draw.cameraData.bindGroup` is the pass's camera as a shader binds
   it, and the pipe sets it on its shader before it draws, so any camera in the frame draws the grid from where it is.
 - `RenderSession`: the frame. `session.globalBindGroup` is the view's values, the shader's first group, and
   `session.renderer` is pixi's renderer, whose `encoder.draw` draws the geometry with the shader and the state.

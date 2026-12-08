@@ -4,7 +4,7 @@ import type { Application, ApplicationOptions, BindGroup, Renderer } from 'pixi.
 import { describe, expect, it } from 'vitest';
 
 import type { DrawCommandList } from '~/core/batcher/DrawCommandList';
-import type { PipeDraw } from '~/core/DrawPipe';
+import type { PipeDrawOptions } from '~/core/DrawPipe';
 import type { View3DPipeGl } from '~/core/gl/View3DPipeGl';
 import type { CullResult } from '~/core/render-passes/CullResult';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
@@ -59,7 +59,7 @@ function solidCubeTexture(r: number, g: number, b: number): CubeTexture {
 }
 
 interface ForwardDrawProbe {
-  _forwardDraw: PipeDraw;
+  _forwardDraw: PipeDrawOptions;
 }
 
 interface BindOptionsProbe {

@@ -52,8 +52,8 @@ The capture harness for the shader, draw and pixel comparisons is in the folder 
 
 ## Step 2: draw pipes (`chore:`)
 
-- [x] Add `DrawPipe` and `PipeDraw` in `src/core`, with the pass's bit named `passBit`
-- [x] Add `DrawModeBit`, with `DEPTH` at `1 << 0` and `SHADED` at `1 << 1`, and `PipeDraw.mode`: `renderForward` fills `SHADED`, the shadow passes fill `DEPTH`, and the mesh pipe picks its `cpuSubmissionLimit` key from it
+- [x] Add `DrawPipe` and `PipeDrawOptions` in `src/core`, with the pass's bit named `passBit`
+- [x] Add `DrawModeBit`, with `DEPTH` at `1 << 0` and `SHADED` at `1 << 1`, and `PipeDrawOptions.mode`: `renderForward` fills `SHADED`, the shadow passes fill `DEPTH`, and the mesh pipe picks its `cpuSubmissionLimit` key from it
 - [x] Add `MeshPipeGpu` and `MeshPipeGl` from the forward files, the shadow loops and `bindBatchStorage`
 - [x] Move the pipe `BindGroup` off `View3DGlobalData` onto `MeshPipeGpu` and `MeshPipeGl`, released in the pipe's `unload` and `destroy`, and drop the pipeBindGroup field and the lookups of it through `getGlobalGpuData` and `getGlobalGlData`
 - [x] Point the six tests that read the pipe group from the view's global data at the mesh pipe, each keeping its check
@@ -97,11 +97,11 @@ Each part is one PR. In every scene without grass, the mesh pipe's pixels, shade
 
 No visual change, so it passes the gate of steps 1 to 3. It was reviewed on 4 December, with word to commit it without the example. It is two commits: a pipe from outside, then the camera's bind group.
 
-- [x] Make `DrawPipe` public, with the types its methods take: `PipeDraw`, `DrawModeBit` and `CameraData`
+- [x] Make `DrawPipe` public, with the types its methods take: `PipeDrawOptions`, `DrawModeBit` and `CameraData`
 - [x] Let code outside the engine give a view its pipes: the `pipes` option of `View3D`
 - [x] Revisit the "no meshes" early return in both `execute` methods: it now returns only when the mesh pipe is the view's only pipe
 - [x] Tests: `src/scene/__tests__/view3DPipes.test.ts` draws a triangle from an added pipe in a view with no meshes, through unload too, on both backends
-- [x] Make `CameraData.bindGroup` public, with its first four fields in order, and say in the docs of `PipeDraw` and `DrawPipe` that every pipe gets it. `view3DPipes.test.ts` binds it and draws two cameras in one frame, each from its own camera, on both backends
+- [x] Make `CameraData.bindGroup` public, with its first four fields in order, and say in the docs of `PipeDrawOptions` and `DrawPipe` that every pipe gets it. `view3DPipes.test.ts` binds it and draws two cameras in one frame, each from its own camera, on both backends
 - [x] Type `RenderSession.renderer` as `WebGLRenderer | WebGPURenderer`, so a pipe reaches `encoder.draw` with no cast
 
 What 4a decided, for the review:
@@ -111,7 +111,7 @@ What 4a decided, for the review:
 - Only `modes`, `hasDraws`, `draw`, `renderableCount` and `renderableBounds` are required. `update`, `prepare`, `invalidateDrawCaches`, `invalidateBundleCaches` and `unload` are optional, and `destroy` left the interface.
 - `renderableCount` and `renderableBounds` stay required and keep their pointer to #90.
 - `CameraData` shows `position`, `view`, `projection`, `viewProjection` and `bindGroup`. The rest stays internal. The docs list the block's first four fields, the ones a pipe reads; the six after them are for the engine's own shaders.
-- `PipeDraw` hides cullResults and cullIndex, the mesh pipe's cull state, until gap 1. Step 9 of [mesh-pipe-state.md](mesh-pipe-state.md) replaced both with `PipeDraw.owner`.
+- `PipeDrawOptions` hides cullResults and cullIndex, the mesh pipe's cull state, until gap 1. Step 9 of [mesh-pipe-state.md](mesh-pipe-state.md) replaced both with `PipeDrawOptions.owner`.
 - A pipe draws with pixi's own `renderer.encoder` and its own shader. It can't use the engine's materials or lighting until 4b.
 - No guide yet. That is 4d.
 
@@ -264,8 +264,8 @@ What is in it:
 - `GrassPipe` in `src/extras/grass`, shipped from `@pixi/3d/extras` in the new doc category `extras:grass`. It uses public API only, but for `_pipes` in its bench (below). A square field centred on the origin, in patches about 4 metres across, with seeded blades. Options: `material`, `size`, `density`, `bladeHeight`, `bladeWidth`, `wind`, `drawDistance`, `thinDistance` (added later, below) and `castShadow`, with `GrassPipe.defaultOptions`. `wind` and `drawDistance` change at any time; `time` is the seconds of wind, which the app advances, so tests and example shots stand still.
 - It draws its material through `renderer.material3d.compileMaterialShader`, with its own vertex bit and `{ uv: 'float32x2' }` as its `MaterialShaderInputs`. It draws in the opaque pass and, when `castShadow` is set, in each shadow cascade, through the pass's level, so a `'mask'` material cuts the blades in the shadow map too. It never draws in the transparent pass. A `'blend'` material throws, naming `'mask'`.
 - WebGPU: in `prepare`, a compute pass culls the patches against the draw's frustum and the draw distance, on its own command encoder, submitted at once. It writes the survivors' list and the instance count of one indirect draw. WebGL: the CPU runs the same test before each draw, writes the list into a small `r32uint` texture and draws instanced. The blades are a storage buffer on WebGPU and an `rgba32float` texture on WebGL.
-- Gap 1: each `GrassDrawGpu` keeps a `GrassCullStateGpu` per `PipeDraw.cameraData`, which holds the draw arguments, the visible list, the cull uniforms and both bind groups. `update` frees one no camera has drawn with for 120 frames, and `unload` and `destroy` free them all. A count of frames, not seconds, so tests are deterministic. WebGL draws at once, so its one list serves every camera.
-- `PipeDraw.cameraData` now promises it is the same object from frame to frame for one camera or one cascade, so a pipe can key state by it. That is the one change in `src/core`.
+- Gap 1: each `GrassDrawGpu` keeps a `GrassCullStateGpu` per `PipeDrawOptions.cameraData`, which holds the draw arguments, the visible list, the cull uniforms and both bind groups. `update` frees one no camera has drawn with for 120 frames, and `unload` and `destroy` free them all. A count of frames, not seconds, so tests are deterministic. WebGL draws at once, so its one list serves every camera.
+- `PipeDrawOptions.cameraData` now promises it is the same object from frame to frame for one camera or one cascade, so a pipe can key state by it. That is the one change in `src/core`.
 - Its own depth state in the shadow pass, with culling off, so both faces of a blade cast. `renderableCount` answers 1 in the shadow pass, and `renderableBounds` the field's box grown by a blade's height.
 - The draw distance is measured from the view's camera in the shadow pass too, so grass that doesn't draw casts no shadow.
 

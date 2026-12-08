@@ -3,7 +3,7 @@ import type { Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { DrawModeBit } from '~/core/DrawPipe';
-import type { DrawPipe, PipeDraw } from '~/core/DrawPipe';
+import type { DrawPipe, PipeDrawOptions } from '~/core/DrawPipe';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
@@ -21,7 +21,7 @@ interface RecordingPipe extends DrawPipe {
 function recordingPipe(modes: number): RecordingPipe {
   const drawnModes = new Set<number>();
   const passesThatCalled = new Set<number>();
-  const recordDraw = (draw: PipeDraw): void => {
+  const recordDraw = (draw: PipeDrawOptions): void => {
     drawnModes.add(draw.mode);
     passesThatCalled.add(draw.passBit);
   };

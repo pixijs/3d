@@ -30,7 +30,7 @@ for work done once a frame.
   reads the camera's view and projection matrices without declaring them and turns each square to face the camera.
 - `ShaderBit` and `ShaderBitTemplate`: what the draw's shader declares (the corner, the dot, the colour and size, and
   the corner passed on to the fragment stage, which cuts the square round) and its entry points in WGSL and GLSL.
-- `PipeDraw` and `RenderSession`: what `draw` and `update` receive. `draw.cameraData.bindGroup` is the pass's camera;
+- `PipeDrawOptions` and `RenderSession`: what `draw` and `update` receive. `draw.cameraData.bindGroup` is the pass's camera;
   `session.globalBindGroup` is the view's values.
 - `BindGroup`, `UniformGroup`, `State`, `Color`, `ColorSource` and `Shader`, from `pixi.js`: the draw's own bind group
   and its uniforms, the depth test that lets the cube hide the dots, the colour's conversion, and the compiled shader.

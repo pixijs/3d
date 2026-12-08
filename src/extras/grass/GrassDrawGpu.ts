@@ -2,7 +2,7 @@ import { Buffer, BufferUsage } from 'pixi.js';
 import type { Geometry, GpuEncoderSystem, Shader, State, UniformGroup, WebGPURenderer } from 'pixi.js';
 
 import type { CameraData } from '../../core/CameraData';
-import type { PipeDraw } from '../../core/DrawPipe';
+import type { PipeDrawOptions } from '../../core/DrawPipe';
 import { IdleFreeMap } from '../../core/IdleFreeMap';
 import type { ShaderBit } from '../../core/shader/ShaderBit';
 import { GRASS_FADE_END, grassBitsGpu } from './grassBits';
@@ -142,7 +142,7 @@ export class GrassDrawGpu {
   }
 
   /** Culls once per camera per frame; a later pass from the same camera reuses the result */
-  public prepare(draw: PipeDraw, cull: GrassCullInput): void {
+  public prepare(draw: PipeDrawOptions, cull: GrassCullInput): void {
     const states = this._states;
     const state = states.use(draw.cameraData);
 
@@ -186,7 +186,7 @@ export class GrassDrawGpu {
   }
 
   /** Draws what this camera's last cull kept; a camera that was never prepared draws nothing */
-  public draw(draw: PipeDraw, shader: Shader, state: State): void {
+  public draw(draw: PipeDrawOptions, shader: Shader, state: State): void {
     const cullState = this._states.get(draw.cameraData);
     if (!cullState) return;
 

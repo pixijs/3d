@@ -4,7 +4,7 @@ import type { Renderer, Shader } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { DrawModeBit } from '~/core/DrawPipe';
-import type { DrawPipe, PipeDraw } from '~/core/DrawPipe';
+import type { DrawPipe, PipeDrawOptions } from '~/core/DrawPipe';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { RenderSession } from '~/core/render-passes/RenderSession';
 import type { MaterialShaderInputs } from '~/core/shader/MaterialShaderInputs';
@@ -130,7 +130,7 @@ class MaterialQuadPipe implements DrawPipe {
     return this.enabled && passBit === RenderPassBit.OPAQUE;
   }
 
-  public draw(draw: PipeDraw, session: RenderSession): void {
+  public draw(draw: PipeDrawOptions, session: RenderSession): void {
     if (!this.enabled || draw.passBit !== RenderPassBit.OPAQUE) return;
 
     const material = this._material;

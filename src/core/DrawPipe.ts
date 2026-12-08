@@ -11,7 +11,7 @@ import type { RenderSession } from './render-passes/RenderSession';
  * What a pass draws into, as bit flags
  *
  * A {@link DrawPipe} ORs the ones it draws into its {@link DrawPipe#modes | modes}, and each
- * {@link PipeDraw} carries the one its pass wants.
+ * {@link PipeDrawOptions} carries the one its pass wants.
  * @category rendering
  * @advanced
  */
@@ -30,7 +30,7 @@ export const DrawModeBit = {
  * @category rendering
  * @advanced
  */
-export interface PipeDraw {
+export interface PipeDrawOptions {
   /** The pass's bit, such as {@link RenderPassBit.OPAQUE} */
   passBit: number;
   /** One {@link DrawModeBit}: `DEPTH` for a shadow map, `SHADED` for a forward pass */
@@ -62,7 +62,7 @@ export interface PipeDraw {
  * Drops what `draw` holds of the frame, so a view pipe, which outlives its views, pins no camera or pass
  * @internal
  */
-export function releasePipeDraw(draw: PipeDraw): void {
+export function releasePipeDrawOptions(draw: PipeDrawOptions): void {
   draw.cameraData = null!;
   draw.cullFrustum = null!;
   draw.owner = null!;
@@ -80,7 +80,7 @@ export function releasePipeDraw(draw: PipeDraw): void {
  * A pipe brings its own geometry and shaders, and draws with pixi's `renderer.encoder`. Only
  * `modes`, `hasDraws`, `draw` and the two `renderable` methods are required.
  *
- * Every call brings the pass's camera, as {@link PipeDraw#cameraData}. Bind its
+ * Every call brings the pass's camera, as {@link PipeDrawOptions#cameraData}. Bind its
  * {@link CameraData#bindGroup | bindGroup} in your shader rather than copying a matrix into
  * uniforms of your own. On WebGPU a frame's draws all run after its last uniform write, so a
  * copied matrix draws every camera, and every shadow cascade, from the last one written.
@@ -97,7 +97,7 @@ export function releasePipeDraw(draw: PipeDraw): void {
  *     return passBit === RenderPassBit.OPAQUE;
  *   }
  *
- *   public draw(draw: PipeDraw, session: RenderSession): void {
+ *   public draw(draw: PipeDrawOptions, session: RenderSession): void {
  *     if (draw.passBit !== RenderPassBit.OPAQUE) return;
  *
  *     myShader.groups[0] = draw.cameraData.bindGroup;
@@ -165,20 +165,20 @@ export interface DrawPipe {
   /**
    * Called before the pass's target is bound, for work that can't run inside a render pass, such
    * as a compute pass
-   * @param {PipeDraw} draw - What the pass is about to draw.
+   * @param {PipeDrawOptions} draw - What the pass is about to draw.
    * @param {RenderSession} session - The frame being drawn.
    */
-  prepare?(draw: PipeDraw, session: RenderSession): void;
+  prepare?(draw: PipeDrawOptions, session: RenderSession): void;
 
   /**
    * Draws into the target the pass has bound
    *
    * Every pass of a mode the pipe has calls it, whatever {@link DrawPipe#hasDraws | hasDraws}
    * answered, so check `draw.passBit`. It must not bind another target or end the GPU pass.
-   * @param {PipeDraw} draw - The pass, its camera and how to draw.
+   * @param {PipeDrawOptions} draw - The pass, its camera and how to draw.
    * @param {RenderSession} session - The frame being drawn.
    */
-  draw(draw: PipeDraw, session: RenderSession): void;
+  draw(draw: PipeDrawOptions, session: RenderSession): void;
 
   /**
    * How many things the pipe draws in a pass, among what is visible

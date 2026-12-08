@@ -60,7 +60,7 @@ function toGpuMatrix(matrix: Matrix4, jitter: PointData, flipY: boolean, zeroToO
  * What one render draws from, as the GPU reads it: a {@link Camera3D}'s matrices, or one shadow
  * cascade's
  *
- * A {@link DrawPipe} reads it from {@link PipeDraw#cameraData}. The engine makes and fills these,
+ * A {@link DrawPipe} reads it from {@link PipeDrawOptions#cameraData}. The engine makes and fills these,
  * and rewrites them every render, so copy what you keep.
  * @category rendering
  * @advanced

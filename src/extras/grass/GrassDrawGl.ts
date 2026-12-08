@@ -1,7 +1,7 @@
 import { BindGroup, BufferImageSource, Texture, UniformGroup } from 'pixi.js';
 import type { Geometry, GlEncoderSystem, Shader, State, WebGLRenderer } from 'pixi.js';
 
-import type { PipeDraw } from '../../core/DrawPipe';
+import type { PipeDrawOptions } from '../../core/DrawPipe';
 import type { ShaderBit } from '../../core/shader/ShaderBit';
 import { CHUNK_TEXTURE_WIDTH, GRASS_FADE_END, grassBitsGl } from './grassBits';
 import { BLADE_TEXTURE_WIDTH } from './grassField';
@@ -80,7 +80,7 @@ export class GrassDrawGl {
   }
 
   /** Culls for this draw's camera and draws the survivors, or nothing when none survive */
-  public draw(draw: PipeDraw, cull: GrassCullInput, shader: Shader, state: State): void {
+  public draw(draw: PipeDrawOptions, cull: GrassCullInput, shader: Shader, state: State): void {
     const visibleCount = this._cull(draw.cullFrustum.planesData, cull);
     if (visibleCount === 0) return;
 

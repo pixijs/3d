@@ -18,7 +18,7 @@ import type { GeometryDataStoreBuffer } from './buffers/GeometryDataStoreBuffer'
 import { MESH3D_LANE_GEOMETRY, MESH3D_LANE_MATERIAL, MESH3D_STORE_STRIDE } from './buffers/Mesh3DDataStoreBuffer';
 import type { MorphStoreBuffer } from './buffers/MorphStoreBuffer';
 import { DrawModeBit } from './DrawPipe';
-import type { DrawPipe, PipeDraw } from './DrawPipe';
+import type { DrawPipe, PipeDrawOptions } from './DrawPipe';
 import type { View3DPipeGl } from './gl/View3DPipeGl';
 import type { View3DPipeGpu } from './gpu/View3DPipeGpu';
 import { RenderPassBit } from './render-passes/RenderPass';
@@ -106,9 +106,9 @@ export interface MeshPipeBackend {
    */
   update(): void;
 
-  prepare?(draw: PipeDraw, session: RenderSession): void;
+  prepare?(draw: PipeDrawOptions, session: RenderSession): void;
 
-  draw(draw: PipeDraw, session: RenderSession): void;
+  draw(draw: PipeDrawOptions, session: RenderSession): void;
 
   destroy(): void;
 }
@@ -294,11 +294,11 @@ export class MeshPipe implements DrawPipe {
     backend.update();
   }
 
-  public prepare(draw: PipeDraw, session: RenderSession): void {
+  public prepare(draw: PipeDrawOptions, session: RenderSession): void {
     this.backend?.prepare?.(draw, session);
   }
 
-  public draw(draw: PipeDraw, session: RenderSession): void {
+  public draw(draw: PipeDrawOptions, session: RenderSession): void {
     this.backend?.draw(draw, session);
   }
 

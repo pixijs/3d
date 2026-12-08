@@ -3,7 +3,7 @@ import type { BindGroup, Shader, WebGLRenderer } from 'pixi.js';
 import type { View3D } from '../../scene/View3D';
 import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
 import type { Mesh3DData } from '../batcher/Mesh3DData';
-import type { PipeDraw } from '../DrawPipe';
+import type { PipeDrawOptions } from '../DrawPipe';
 import { meshShaderInputs } from '../MeshPipe';
 import type { MeshPipe, MeshPipeBackend } from '../MeshPipe';
 import type { DrawList } from '../render-passes/DrawList';
@@ -127,7 +127,7 @@ export class MeshPipeGl implements MeshPipeBackend {
   }
 
   /** Binds each batch's store textures from `.texture.source` every frame, which picks up a texture that growth replaced */
-  public draw(draw: PipeDraw, session: RenderSession): void {
+  public draw(draw: PipeDrawOptions, session: RenderSession): void {
     const view3d = this._view3d;
     const renderer = this._renderer;
     const batcher = this.shared.batcher;

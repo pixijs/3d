@@ -183,7 +183,7 @@ export class MaterialSystemGl {
    * {@link MaterialSystemGpu#compileMaterialShader} describes. It is the merged form, which reads the material's row
    * from the plain uniform `uMaterialRow`, as {@link MaterialSystemGl#bindMaterial | bindMaterial} sets it
    * @param material - The material to draw
-   * @param passBit - The pass's bit, as {@link PipeDraw#passBit} gives it
+   * @param passBit - The pass's bit, as {@link PipeDrawOptions#passBit} gives it
    * @param session - The frame being drawn
    * @param bits - The pipe's bits: its vertex stage and what that stage reads
    * @param inputs - The attributes the pipe's geometry carries and how it draws; none when left out

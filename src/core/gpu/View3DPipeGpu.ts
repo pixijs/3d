@@ -13,8 +13,8 @@ import { writeLinearRgb } from '../../materials/BaseMaterial3D';
 import { updateView3DScene } from '../../scene/utils/updateView3DScene';
 import type { ToneMapping, View3D } from '../../scene/View3D';
 import { MaterialDataStoreBuffer } from '../buffers/MaterialDataStoreBuffer';
-import { DrawModeBit, releasePipeDraw } from '../DrawPipe';
-import type { PipeDraw } from '../DrawPipe';
+import { DrawModeBit, releasePipeDrawOptions } from '../DrawPipe';
+import type { PipeDrawOptions } from '../DrawPipe';
 import { fullscreenTriangleGeometry } from '../fullscreenTriangleGeometry';
 import { generateBrdfLut } from '../ibl/generateBrdfLut';
 import { generateIblSpecialCubemap } from '../ibl/generateIblSpecialCubemap';
@@ -67,7 +67,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
   private readonly _viewport = new Rectangle();
 
   /** Refilled per call so a pass allocates none, and released after so the pipe holds no frame's objects */
-  private readonly _forwardDraw: PipeDraw = {
+  private readonly _forwardDraw: PipeDrawOptions = {
     passBit: 0,
     mode: DrawModeBit.SHADED,
     cameraData: null!,
@@ -121,7 +121,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     for (let i = 0; i < pipes.length; i++) {
       if (pipes[i].modes & draw.mode) pipes[i].draw(draw, session);
     }
-    releasePipeDraw(draw);
+    releasePipeDrawOptions(draw);
   }
 
   public prepareForward(desc: RenderForwardDescriptor, session: RenderSession): void {
@@ -131,7 +131,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     for (let i = 0; i < pipes.length; i++) {
       if (pipes[i].modes & draw.mode) pipes[i].prepare?.(draw, session);
     }
-    releasePipeDraw(draw);
+    releasePipeDrawOptions(draw);
   }
 
   public renderGeometry(geometry: Geometry, shader: Shader, state: State): void {
