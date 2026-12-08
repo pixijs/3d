@@ -266,7 +266,7 @@ export class MaterialSystemGl {
     descriptor: ShaderDescriptor,
     material: BaseMaterial3D,
     pipeTrailingBits?: readonly ShaderBit[],
-    pipePlugins?: readonly ShaderCompilerPlugin[],
+    pipePlugins: readonly ShaderCompilerPlugin[] = [],
     instanceLayout?: InstanceDataLayout,
     form: MaterialShaderForm = 'direct',
     glslOptions: CompileGlslSourceOptions = { useLocations: false },
@@ -319,8 +319,7 @@ export class MaterialSystemGl {
       const gl = compileGlslSource({
         bits: finalBits,
         template: descriptor.template!,
-        pipePlugins,
-        extraPlugins: readsMaterial ? MATERIAL_PLUGINS[form] : undefined,
+        extraPlugins: [...(readsMaterial ? MATERIAL_PLUGINS[form] : []), ...pipePlugins],
         inputs: { instanceLayout, textureUvSets },
         ...glslOptions,
         overrides: descriptor.overrides,

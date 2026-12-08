@@ -23,8 +23,6 @@ interface CompileWgslSourceOptions {
   bits: ShaderBit[];
   template: ShaderBitTemplate;
   extraPlugins?: ShaderCompilerPlugin[];
-  /** The drawing pipe's plugins, after `extraPlugins` and before the defaults, so the defaults collect what they add */
-  pipePlugins?: readonly ShaderCompilerPlugin[];
   inputs?: ShaderCompileInputs;
   outputLocations?: readonly string[];
 }
@@ -75,14 +73,7 @@ const WGSL_DIRECTIVE = 'diagnostic(off, derivative_uniformity);\n';
 
 /** @internal */
 export function compileWgslSource(options: CompileWgslSourceOptions): CompileWgslResult {
-  const {
-    bits,
-    template,
-    extraPlugins = [],
-    pipePlugins = [],
-    inputs = {},
-    outputLocations = DEFAULT_OUTPUT_LOCATIONS,
-  } = options;
+  const { bits, template, extraPlugins = [], inputs = {}, outputLocations = DEFAULT_OUTPUT_LOCATIONS } = options;
   const defaultPlugins = [
     wgslOverridesPlugin,
     wgslBindingsPlugin,
@@ -92,7 +83,7 @@ export function compileWgslSource(options: CompileWgslSourceOptions): CompileWgs
     wgslHeadersPlugin,
     wgslStageSlotsPlugin,
   ];
-  const plugins = [...extraPlugins, ...pipePlugins, ...defaultPlugins];
+  const plugins = [...extraPlugins, ...defaultPlugins];
 
   const resolvedBits = resolveShaderBits(bits);
 

@@ -471,7 +471,7 @@ export class MaterialSystemGpu {
     descriptor: ShaderDescriptor,
     material: BaseMaterial3D,
     pipeTrailingBits?: readonly ShaderBit[],
-    pipePlugins?: readonly ShaderCompilerPlugin[],
+    pipePlugins: readonly ShaderCompilerPlugin[] = [],
     instanceLayout?: InstanceDataLayout,
     form: MaterialShaderForm = 'direct',
   ): { shader: Shader; bindsMaterial: boolean } {
@@ -523,8 +523,7 @@ export class MaterialSystemGpu {
       const gpu = compileWgslSource({
         bits: finalBits,
         template: descriptor.template!,
-        pipePlugins,
-        extraPlugins: readsMaterial ? MATERIAL_PLUGINS[form] : undefined,
+        extraPlugins: [...(readsMaterial ? MATERIAL_PLUGINS[form] : []), ...pipePlugins],
         inputs: { instanceLayout, textureUvSets },
         outputLocations: descriptor.outputLocations,
       });

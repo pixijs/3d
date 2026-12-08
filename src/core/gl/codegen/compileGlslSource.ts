@@ -53,8 +53,6 @@ interface CompileGlslOptions extends CompileGlslSourceOptions {
   bits: ShaderBit[];
   template: ShaderBitTemplate;
   extraPlugins?: ShaderCompilerPlugin[];
-  /** The drawing pipe's plugins, after `extraPlugins` and before the defaults, so the defaults collect what they add */
-  pipePlugins?: readonly ShaderCompilerPlugin[];
   inputs?: ShaderCompileInputs;
   outputLocations?: readonly string[];
 }
@@ -68,7 +66,6 @@ export function compileGlslSource(options: CompileGlslOptions): CompileGlslResul
     bits,
     template,
     extraPlugins = [],
-    pipePlugins = [],
     inputs = {},
     outputLocations = DEFAULT_OUTPUT_LOCATIONS,
     ...glslOptions
@@ -85,7 +82,7 @@ export function compileGlslSource(options: CompileGlslOptions): CompileGlslResul
     glslHeadersPlugin,
     glslStageSlotsPlugin,
   ];
-  const plugins = [...extraPlugins, ...pipePlugins, ...defaultPlugins];
+  const plugins = [...extraPlugins, ...defaultPlugins];
 
   const vertexContext: ShaderCompilerContext = {
     bits: resolvedBits,
