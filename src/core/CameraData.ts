@@ -116,31 +116,39 @@ export class CameraData {
   /** World space to clip space: {@link CameraData#projection | projection} times {@link CameraData#view | view} */
   public readonly viewProjection = new Matrix4();
   /**
-   * The camera's view-projection at its last render, in this render's GPU form, jitter included, so the jitter
-   * cancels out of the motion a shader measures
-   * @internal
+   * The camera's view-projection at its last render, in this render's GPU form, jitter included
+   *
+   * The jitter cancels out of the motion a shader measures against {@link CameraData#viewProjection | viewProjection}.
+   * It equals `viewProjection` on a camera's first render, and stays the identity for a shadow cascade. Read it, but
+   * don't write it.
    */
   public readonly previousViewProjection = new Matrix4();
-  /** @internal */
+  /**
+   * Scales a view UV, 0 to 1, onto the part of a pooled scene texture the image fills
+   *
+   * The pool can make the scene's textures larger than the view, so multiply a view UV by this before sampling one;
+   * shaders read it as `uViewportUVScale`. It's 1 for a camera with its own render texture and for a shadow cascade.
+   * Read it, but don't write it.
+   */
   public readonly viewportUvScale = new Point(1, 1);
   /**
-   * The image's size in pixels: `frame`'s logical pixels, a render texture's texels over resolution, or the shadow
-   * map's texels; read by `ribbonBit`
+   * The image's size in pixels: {@link CameraData#frame | frame}'s logical pixels, a render texture's texels over
+   * its resolution, or the shadow map's texels. Read it, but don't write it.
    */
   public readonly frameSize = new Point(1, 1);
   /** @internal */
   public readonly lightTiles = new LightTiles();
   /**
-   * Built from unflipped matrices, as `buildProjection` in `prepareCamera.ts` builds a camera's, since a Y flip
-   * on a lens-shifted projection would mirror the volume
-   * @internal
+   * The volume this render sees, in world space: the camera's {@link Camera3D#frustum}, or the shadow cascade's
+   *
+   * Test bounds against it to skip what this render can't see. Read it, but don't write it.
    */
   public readonly frustum: Frustum;
 
   /**
-   * Where the camera's image lands, clipped to its target, in logical pixels on screen or texels in a render
-   * texture; empty when it lands nowhere
-   * @internal
+   * Where the camera's image lands, clipped to its target, in logical pixels on screen or texels in a render texture
+   *
+   * It's empty when the image lands nowhere, and for a shadow cascade. Read it, but don't write it.
    */
   public readonly frame = new Rectangle();
 
