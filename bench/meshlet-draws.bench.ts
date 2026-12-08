@@ -7,7 +7,8 @@
  * index buffer, the mesh's row over the vertex's number, and draws each material as one indexed draw, as a mesh draws.
  * `shadow-cone` runs the facing test in the shadow map too, along the sun's direction. `corner-vertices` gives each
  * meshlet's corners their own copies of their vertices, so the instance draw reads a corner's vertex with no corner
- * list between. A `change` joins its parts with `+`.
+ * list between. `triangles` leaves out of the index buffer each triangle that faces away; `all` is `indexed` with the
+ * shadow cone and the triangle test. A `change` joins its parts with `+`.
  *
  * The opening view comes first; then the same without the shadow map, the whole scene, and the opening view at full
  * detail, where the shadow map sees more meshlets than the index buffer holds and the rest draw an instance each.
@@ -26,22 +27,44 @@ frame('meshlet-draws', {
     'shadow-cone': { pipe: 'meshlets', detail: 60, whole: false, shadows: true, change: 'shadow-cone' },
     'corner-vertices': { pipe: 'meshlets', detail: 60, whole: false, shadows: true, change: 'corner-vertices' },
     'indexed-shadow-cone': { pipe: 'meshlets', detail: 60, whole: false, shadows: true, change: 'indexed+shadow-cone' },
+    'indexed-triangles': { pipe: 'meshlets', detail: 60, whole: false, shadows: true, change: 'indexed+triangles' },
+    'indexed-all': {
+      pipe: 'meshlets',
+      detail: 60,
+      whole: false,
+      shadows: true,
+      change: 'indexed+shadow-cone+triangles',
+    },
     'meshlets-noshadow': { pipe: 'meshlets', detail: 60, whole: false, shadows: false, change: 'none' },
     'meshes-noshadow': { pipe: 'mesh', detail: 60, whole: false, shadows: false, change: 'none' },
     'indexed-noshadow': { pipe: 'meshlets', detail: 60, whole: false, shadows: false, change: 'indexed' },
-    'corner-vertices-noshadow': {
+    'indexed-triangles-noshadow': {
       pipe: 'meshlets',
       detail: 60,
       whole: false,
       shadows: false,
-      change: 'corner-vertices',
+      change: 'indexed+triangles',
     },
     'meshlets-whole': { pipe: 'meshlets', detail: 60, whole: true, shadows: true, change: 'none' },
     'meshes-whole': { pipe: 'mesh', detail: 60, whole: true, shadows: true, change: 'none' },
     'indexed-whole': { pipe: 'meshlets', detail: 60, whole: true, shadows: true, change: 'indexed' },
+    'indexed-all-whole': {
+      pipe: 'meshlets',
+      detail: 60,
+      whole: true,
+      shadows: true,
+      change: 'indexed+shadow-cone+triangles',
+    },
     'meshlets-full': { pipe: 'meshlets', detail: 0, whole: false, shadows: true, change: 'none' },
     'meshes-full': { pipe: 'mesh', detail: 0, whole: false, shadows: true, change: 'none' },
     'indexed-full': { pipe: 'meshlets', detail: 0, whole: false, shadows: true, change: 'indexed' },
+    'indexed-all-full': {
+      pipe: 'meshlets',
+      detail: 0,
+      whole: false,
+      shadows: true,
+      change: 'indexed+shadow-cone+triangles',
+    },
   },
   primary: 'gpu.frame',
   backends: ['webgpu'],

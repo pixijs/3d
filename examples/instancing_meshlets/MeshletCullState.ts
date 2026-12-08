@@ -13,7 +13,7 @@ import type { WebGPURenderer } from 'pixi.js';
 import { MESHLET_CORNERS } from './buildMeshlets';
 import { CULL_BYTES } from './cullShader';
 import type { CullPipelines } from './cullShader';
-import { SPLIT_TAIL_WORDS, SPLIT_WORDS } from './indexShader';
+import { EXPAND_ARGS_BYTES, SPLIT_TAIL_WORDS, SPLIT_WORDS } from './indexShader';
 import type { IndexPipelines } from './indexShader';
 import { MESH_ROW_SHIFT } from './meshletBits';
 import type { MeshletStore } from './MeshletStore';
@@ -42,8 +42,10 @@ export class MeshletCullState {
   public readonly indexRoom: number;
   /** Per material, the indexed draw's args, then the visible list's for what didn't fit; then the expand's */
   public readonly splits: Buffer | null = null;
-  /** Byte offset in `splits` of the expand's three workgroup counts, which the buffer's room follows */
+  /** Byte offset in `splits` of the index buffer's room, then the meshlets that claimed it */
   public readonly splitTail: number = 0;
+  /** The expand's three workgroup counts, which `sizeIndices` writes */
+  public readonly expandArgs: Buffer | null = null;
   /** What the indexed draw passes as its geometry: the index buffer, and the unread attribute every draw carries */
   public readonly indexGeometry: Geometry | null = null;
   /** The indexed draw's `pipe` group: the rows and the vertices, all the index doesn't hold */
@@ -112,6 +114,11 @@ export class MeshletCullState {
       usage: lists | BufferUsage.INDIRECT,
       label: 'meshlet_splits',
     });
+    this.expandArgs = new Buffer({
+      size: EXPAND_ARGS_BYTES,
+      usage: BufferUsage.STORAGE | BufferUsage.INDIRECT,
+      label: 'meshlet_expand_args',
+    });
     this.indexGeometry = new Geometry({
       attributes: { aMeshletUnread: { buffer: new Uint32Array(1), format: 'uint32' } },
       // A word of data tells pixi the format, `uint32`; the size makes the room, which nothing uploads.
@@ -150,6 +157,8 @@ export class MeshletCullState {
       current[8] = buffers.getGPUBuffer(this.splits!);
       current[9] = buffers.getGPUBuffer(store.geometries.corners!);
       current[10] = buffers.getGPUBuffer(this.indexGeometry!.indexBuffer);
+      current[11] = buffers.getGPUBuffer(this.expandArgs!);
+      current[12] = buffers.getGPUBuffer(store.geometries.vertices!);
     }
 
     let stale = !this.sharedGroup;
@@ -178,6 +187,7 @@ export class MeshletCullState {
     this.indexBindGroup?.destroy();
     this.indexGeometry?.destroy(true);
     this.splits?.destroy();
+    this.expandArgs?.destroy();
     this._unusedHalf?.destroy();
     this._unusedHalf = null;
     this.cullInputs.destroy();
@@ -191,30 +201,33 @@ export class MeshletCullState {
 
   /** The index dispatches' groups: the index buffer as two bindings, as one binding holds at most 128 MiB */
   private _bindIndex(device: GPUDevice, pipelines: IndexPipelines): void {
-    const [drawArgs, visible, splits, corners, indices] = [6, 7, 8, 9, 10].map((i) => this._current[i]);
+    const [inputs, meshes, , , , , drawArgs, visible, splits, corners, indices, expandArgs, vertices] = this._current;
     const low = Math.min(indices.size, device.limits.maxStorageBufferBindingSize);
+    const entries = (buffers: [number, GPUBuffer, number?, number?][]) =>
+      buffers.map(([binding, buffer, offset, size]) => ({ binding, resource: { buffer, offset, size } }));
 
     this._unusedHalf ??= device.createBuffer({ size: 4, usage: GPUBufferUsage.STORAGE, label: 'meshlet_unused' });
     this.sizeGroup = device.createBindGroup({
       layout: pipelines.size,
-      entries: [
-        { binding: 0, resource: { buffer: drawArgs } },
-        { binding: 1, resource: { buffer: splits } },
-      ],
+      entries: entries([
+        [0, drawArgs],
+        [1, splits],
+        [2, expandArgs],
+      ]),
     });
     this.expandGroup = device.createBindGroup({
       layout: pipelines.expand,
-      entries: [
-        { binding: 0, resource: { buffer: drawArgs } },
-        { binding: 2, resource: { buffer: splits } },
-        { binding: 3, resource: { buffer: visible } },
-        { binding: 4, resource: { buffer: corners } },
-        { binding: 5, resource: { buffer: indices, size: low } },
-        {
-          binding: 6,
-          resource: low < indices.size ? { buffer: indices, offset: low } : { buffer: this._unusedHalf },
-        },
-      ],
+      entries: entries([
+        [0, drawArgs],
+        [3, inputs],
+        [4, splits],
+        [5, visible],
+        [6, corners],
+        [7, meshes],
+        [8, vertices],
+        [9, indices, 0, low],
+        low < indices.size ? [10, indices, low] : [10, this._unusedHalf],
+      ]),
     });
   }
 }

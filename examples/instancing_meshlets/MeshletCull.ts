@@ -32,6 +32,8 @@ export const CullFlag = {
   READ_BACK: 4,
   /** Leaves the index buffer empty, so every meshlet draws from the visible list, as the meshlet colours need */
   NO_INDEX: 8,
+  /** Leaves out of the index buffer each triangle that faces away, as the rasterizer would */
+  TRIANGLES: 16,
 } as const;
 
 export class MeshletCull {
@@ -88,7 +90,7 @@ export class MeshletCull {
 
     if (indexPipelines) {
       this._room[0] = flags & CullFlag.NO_INDEX ? 0 : state.indexRoom;
-      queue.writeBuffer(renderer.buffer.getGPUBuffer(state.splits!), state.splitTail + 12, this._room);
+      queue.writeBuffer(renderer.buffer.getGPUBuffer(state.splits!), state.splitTail, this._room);
     }
     state.bindCompute(renderer, pipelines, indexPipelines, store);
 
@@ -110,7 +112,7 @@ export class MeshletCull {
       pass.dispatchWorkgroups(1);
       pass.setBindGroup(0, state.expandGroup);
       pass.setPipeline(indexPipelines.expandMeshlets);
-      pass.dispatchWorkgroupsIndirect(renderer.buffer.getGPUBuffer(state.splits!), state.splitTail);
+      pass.dispatchWorkgroupsIndirect(renderer.buffer.getGPUBuffer(state.expandArgs!), 0);
     }
     pass.end();
 
@@ -183,6 +185,7 @@ export class MeshletCull {
     this._flags[0] = flags & CullFlag.FACING ? (orthographic ? 2 : 1) : 0;
     this._flags[1] = flags & CullFlag.ONE_DRAW ? 1 : 0;
     this._flags[2] = draw.passBit === RenderPassBit.SHADOW ? 1 : 0;
+    this._flags[3] = flags & CullFlag.TRIANGLES ? (orthographic ? 2 : 1) : 0;
   }
 
   /** Maps the copy; `_onMapped` sums it. A buffer destroyed meanwhile rejects, and the read is let go */

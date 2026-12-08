@@ -113,6 +113,14 @@ export class MeshletDraws {
     return 1;
   }
 
+  /** Whether every draw of the pass shows counter-clockwise front faces only, so the expand may drop the rest first */
+  public frontOnly(shadow: boolean, materials: readonly BaseMaterial3D[]): boolean {
+    if (shadow) return frontOnly(this.shadowState);
+    for (let m = 0; m < materials.length; m++) if (!frontOnly(materials[m].state)) return false;
+
+    return true;
+  }
+
   /** Forgets every shader, so the next draw compiles them again */
   public clearShaders(): void {
     this._shaders[RenderPassBit.OPAQUE].clear();
@@ -172,4 +180,8 @@ export class MeshletDraws {
     drawOptions.indirectBuffer = null!;
     this.drawCount++;
   }
+}
+
+function frontOnly(state: State): boolean {
+  return state.culling && !state.clockwiseFrontFace;
 }

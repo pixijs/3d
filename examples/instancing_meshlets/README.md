@@ -119,6 +119,16 @@ Every arm at the opening view, levels, in the same session:
   draw reads a corner's vertex with no corner list between. One read fewer a corner is worth nothing measurable, with
   the shadow map or without (0.96 to 1.02), so the chain of reads wasn't the instance draw's cost (`ENGINE-LOG.md`,
   entry 27).
+- `triangleCull`: with `indexed`, the expand tests each triangle's facing, against the eye or along a sun's direction,
+  and leaves out of the index buffer what faces away, as the rasterizer would drop it: fewer indices to write, fewer
+  vertices to shade. It applies only where every draw of the pass shows front faces only. Its gain isn't settled. In
+  the one session that measured it as built, it took the indexed frame to 0.85 to 0.88 at the opening view, but the
+  same session put the shadow cone on top of it at 0.99 to 1.04, the shadow cone on the indexed draw alone at 1.11 to
+  1.17, against 0.90 to 0.97 before, and the canary drifted to three times its quiet reading by the last block.
+  `benchy bench/meshlet-draws.bench.ts --blocks 4 --quick` on a quiet machine settles it.
+- The triangle cull's first expand read each material's run start, which sits among the atomics it adds to, in every
+  thread. That took the indexed frame from 0.65 to 1.14 of the meshlet frame, the indexed path's whole gain and more;
+  one thread a meshlet reads it now, and the indexed frame is back at 0.62 to 0.71.
 
 ## Files
 
@@ -126,7 +136,8 @@ Every arm at the opening view, levels, in the same session:
   pick, the pane's actions.
 - `MeshletPipe.ts`: the `DrawPipe`. A cull per camera in `prepare`; `draw` hands the pass to `MeshletDraws`.
 - `MeshletDraws.ts`: one draw per material, indexed or not, and the shaders each pass compiles.
-- `indexShader.ts`: the indexed draw's two dispatches, which fill each camera's index buffer from its visible list.
+- `indexShader.ts`: the indexed draw's two dispatches, which fill each camera's index buffer from its visible list,
+  less the triangles facing away with `triangleCull`.
 - `MeshletStore.ts`: a row per mesh, each mesh's sphere and its levels' meshlets, the casters' box; copies each mesh's
   transform every frame.
 - `MeshletGeometries.ts`: every geometry's vertices, corners and meshlet bounds, at every level, once each, in three

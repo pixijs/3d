@@ -26,15 +26,20 @@ export const CULL_BYTES = 144;
  * eye, which every pass picks levels from, so a stone's shadow matches it. Its `w` is the screen's height in pixels
  * over `2 tan(fov / 2)`, over `detail`: a sphere's radius times it over its distance is its size on screen against
  * `detail`. A `w` of 0 draws every mesh at level 0. `cull.flags` holds the facing test, 0 for none, 1 from the eye and
- * 2 along the way the camera looks; then 1 when every survivor goes in the first draw, and 1 in a shadow pass
+ * 2 along the way the camera looks; then 1 when every survivor goes in the first draw; 1 in a shadow pass; and the
+ * index buffer's facing test a triangle, which `indexShader.ts` runs, 0, 1 or 2 as the first. The index dispatches
+ * read the struct too
  */
+export const CULL_STRUCT = /* wgsl */ `
+struct Cull { planes: array<vec4<f32>, 6>, eye: vec4<f32>, lodEye: vec4<f32>, flags: vec4<u32> };`;
+
 const CULL_WGSL = /* wgsl */ `
 const MESH_ROW_SHIFT: u32 = ${MESH_ROW_SHIFT}u;
 const MESHLET_MASK: u32 = ${MESHLET_MASK}u;
 const WORKGROUP_SIZE: u32 = ${WORKGROUP_SIZE}u;
 const LAST_LEVEL: f32 = ${LEVEL_COUNT - 1}.0;
 
-struct Cull { planes: array<vec4<f32>, 6>, eye: vec4<f32>, lodEye: vec4<f32>, flags: vec4<u32> };
+${CULL_STRUCT}
 struct MeshRow { world: mat4x4<f32>, info: vec4<f32> };
 struct MeshLevels { sphere: vec4<f32>, levels: array<vec2<u32>, ${LEVEL_COUNT}> };
 struct MeshletBounds { sphere: vec4<f32>, cone: vec4<f32> };
