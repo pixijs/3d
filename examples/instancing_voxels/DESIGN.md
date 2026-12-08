@@ -34,7 +34,7 @@ flowchart LR
 - Voxels are bytes on the CPU, one per block, in chunks of 32 × 32 × 32.
 - A chunk's visible faces become quads of 8 bytes each. No vertices are stored. The vertex stage builds each corner from the quad's bits.
 - Quads live in one buffer, handed out in pages of 32 quads. A page belongs to one chunk and one face direction.
-- An edit remeshes only the chunks it touched and uploads only their pages.
+- An edit remeshes only the chunks it touched and uploads the page ranges that changed. Past 32 separate ranges they merge, and the span that holds them all goes up instead.
 - Each camera culls pages. It tests the chunk against the frustum and the face direction against where the camera is. WebGPU does it in a compute pass in `prepare`. WebGL does it on the CPU before the draw.
 - Each camera then draws every surviving page with one instanced draw, which is an indirect draw on WebGPU.
 
@@ -115,9 +115,11 @@ Colour is per quad, baked at mesh time from the pipe's palette of block types. T
 | 1    | 0 to 7   | volume row                              |
 | 1    | 8 to 15  | quads in use, 0 to 32; 0 is a free page |
 
-### A volume row, 80 bytes
+### A volume row, 128 bytes
 
-Five `vec4`s: the four columns of the node's world matrix with the block size multiplied in, so shaders work in block units, then the radius of a chunk's bounding sphere in world units, a visible flag, and half a chunk's side in world units for the face-direction test.
+Eight `vec4`s: the four columns of the node's world matrix with the block size multiplied in, so shaders work in block units; then the radius of a chunk's bounding sphere in world units and a visible flag; then the first three rows of the matrix's inverse. The radius comes from the matrix's largest singular value, not its longest column, so a scaled parent over a turned volume can't shrink it. The inverse takes the eye into block units for the face-direction test, and its rows are the columns of the normal matrix the lighting needs.
+
+Review fix: the row began as five `vec4`s, with half a chunk's side in world units for a face test in world space. Under a parent scaled (4, 1, 1) over a volume turned 45°, that test dropped faces that faced the camera, and the radius missed the chunk's far corners (80.8 against 91.9).
 
 ### The face table
 
@@ -163,7 +165,7 @@ Meshing in a worker is out of scope.
 The unit is a page. The test uses its chunk's bounds and its face direction, from the header.
 
 1. Frustum. The chunk's centre goes through the volume's matrix, and the sphere is tested against the six planes of `draw.cullFrustum`.
-2. Face direction. A page whose faces all point away from the camera is dropped: cull when `dot(normal, eye - centre) < -h`, with `h` half a chunk's side, the furthest any face of the chunk sits from its centre along its normal. With the frustum test it leaves 68% of the pages at the opening view, 44% zoomed in.
+2. Face direction. A page whose faces all point away from the camera is dropped: cull when `dot(normal, eye - centre) < -h`, with `h` half a chunk's side, the furthest any face of the chunk sits from its centre along its normal. The test runs in block units, with the eye taken there by the row's inverse, where faces stay square to the axes however the volume is scaled or sheared, and `h` is 16. With the frustum test it leaves 68% of the pages at the opening view, 44% zoomed in.
 
 The eye is a `vec4`. For a perspective camera it is the position with w 1. For an orthographic one, such as a directional light's cascade, it is the direction towards the camera with w 0, and the test becomes `dot(normal, direction) < 0`. The pipe reads which from `draw.cameraData`'s projection.
 
@@ -250,8 +252,8 @@ What the example claims, and how each claim gets a number. The build fills in "R
 | A face costs 8 bytes                               | A `Mesh3D` face is 4 vertices of position, normal and colour plus 6 indices, about 170 bytes | The pane's GPU memory row, and the bench's mesh variant |
 | One draw per camera, however many chunks           | 1 for the opaque pass, 1 per shadow cascade                                                  | The pane's draw calls row                               |
 | The face-direction test drops about half the pages | At most 3 of 6 directions face a camera outside a chunk                                      | The pane's share drawn row, with Freeze cull to see it  |
-| An edit touches only its chunks                    | 1 to 8 chunks remeshed, their pages uploaded                                                 | The pane's last remesh row                              |
-| Moving a volume costs one matrix                   | 80 bytes written, no remesh                                                                  | Clouds drift with the remesh row at zero                |
+| An edit touches only its chunks                    | 1 to 8 chunks remeshed, their page ranges uploaded                                           | The pane's last remesh row                              |
+| Moving a volume costs one matrix                   | 128 bytes written, no remesh                                                                 | Clouds drift with the remesh row at zero                |
 | Greedy merging cuts quads                          | Flat ground merges, shaded edges don't                                                       | Quads before and after step 9                           |
 | The pipe beats a mesh per chunk, or doesn't        | Not argued                                                                                   | The bench in step 12                                    |
 

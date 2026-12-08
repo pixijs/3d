@@ -111,7 +111,10 @@ export function meshChunk(
           const colour = (palette[type] | (shade0 << 24) | (shade1 << 26) | (shade2 << 28) | (shade3 << 30)) >>> 0;
 
           // A face whose shading is flat along an axis waits in the mask to be merged; the rest are written now, 1 × 1.
-          if (merge && ((shade0 === shade1 && shade3 === shade2) || (shade0 === shade3 && shade1 === shade2))) {
+          // So is a black face in four dark corners: it packs to 0, which the mask reads as no face.
+          const flat = (shade0 === shade1 && shade3 === shade2) || (shade0 === shade3 && shade1 === shade2);
+
+          if (merge && flat && colour !== 0) {
             mask[j * CHUNK_SIZE + i] = colour;
             continue;
           }

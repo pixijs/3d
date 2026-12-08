@@ -91,7 +91,13 @@ export const voxelBitGl: ShaderBit = {
 
   vec4 worldPosition = modelMatrix * position;
   mat3 modelMatrix3 = mat3(modelMatrix);
-  vec3 worldNormal = normalize(modelMatrix3 * normal);
+  // Normals turn by the inverse's transpose, whose columns are the inverse's rows.
+  mat3 normalMatrix = mat3(
+    texelFetch(uVoxelVolumes, ivec2(row + 5, 0), 0).xyz,
+    texelFetch(uVoxelVolumes, ivec2(row + 6, 0), 0).xyz,
+    texelFetch(uVoxelVolumes, ivec2(row + 7, 0), 0).xyz
+  );
+  vec3 worldNormal = normalize(normalMatrix * normal);
   gl_Position = uViewProjectionMatrix * worldPosition;
 
   {{afterTransform}}

@@ -58,6 +58,9 @@ const voxels = new VoxelPipe({
   castShadow: true,
 });
 const view3d = new View3D({ autoResize: true, pipes: [voxels] });
+
+// The camera Freeze cull holds and the pane counts; the shadow cascades and any other camera cull as usual.
+voxels.mainCamera = view3d.camera;
 const stage = new ThemeStage(view3d, { theme, fog: { near: 24, far: 70 } });
 
 app.stage.addChild(view3d);

@@ -11,8 +11,11 @@ export const CHUNK_SIZE = 32;
 export const PAGE_QUADS = 32;
 /** Volume rows the pipe's table holds, one per scene node it draws */
 export const MAX_VOLUMES = 64;
-/** `vec4`s in a volume row: the four columns of its matrix, then the chunk radius and the visible flag */
-export const VOLUME_ROW_VEC4S = 5;
+/**
+ * `vec4`s in a volume row: the four columns of its matrix, then the chunk radius and the visible flag, then the first
+ * three rows of the matrix's inverse
+ */
+export const VOLUME_ROW_VEC4S = 8;
 
 /** One face direction: its normal axis and sign, and the two axes the face spans */
 export interface VoxelFace {

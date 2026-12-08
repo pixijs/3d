@@ -18,7 +18,7 @@ Line numbers are as of that commit. Closed on the same day at build step 13: eve
 | 6   | A hit volume needs a triangle index for its normal  | hit, step 6       | one line, a misused field, found by reading the picker                       |
 | 7   | Nothing counts what a GPU-culled pipe drew          | hit, step 10      | about 25 lines of raw WebGPU read-back, and the `COPY_SRC` trap              |
 | 8   | The shadow pass leaves the render state to the pipe | hit, step 5       | a `stateFor3D()`; right first time, after reading the shadow pass            |
-| 9   | A node's change counter is internal                 | hit, step 7       | nothing measurable: 80 bytes a volume a frame                                |
+| 9   | A node's change counter is internal                 | hit, step 7       | nothing measurable: 128 bytes a volume a frame                               |
 | 10  | Occlusion culling                                   | hit, lived with   | 68% of pages drawn at the opening view                                       |
 | 11  | Transparent blocks                                  | not hit           | not attempted                                                                |
 | 12  | One submit per camera                               | hit, step 4       | two submits a frame with one shadow map; not measurable in a GPU-bound bench |
@@ -96,9 +96,9 @@ Line numbers are as of that commit. Closed on the same day at build step 13: eve
 
 **Expected, small.** The pipe wants to skip a volume whose transform didn't move. The counter that says so, `_worldTransformId`, is `@internal` (`src/scene/Container3D.ts:517`).
 
-- Workaround: write every volume's row every frame. At 80 bytes a volume it costs nothing worth measuring.
+- Workaround: write every volume's row every frame. At 128 bytes a volume it costs nothing worth measuring.
 - The engine could: nothing, unless a pipe with thousands of nodes turns up.
-- **Hit, step 7, and it cost nothing.** `VoxelPipe.update` writes every volume's row every frame and uploads the rows in use, 80 bytes each: 560 bytes with six clouds. Drifting clouds remesh nothing (0 of 60 frames), so the counter would only save those bytes.
+- **Hit, step 7, and it cost nothing.** `VoxelPipe.update` writes every volume's row every frame and uploads the rows in use, 128 bytes each since the review added the inverse (80 before): 896 bytes with six clouds. Drifting clouds remesh nothing (0 of 60 frames), so the counter would only save those bytes.
 
 ## Wishes with no workaround here
 
@@ -139,7 +139,7 @@ Each of these is a part of the pipe API the example leans on and expects to work
 - **The indirect draw.** One `drawIndirect` per camera. Pages make that enough, so no multi-draw is wished for.
   - **Confirmed, step 4.** The pane's draw row reads 2 a frame with shadows on: the opaque pass and one cascade. 132 chunks and 2,175 pages make no more.
 - **Ranged uploads.** Pixi 8.23.0 has both: `Buffer.update` takes a size and an offset, and `BufferImageSource.update` takes a texel range.
-  - **Confirmed, step 6.** A tap remeshes 1 to 8 chunks and uploads only their pages, on both backends. Digging the whole island away freed every page (2,865 to 0), and rebuilding took them all back from the free stack with no growth. Forcing growth (4,096 to 8,192 pages, and to 65,536 in a stress run) rebuilt the buffers and drew right on both.
+  - **Confirmed, step 6.** A tap remeshes 1 to 8 chunks and uploads the page ranges that changed, on both backends; past 32 separate ranges the store uploads the span that holds them all. Digging the whole island away freed every page (2,865 to 0), and rebuilding took them all back from the free stack with no growth. Forcing growth (4,096 to 8,192 pages, and to 65,536 in a stress run) rebuilt the buffers and drew right on both.
 - **Picking.** A node that isn't a mesh is picked through `IHitVolume3D`, and pointer events reach it. Only entry 6 is in the way.
   - **Confirmed, step 6.** A DDA walk in `raycast` picks a block on both backends. `hit3D.localPoint` is in the volume's own space, so the block is a floor away. Nothing in the listeners stops propagation, so `OrbitCamera` still orbits on a drag and a tap (under 5 pixels of travel) edits. The bounding sphere is round the node's origin, and the volume's corner is its origin, so the sphere is twice the box's half-diagonal; it only costs a skipped early-out.
 - **The shadow fit.** `renderableCount` and `renderableBounds` are easy for a pipe that knows its volumes' boxes (`src/core/render-passes/shadow/ShadowRenderPassBase.ts:398`). The open question on them, #90, doesn't touch this example.

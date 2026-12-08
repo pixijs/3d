@@ -6,10 +6,10 @@
  * work in order, so the cull is done before the frame's draws, which pixi submits at the end of the frame.
  *
  * How many pages the cull kept exists only on the GPU. For the pane, the main camera's cull copies its instance count
- * into a small buffer the CPU maps a few frames later; while that buffer is mapping, no new copy is made.
+ * into a small buffer the CPU maps a few frames later, kept with the pages in use at that cull; while that buffer is
+ * mapping, no new copy is made.
  */
 
-import { DrawModeBit } from '@pixi/3d';
 import type { CameraData, PipeDraw } from '@pixi/3d';
 import { Buffer, BufferUsage } from 'pixi.js';
 import type { Geometry, GpuEncoderSystem, Shader, State, UniformGroup, WebGPURenderer } from 'pixi.js';
@@ -40,7 +40,7 @@ const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
 export class VoxelDrawGpu implements VoxelBackend {
   public readonly vertexBits = [voxelBitGpu];
   /** -1 until the first read-back lands */
-  public drawnPages = -1;
+  public drawnShare = -1;
 
   private readonly _renderer: WebGPURenderer;
   private readonly _uniforms: UniformGroup;
@@ -59,6 +59,8 @@ export class VoxelDrawGpu implements VoxelBackend {
   private _quads: Buffer | null = null;
   private _headers: Buffer | null = null;
   private _pageCapacity = 0;
+  /** Pages in use at this frame's upload, which a read-back is counted against */
+  private _pagesUsed = 0;
   private _version = -1;
   private _pipeline: GPUComputePipeline | null = null;
   private _layout: GPUBindGroupLayout | null = null;
@@ -84,6 +86,7 @@ export class VoxelDrawGpu implements VoxelBackend {
     this._frame++;
     if (this._renderer.gpu.device !== this._device) this._changeDevice();
     this._states.forEach(this._freeIdle);
+    this._pagesUsed = pages.used;
 
     if (pages.version !== this._version) this._rebuild(pages);
     else {
@@ -131,7 +134,7 @@ export class VoxelDrawGpu implements VoxelBackend {
     pass.dispatchWorkgroups(Math.ceil(this._pageCapacity / CULL_WORKGROUP));
     pass.end();
 
-    const read = draw.mode === DrawModeBit.SHADED && !this._reading;
+    const read = cull.main && !this._reading;
 
     if (read) {
       this._readback ??= device.createBuffer({
@@ -144,13 +147,13 @@ export class VoxelDrawGpu implements VoxelBackend {
     submitList[0] = encoder.finish();
     device.queue.submit(submitList);
     submitList[0] = null!;
-    if (read) this._readDrawn(this._readback!);
+    if (read) this._readDrawn(this._readback!, this._pagesUsed);
   }
 
   /** Draws what this camera's last cull kept; a camera that was never prepared draws nothing */
-  public draw(draw: PipeDraw, _cull: VoxelCull, shader: Shader, state: State): void {
+  public draw(draw: PipeDraw, _cull: VoxelCull, shader: Shader, state: State): boolean {
     const cullState = this._states.get(draw.cameraData);
-    if (!cullState) return;
+    if (!cullState) return false;
 
     shader.groups[2] = cullState.bindGroup;
     drawOptions.geometry = this._geometry;
@@ -162,6 +165,8 @@ export class VoxelDrawGpu implements VoxelBackend {
     drawOptions.shader = null!;
     drawOptions.state = null!;
     drawOptions.indirectBuffer = null!;
+
+    return true;
   }
 
   public gpuBytes(): number {
@@ -183,13 +188,13 @@ export class VoxelDrawGpu implements VoxelBackend {
     this._layout = null;
   }
 
-  /** Maps the copied count and keeps it as pages; a buffer destroyed meanwhile rejects the map, which is fine */
-  private _readDrawn(buffer: GPUBuffer): void {
+  /** Maps the copied count and keeps it as a share of `used`; a buffer destroyed meanwhile rejects the map, which is fine */
+  private _readDrawn(buffer: GPUBuffer, used: number): void {
     this._reading = true;
     buffer
       .mapAsync(GPUMapMode.READ)
       .then(() => {
-        this.drawnPages = new Uint32Array(buffer.getMappedRange())[0] / PAGE_QUADS;
+        this.drawnShare = new Uint32Array(buffer.getMappedRange())[0] / PAGE_QUADS / Math.max(1, used);
         buffer.unmap();
       })
       .catch(() => undefined)

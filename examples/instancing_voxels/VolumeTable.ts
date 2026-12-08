@@ -3,9 +3,12 @@
  * that fills them
  *
  * A volume's row is its world matrix with the block size in it, so shaders work in blocks, then a chunk's bounding
- * radius, the volume's visibility and half a chunk's side, in world units. Rewriting a row is all that moving a volume
- * costs; only an edit meshes a chunk again.
+ * radius in world units and the volume's visibility, then the matrix's inverse, which takes the eye into blocks for
+ * the culls' facing test and turns normals for the lighting. Rewriting a row is all that moving a volume costs; only
+ * an edit meshes a chunk again.
  */
+
+import { Matrix4 } from '@pixi/3d';
 
 import { ChunkMesh, meshChunk } from './meshChunk';
 import { CHUNK_SIZE, MAX_VOLUMES, VOLUME_ROW_VEC4S } from './voxelFaces';
@@ -15,6 +18,9 @@ import type { VoxelVolume } from './VoxelVolume';
 /** Pages the store starts with, a multiple of the WebGL textures' rows; it doubles when it runs out */
 const FIRST_CAPACITY = 2048;
 const ROW_FLOATS = VOLUME_ROW_VEC4S * 4;
+/** A volume's matrix with the block size in it, and its inverse, refilled per row */
+const blocksToWorld = new Matrix4();
+const worldToBlocks = new Matrix4();
 
 /** A volume the pipe draws: its row in the volume table, and the first page of each chunk's list per face */
 export interface VolumeRecord {
@@ -50,7 +56,7 @@ export class VolumeTable {
   public set mergeFaces(value: boolean) {
     if (value === this._mergeFaces) return;
     this._mergeFaces = value;
-    this.markAllDirty();
+    for (const record of this.records) record.volume.markAllDirty();
   }
 
   /** Chunks across every volume */
@@ -120,22 +126,28 @@ export class VolumeTable {
     this.remeshMs = performance.now() - start;
   }
 
-  /** Queues every chunk of every volume, as new GPU memory or a new mesher setting needs */
-  public markAllDirty(): void {
-    for (const record of this.records) record.volume.markAllDirty();
-  }
-
   private _writeRow({ volume, row }: VolumeRecord): void {
     const m = volume.worldTransform.elements;
+    const toWorld = blocksToWorld.elements;
     const out = this.rows;
     const base = row * ROW_FLOATS;
     const size = volume.blockSize;
-    let scale = 0;
 
-    for (let i = 0; i < 16; i++) out[base + i] = i < 12 ? m[i] * size : m[i];
-    for (let c = 0; c < 3; c++) scale = Math.max(scale, Math.hypot(m[c * 4], m[c * 4 + 1], m[c * 4 + 2]));
-    out[base + 16] = Math.sqrt(3) * (CHUNK_SIZE / 2) * size * scale;
-    out[base + 17] = volume.worldVisible ? 1 : 0;
-    out[base + 18] = (CHUNK_SIZE / 2) * size * scale;
+    for (let i = 0; i < 16; i++) toWorld[i] = i < 12 ? m[i] * size : m[i];
+    out.set(toWorld, base);
+    // The largest stretch in any direction, not the longest column: a scaled parent over a turned volume shears it.
+    out[base + 16] = Math.sqrt(3 * blocksToWorld.getMaxSingularValueSq()) * (CHUNK_SIZE / 2);
+    // A volume scaled flat has no inverse, and no face to see.
+    const flat = blocksToWorld.determinant() === 0;
+
+    out[base + 17] = volume.worldVisible && !flat ? 1 : 0;
+    if (flat) return;
+
+    // Column-major, so row r of the inverse is every fourth element from r.
+    const toBlocks = worldToBlocks.getInverse(blocksToWorld).elements;
+
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 4; c++) out[base + 20 + r * 4 + c] = toBlocks[c * 4 + r];
+    }
   }
 }

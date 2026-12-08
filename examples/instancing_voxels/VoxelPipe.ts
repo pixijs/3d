@@ -2,13 +2,14 @@
  * The pipe this example teaches: a `DrawPipe` that draws every `VoxelVolume` in the scene, with no mesh per chunk
  *
  * The view hands it each node whose `renderPipeId` is 'voxels' through `attach`, and takes it back through `detach`.
- * In `update` it writes each volume's matrix, meshes the chunks an edit touched and uploads only the pages that
- * changed. Each camera then culls pages by frustum and face direction and draws every survivor with one draw: on
- * WebGPU a compute pass in `prepare` and an indirect draw, on WebGL a cull on the CPU and an instanced draw.
+ * In `update` it writes each volume's matrix, meshes the chunks an edit touched and uploads the page ranges that
+ * changed, or past 32 ranges the span that holds them. Each camera then culls pages by frustum and face direction and
+ * draws every survivor with one draw: on WebGPU a compute pass in `prepare` and an indirect draw, on WebGL a cull on
+ * the CPU and an instanced draw.
  */
 
 import { Box, DrawModeBit, RenderPassBit, stateFor3D } from '@pixi/3d';
-import type { BaseMaterial3D, Container3D, DrawPipe, PipeDraw, RenderSession, ShaderBit } from '@pixi/3d';
+import type { BaseMaterial3D, Camera3D, Container3D, DrawPipe, PipeDraw, RenderSession, ShaderBit } from '@pixi/3d';
 import { Geometry, RendererType, UniformGroup } from 'pixi.js';
 import type { Shader, State, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
@@ -35,6 +36,8 @@ export interface VoxelCull {
   planes: Float32Array;
   /** A perspective camera's position with w 1, or an orthographic one's direction towards the camera with w 0 */
   readonly eye: Float32Array;
+  /** Whether it is the main camera's, whose survivors the pane counts */
+  main: boolean;
 }
 
 /** What each backend does; `VoxelDrawGpu` and `VoxelDrawGl` */
@@ -43,9 +46,13 @@ export interface VoxelBackend {
   readonly vertexBits: readonly ShaderBit[];
   upload(pages: VoxelPages, rowCount: number): void;
   prepare?(draw: PipeDraw, cull: VoxelCull): void;
-  draw(draw: PipeDraw, cull: VoxelCull, shader: Shader, state: State): void;
-  /** The pages the main camera's last known cull kept, -1 before the first; on WebGPU read back a few frames late */
-  readonly drawnPages: number;
+  /** Returns whether it reached the encoder, which a cull that kept nothing doesn't */
+  draw(draw: PipeDraw, cull: VoxelCull, shader: Shader, state: State): boolean;
+  /**
+   * The share of pages in use that the main camera's last known cull kept, both counted at that cull; -1 before the
+   * first. On WebGPU it is read back a few frames late.
+   */
+  readonly drawnShare: number;
   /** Bytes the backend holds on the GPU */
   gpuBytes(): number;
   destroy(): void;
@@ -65,6 +72,11 @@ export class VoxelPipe implements DrawPipe {
   public tintChunks = false;
   /** Keeps the main camera's last cull while it moves, so the dropped pages show as holes */
   public freezeCull = false;
+  /**
+   * The camera Freeze cull holds and the pane's drawn share counts, found by its `cullFrustum`. With none, nothing
+   * freezes and WebGPU reads nothing back.
+   */
+  public mainCamera: Camera3D | null = null;
 
   private readonly _uniforms = new UniformGroup({ uVoxelParams: { value: new Float32Array(4), type: 'vec4<f32>' } });
   /** One quad, four corners numbered 0 to 3, drawn once per instance */
@@ -73,8 +85,8 @@ export class VoxelPipe implements DrawPipe {
     indexBuffer: [0, 1, 2, 0, 2, 3],
   });
   private readonly _shadowState: State;
-  private readonly _cull: VoxelCull = { planes: new Float32Array(24), eye: new Float32Array(4) };
-  private readonly _frozen: VoxelCull = { planes: new Float32Array(24), eye: new Float32Array(4) };
+  private readonly _cull: VoxelCull = { planes: new Float32Array(24), eye: new Float32Array(4), main: false };
+  private readonly _frozen: VoxelCull = { planes: new Float32Array(24), eye: new Float32Array(4), main: true };
   private _hasFrozen = false;
   private _backend: VoxelBackend | null = null;
   private _shaders: Partial<Record<number, Shader>> = {};
@@ -90,9 +102,9 @@ export class VoxelPipe implements DrawPipe {
     this._shadowState.depthMask = true;
   }
 
-  /** The pages the main camera drew, a few frames late on WebGPU; -1 until it's known */
-  public get drawnPages(): number {
-    return this._backend?.drawnPages ?? -1;
+  /** The share of pages the main camera drew, 0 to 1, a few frames late on WebGPU; -1 until it's known */
+  public get drawnShare(): number {
+    return this._backend?.drawnShare ?? -1;
   }
 
   /** Bytes on the GPU: quads, page headers, volume rows and each camera's visible list */
@@ -164,8 +176,9 @@ export class VoxelPipe implements DrawPipe {
     material3d.bindMaterial(shader, this.material);
     shader.groups[0] = session.globalBindGroup;
     shader.groups[1] = draw.cameraData.bindGroup;
-    backend.draw(draw, this._fillCull(draw), shader, depth ? this._shadowState : this.material.state);
-    this._drawCalls++;
+    if (backend.draw(draw, this._fillCull(draw), shader, depth ? this._shadowState : this.material.state)) {
+      this._drawCalls++;
+    }
   }
 
   public drawCallCount(): number {
@@ -199,8 +212,7 @@ export class VoxelPipe implements DrawPipe {
     this._backend = null;
     this._geometry.unload();
     this._uniforms.buffer?.unload();
-    // The next init uploads every page into new GPU memory.
-    this.table.markAllDirty();
+    // The pages stay on the CPU: the next init's backend uploads them whole, and nothing is meshed again.
   }
 
   /** Frees everything; call it after the view is destroyed, which doesn't own its pipes */
@@ -214,17 +226,19 @@ export class VoxelPipe implements DrawPipe {
     return passBit === RenderPassBit.OPAQUE || (this.castShadow && passBit === RenderPassBit.SHADOW);
   }
 
-  /** The camera's planes and eye; with Freeze cull, the forward camera keeps the ones it had */
+  /** The camera's planes and eye; with Freeze cull, the main camera keeps the ones it had */
   private _fillCull(draw: PipeDraw): VoxelCull {
-    const forward = draw.mode === DrawModeBit.SHADED;
+    // Each camera, and each cascade, culls against its own frustum, so the main camera's is the one it holds.
+    const main = draw.cullFrustum === this.mainCamera?.cullFrustum;
 
-    if (forward && this.freezeCull && this._hasFrozen) return this._frozen;
+    if (main && this.freezeCull && this._hasFrozen) return this._frozen;
 
     const cull = this._cull;
     const camera = draw.cameraData;
     const view = camera.view.elements;
 
     cull.planes = draw.cullFrustum.planesData;
+    cull.main = main;
     if (camera.projection.elements[11] === 0) {
       cull.eye[0] = view[2];
       cull.eye[1] = view[6];
@@ -237,7 +251,7 @@ export class VoxelPipe implements DrawPipe {
       cull.eye[3] = 1;
     }
 
-    if (forward && this.freezeCull) {
+    if (main && this.freezeCull) {
       this._frozen.planes.set(cull.planes);
       this._frozen.eye.set(cull.eye);
       this._hasFrozen = true;

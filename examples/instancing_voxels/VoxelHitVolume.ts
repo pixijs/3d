@@ -106,13 +106,17 @@ export class VoxelHitVolume implements IHitVolume3D {
         return out.distance;
       }
 
-      const a = nextT[0] < nextT[1] ? (nextT[0] < nextT[2] ? 0 : 2) : nextT[1] < nextT[2] ? 1 : 2;
+      t = Math.min(nextT[0], nextT[1], nextT[2]);
 
-      t = nextT[a];
-      nextT[a] += deltaT[a];
-      block[a] += step[a];
-      face = ENTERED[a][step[a] > 0 ? 1 : 0];
-      if (block[a] < 0 || block[a] >= extent[a]) return -1;
+      // A ray through an edge or a corner crosses every tied axis at once. Stepping one would test a block the ray only
+      // grazes. The face is the first tied axis's, x before y before z.
+      for (let a = 2; a >= 0; a--) {
+        if (nextT[a] !== t) continue;
+        nextT[a] += deltaT[a];
+        block[a] += step[a];
+        face = ENTERED[a][step[a] > 0 ? 1 : 0];
+        if (block[a] < 0 || block[a] >= extent[a]) return -1;
+      }
     }
 
     return -1;

@@ -5,7 +5,6 @@
  * WebGL draws at once, so one visible list texture, rewritten before each draw, serves every camera.
  */
 
-import { DrawModeBit } from '@pixi/3d';
 import type { PipeDraw } from '@pixi/3d';
 import { BindGroup, BufferImageSource } from 'pixi.js';
 import type { Geometry, GlEncoderSystem, Shader, State, UniformGroup, WebGLRenderer } from 'pixi.js';
@@ -26,8 +25,8 @@ const drawOptions: Parameters<GlEncoderSystem['draw']>[0] = {
   instanceCount: 0,
 };
 
-/** Each face's normal in world space for the volume being culled, x, y and z per face */
-const worldNormals = new Float32Array(18);
+/** The eye in the blocks of the volume being culled */
+const eyeInBlocks = new Float32Array(3);
 
 /** A flat list as a texture, `width` texels a row; its `update` takes a texel range */
 function dataTexture(
@@ -59,7 +58,7 @@ export class VoxelDrawGl implements VoxelBackend {
   private _pages: VoxelPages | null = null;
   private _quads: BufferImageSource | null = null;
   private _headers: BufferImageSource | null = null;
-  public drawnPages = 0;
+  public drawnShare = -1;
 
   private _visible: BufferImageSource | null = null;
   private _visibleData = new Uint32Array(0);
@@ -93,12 +92,11 @@ export class VoxelDrawGl implements VoxelBackend {
   }
 
   /** Culls for this draw's camera, uploads the survivors and draws them */
-  public draw(draw: PipeDraw, cull: VoxelCull, shader: Shader, state: State): void {
+  public draw(_draw: PipeDraw, cull: VoxelCull, shader: Shader, state: State): boolean {
     const count = this._cull(cull);
 
-    if (draw.mode === DrawModeBit.SHADED) this.drawnPages = count;
-
-    if (count === 0) return;
+    if (cull.main) this.drawnShare = count / Math.max(1, this._pages!.used);
+    if (count === 0) return false;
     this._visible!.update(0, count);
     shader.groups[2] = this._bindGroup!;
     drawOptions.geometry = this._geometry;
@@ -109,6 +107,8 @@ export class VoxelDrawGl implements VoxelBackend {
     drawOptions.geometry = null!;
     drawOptions.shader = null!;
     drawOptions.state = null!;
+
+    return true;
   }
 
   public gpuBytes(): number {
@@ -143,18 +143,12 @@ export class VoxelDrawGl implements VoxelBackend {
       if (rows[m + 17] === 0) continue;
 
       const radius = rows[m + 16];
-      const halfExtent = rows[m + 18];
 
-      for (let f = 0; f < 6; f++) {
-        const { axis, sign } = VOXEL_FACES[f];
-        const x = rows[m + axis * 4] * sign;
-        const y = rows[m + axis * 4 + 1] * sign;
-        const z = rows[m + axis * 4 + 2] * sign;
-        const length = Math.hypot(x, y, z);
+      // The facing test runs in blocks, where faces stay square to the axes, so the eye goes through the inverse.
+      for (let r = 0; r < 3; r++) {
+        const i = m + 20 + r * 4;
 
-        worldNormals[f * 3] = x / length;
-        worldNormals[f * 3 + 1] = y / length;
-        worldNormals[f * 3 + 2] = z / length;
+        eyeInBlocks[r] = rows[i] * eye[0] + rows[i + 1] * eye[1] + rows[i + 2] * eye[2] + rows[i + 3] * eye[3];
       }
 
       for (let chunk = 0; chunk < volume.chunkCount; chunk++) {
@@ -171,15 +165,11 @@ export class VoxelDrawGl implements VoxelBackend {
         }
         if (!inside) continue;
 
-        const toEyeX = eye[0] - cx * eye[3];
-        const toEyeY = eye[1] - cy * eye[3];
-        const toEyeZ = eye[2] - cz * eye[3];
-
         for (let f = 0; f < 6; f++) {
-          const facing =
-            worldNormals[f * 3] * toEyeX + worldNormals[f * 3 + 1] * toEyeY + worldNormals[f * 3 + 2] * toEyeZ;
+          const { axis, sign } = VOXEL_FACES[f];
+          const centre = axis === 0 ? bx : axis === 1 ? by : bz;
 
-          if (facing < -halfExtent * eye[3]) continue;
+          if ((eyeInBlocks[axis] - centre * eye[3]) * sign < -(CHUNK_SIZE / 2) * eye[3]) continue;
           for (let page = heads[chunk * 6 + f]; page !== -1; page = next[page]) visible[count++] = page;
         }
       }

@@ -19,7 +19,8 @@ matrix a frame and no meshing at all.
   the volumes; `drawCallCount`, `onShaderSettingsChanged` and `unload` round it out.
 - `PipeDraw`: one pass's call. Its `passBit` and `RenderPassBit` pick the pass, `mode` tells the colour pass from a
   depth pass, `cullFrustum` gives the planes, and `cameraData`, a `CameraData` that stays the same object for one
-  camera or one cascade, keys the WebGPU cull state per camera.
+  camera or one cascade, keys the WebGPU cull state per camera. A camera's draws carry its `Camera3D.cullFrustum`, so
+  the pipe's `mainCamera` picks out the one Freeze cull holds and the pane counts.
 - `RenderSession` and `renderer.material3d`: `compileMaterialShader` builds the clay material's shader around the
   pipe's own `ShaderBit`s, and `bindMaterial` binds it. The vertex bit reads quads, page headers and volume rows from
   storage buffers on WebGPU and data textures on WebGL, so no vertex comes from a geometry; a second bit carries the
@@ -38,6 +39,8 @@ matrix a frame and no meshing at all.
 - `GpuEncoderSystem` and `GlEncoderSystem`: `drawIndirect` on WebGPU and an instanced `draw` on WebGL, with
   `WebGPURenderer`, `WebGLRenderer` and `RendererType` choosing between them in `init`.
 - `Box`: the volumes' bounds for the shadow fit, and the wire box's frame. `PointData3D` places the props.
+- `Matrix4`: each volume row's matrix, with `getMaxSingularValueSq` for a chunk's radius and `getInverse` for the
+  inverse that takes the eye into blocks for the facing test and turns the normals.
 - `View3D` with its `pipes` option, `OrbitCamera` from `@pixi/3d/extras`, and `Application` from `pixi.js`.
 
 ## Controls

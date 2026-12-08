@@ -91,8 +91,10 @@ fn mainVertex(input: VertexInput, @builtin(instance_index) slot: u32) -> VertexO
 
   var worldPosition = modelMatrix * position;
   let modelMatrix3 = mat3x3<f32>(modelMatrix[0].xyz, modelMatrix[1].xyz, modelMatrix[2].xyz);
-  // The matrix carries the block size, so the normal comes out short; lighting wants it unit length.
-  var worldNormal = normalize(modelMatrix3 * normal);
+  // Normals turn by the inverse's transpose, whose columns are the inverse's rows, so a stretched volume still lights
+  // right; normalised, as the block size in the matrix leaves them short.
+  let normalMatrix = mat3x3<f32>(uVoxelVolumes[row + 5u].xyz, uVoxelVolumes[row + 6u].xyz, uVoxelVolumes[row + 7u].xyz);
+  var worldNormal = normalize(normalMatrix * normal);
   var clipPosition = camera.uViewProjectionMatrix * worldPosition;
 
   {{vertexAfterTransform}}

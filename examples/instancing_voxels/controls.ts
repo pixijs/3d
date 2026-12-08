@@ -161,10 +161,7 @@ export function createControls({ pane, voxels, island, clouds }: ControlsOptions
       numbers.chunks = table.chunkCount;
       numbers.quads = table.pages.quadCount;
       numbers.pages = table.pages.used;
-      numbers.drawn =
-        voxels.drawnPages < 0
-          ? '–'
-          : `${Math.round((100 * voxels.drawnPages) / Math.max(1, table.pages.used))}% of pages`;
+      numbers.drawn = voxels.drawnShare < 0 ? '–' : `${Math.round(100 * voxels.drawnShare)}% of pages`;
       numbers.gpuMemory = megabytes(voxels.gpuBytes);
       if (table.remeshedChunks > 0) {
         numbers.remesh = `${table.remeshedChunks} chunks, ${table.remeshMs.toFixed(1)} ms`;
