@@ -10,14 +10,16 @@
  * URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
  */
 
-import { View3D } from '@pixi/3d';
+import { Mesh3D, View3D } from '@pixi/3d';
 import { OrbitCamera } from '@pixi/3d/extras';
 import { Application } from 'pixi.js';
 
 import { rendererPreference } from '../../playground/src/getPreference';
+import { clayMaterial } from '../shared/theme/clay';
 import { fitPortrait } from '../shared/theme/fitPortrait';
 import { LoadingScreen } from '../shared/theme/LoadingScreen';
 import { THEMES, themeFromUrl } from '../shared/theme/palette';
+import { clayGeometry } from '../shared/theme/shapes';
 import { ThemePane } from '../shared/theme/ThemePane';
 import { ThemeStage } from '../shared/theme/ThemeStage';
 import { GaussianSplatPipe } from './GaussianSplatPipe';
@@ -28,6 +30,10 @@ const TITLE = 'Gaussian splats';
 /** Splats the tree is made of, and how many draw when the page opens */
 const TREE_SPLATS = 600_000;
 const START_BUDGET = 300_000;
+/** The tree's turn, in radians a second */
+const SPIN_SPEED = 0.15;
+/** The clay ball, about half a metre across, in the canopy */
+const BALL = { x: 0.6, y: 2.4, z: 0.7, scale: 0.5 };
 /** The narrowest view, width over height, that shows the whole tree from the landscape distance */
 const FIT_ASPECT = 1.1;
 
@@ -60,6 +66,16 @@ const cloud = new GaussianSplats3D({ data: createBlossomTree(TREE_SPLATS), paren
 cloud.budget = START_BUDGET;
 loading.progress(0.6);
 
+// An ordinary mesh in the canopy, a child of the cloud so it turns with it. The meshes draw first and write depth, and
+// the splats test it: petals in front of the ball cover it softly, and the ball hides the petals behind it.
+new Mesh3D({
+  geometry: clayGeometry('sphere'),
+  material: clayMaterial('sky'),
+  position: { x: BALL.x, y: BALL.y, z: BALL.z },
+  scale: BALL.scale,
+  parent: cloud,
+});
+
 view3d.camera.fov = 40;
 view3d.camera.position.set(0, 2.6, 9);
 
@@ -77,6 +93,7 @@ const orbit = new OrbitCamera({
 fitPortrait({ renderer: app.renderer, orbit, stage, minAspect: FIT_ASPECT });
 
 const pane = new ThemePane({ title: TITLE, stage });
+const motion = { spin: true };
 
 pane.addBinding(cloud, 'budget', { readonly: true });
 
@@ -84,6 +101,7 @@ app.ticker.add((ticker) => {
   const dt = Math.min(ticker.deltaMS / 1000, 1 / 15);
 
   stage.update(dt);
+  if (motion.spin) cloud.rotation.y += dt * SPIN_SPEED;
 });
 
 // The canvas joins with its first frame already drawn, then the loading screen dissolves onto it.

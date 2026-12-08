@@ -36,6 +36,7 @@ Each entry has a kind:
 | 14  | Glass, depth effects and shadows don't see the splats   | nothing needed | none   |
 | 15  | Resource users                                          | nothing needed | none   |
 | 16  | The draw itself                                         | nothing needed | none   |
+| 17  | pixi binds a lone vertex attribute by layout, not name  | workaround     | small  |
 
 ## 1. Blended draws from two pipes can't sort together
 
@@ -121,7 +122,9 @@ What would lift it: the stats call per pipe that `docs/specs/pipes-TODO.md` list
 
 ## 7. The frame size in the camera block isn't offered
 
-Kind: wish. Status: expected.
+Kind: wish. Status: hit.
+
+Build: `splatBits.ts` reads `camera.uFrameSize` in both languages, with a comment in its header that says why it is safe. It cost the comment. Since the design, `CameraData.frameSize` has gained a line saying the engine's `ribbonBit` reads it, `src/core/CameraData.ts`, line 130, so the engine already leans on it from a bit; the docs on `bindGroup`, line 88, still say the rest of the block is the engine's.
 
 A splat's footprint is worked out in pixels, so the vertex stage needs the target's size. The camera block has it, `uFrameSize` in `src/core/shader/bits/cameraBit.ts`, line 18, and a view shader can read it with no declaration. But the docs on `CameraData.bindGroup` give a pipe the first four fields and say the rest "are for the engine's own shaders", `src/core/CameraData.ts`, line 88. The field `CameraData.frameSize` carries no `@internal` tag either way, line 130.
 
@@ -133,7 +136,12 @@ What would lift it: document it as the fifth public field. Say that it is in log
 
 ## 8. Fog in a view shader is written by hand
 
-Kind: wish. Status: expected.
+Kind: wish. Status: hit.
+
+Build: three lines in each language, `splatBits.ts`, and two things the design didn't see:
+
+- The view writes `uFogParams` and `uFogColor` only while it has fog, `src/core/gpu/View3DPipeGpu.ts`, line 390, and `src/core/gl/View3DPipeGl.ts`, line 335. A view that never had fog leaves them at 0, where linear fog's `smoothstep(0, 0, d)` fogs everything. The splats test the far distance before they fog; benchy's stage, which has no fog, is where it would have shown. A view whose fog is taken away keeps the old values, so the splats stay fogged while the meshes clear. The example never takes its fog away.
+- `uFogColor` is linear light times the exposure, so the mix is done in linear light and the result encoded again, per splat in the vertex stage.
 
 The theme stage has linear fog. The engine's fog bits fill slots of the engine's own template, such as `src/core/shader/bits/fog/linearFogBit.ts`, so a view shader with a template of its own can't list one. It reads `global.uFogParams` and `global.uFogColor` itself. It also can't tell which of the three fog kinds the view has, or whether it has any.
 
@@ -222,12 +230,22 @@ Checked by reading, to confirm in the build:
 - `renderPipeId` routing, `init`, `unload` and the one-view rule all fit as they are.
 - Both integer texture formats the WebGL path needs are in pixi's WebGL format tables.
 
+## 17. pixi binds a lone vertex attribute by layout, not name
+
+Kind: workaround. Status: hit. Found in step 4; not predicted.
+
+The first frame threw `Cannot read properties of undefined (reading 'buffer')` in pixi's `GpuEncoderSystem.setGeometry`. `PipelineSystem.getBufferNamesToBind` (pixi.js 8.23.0, `lib/rendering/renderers/gpu/pipeline/PipelineSystem.mjs`, line 322) caches which attribute to bind to each vertex buffer under a key made of the geometry's layout (offset, format, stride, instancing) and the program's attribute locations. Attribute names aren't in the key. So the splat square, one `float32x2` at location 0 named `aCorner`, got the cached answer for an earlier geometry of the same shape, which was named `aPosition`, and pixi looked up `geometry.attributes.aPosition`.
+
+What the example does: names the corner `aPosition`, with a comment saying why, `GaussianSplatPipe.ts`. That only works because the first geometry of that shape is named `aPosition`. Any pipe whose geometry matches the layout of an earlier one under other names meets this. It cost about 15 minutes to find.
+
+What would lift it: a pixi fix, putting the attribute names in the key or keying the cache by geometry and program objects. That is upstream. Nothing in pixi 3D can lift it, but the pipes guide could say to name a lone position attribute `aPosition`.
+
 ## How to add an entry
 
 Copy this and fill it in. Keep file references as a path and a line.
 
 ```md
-## 17. One line that says what was missing
+## 18. One line that says what was missing
 
 Kind: engine change, wish, workaround or nothing needed. Status: hit.
 

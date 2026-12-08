@@ -11,24 +11,22 @@
 import { Vector3 } from '@pixi/3d';
 
 import { BRAND, CLAY } from '../shared/theme/palette';
-import { COVARIANCE_SCALE } from './GaussianSplats3D';
 import type { SplatData } from './GaussianSplats3D';
+import { SplatPacker } from './SplatPacker';
 
-/** Running shares of the kinds: 8% bark, 87% petals, 4% petals on the floor, and the last 1% the shadow */
+/** Running shares of the kinds: 8% bark, 88% petals, 2% petals on the floor, and the last 2% the shadow */
 const BARK_SHARE = 0.08;
-const PETAL_SHARE = 0.95;
-const FLOOR_SHARE = 0.99;
+const PETAL_SHARE = 0.96;
+const FLOOR_SHARE = 0.98;
 
 /** Branch levels from the trunk to the twigs, whose tips hold the blossom */
 const LEVELS = 6;
 const TRUNK = { length: 1.05, radius: 0.13 };
-/** A blossom cluster's radius round a twig's tip, in metres */
-const CLUSTER_RADIUS = 0.3;
-/** How far from the trunk petals lie on the floor, and the shadow's radius, in metres */
-const FLOOR_RADIUS = 2.4;
+/** A blossom cluster's spread round a twig's tip, a standard deviation in metres */
+const CLUSTER_SPREAD = 0.15;
+/** The fallen petals' spread from the trunk, a standard deviation in metres, and the shadow's radius */
+const FLOOR_SPREAD = 0.9;
 const SHADOW_RADIUS = 1.8;
-/** How far a splat's square reaches from its centre, in standard deviations: the corners at 2, times the root of 2 */
-const QUAD_REACH = 2 * Math.SQRT2;
 
 /** Petal tints from the palette, palest first, and the running share of each */
 const PETAL_TINTS = [0xfde4ee, 0xf8bbd0, CLAY.palePink, BRAND.hotPink];
@@ -39,19 +37,19 @@ const SHADOW_TINT = BRAND.night;
 
 interface Branch {
   start: Vector3;
-  end: Vector3;
   axis: Vector3;
   length: number;
   radius: number;
   level: number;
+  /** Filled in as it grows */
+  end?: Vector3;
 }
 
-/** The splat being made: its centre, covariance, colour, opacity, and the largest standard deviation so far */
+/** The splat being made: the packer takes its axes as they come, then its centre, colour and opacity */
+let packer = new SplatPacker(0);
 const centre = new Vector3();
-const covariance = new Float64Array(6);
 const tint = new Vector3();
 let opacity = 0;
-let largest = 0;
 
 /** Scratch directions for one splat */
 const normal = new Vector3();
@@ -60,65 +58,37 @@ const along = new Vector3();
 const offset = new Vector3();
 const helper = new Vector3();
 
-/** Builds the tree: `count` splats, about 3.2 metres tall, standing on the origin */
+/** Builds the tree: `count` splats, about 3.8 metres tall, standing on the origin */
 export function createBlossomTree(count: number, seed = 11): SplatData {
-  seedRandom(seed);
-  largest = 0;
+  randomState = seed;
+  packer = new SplatPacker(count);
 
-  const branches = growBranch(new Vector3(), new Vector3(0.05, 1, 0.03).normalize(), TRUNK.length, TRUNK.radius, 0, []);
+  const trunk = { start: new Vector3(), axis: new Vector3(0.05, 1, 0.03).normalize(), ...TRUNK, level: 0 };
+  const branches = growBranch(trunk, []);
   const twigs = branches.filter((branch) => branch.level === LEVELS - 1);
-  // Bark is spread by each branch's surface, so the trunk and the twigs are covered alike.
-  const barkTotals = runningTotals(branches.map((branch) => branch.radius * branch.length));
-  const words = new Uint32Array(count * 8);
-  const floats = new Float32Array(words.buffer);
-  const low = new Vector3(Infinity, Infinity, Infinity);
-  const high = new Vector3(-Infinity, -Infinity, -Infinity);
 
   for (let i = 0; i < count; i++) {
-    seedRandom(Math.imul(i + 1, 0x9e3779b1) ^ seed);
-    covariance.fill(0);
+    randomState = Math.imul(i + 1, 0x9e3779b1) ^ seed;
 
     const kind = random();
 
-    if (kind < BARK_SHARE) placeBark(branches[pick(barkTotals, random())]);
+    if (kind < BARK_SHARE) placeBark(barkBranch(branches));
     else if (kind < PETAL_SHARE) placePetal(twigs[Math.floor(random() * twigs.length)]);
     else if (kind < FLOOR_SHARE) placeFloorPetal();
     else placeShadow();
-
-    low.min(centre);
-    high.max(centre);
-    floats[i * 8] = centre.x;
-    floats[i * 8 + 1] = centre.y;
-    floats[i * 8 + 2] = centre.z;
-    words[i * 8 + 3] = packColor();
-    words[i * 8 + 4] = toHalf(covariance[0]) | (toHalf(covariance[1]) << 16);
-    words[i * 8 + 5] = toHalf(covariance[2]) | (toHalf(covariance[3]) << 16);
-    words[i * 8 + 6] = toHalf(covariance[4]) | (toHalf(covariance[5]) << 16);
+    packer.write(centre, tint, opacity);
   }
 
-  const middle = low.clone().add(high).multiplyScalar(0.5);
-
-  return {
-    words,
-    count,
-    center: [middle.x, middle.y, middle.z],
-    radius: middle.distanceTo(high),
-    cullMargin: largest * QUAD_REACH,
-  };
+  return packer.finish();
 }
 
 /** Each level splits into two or three, turning away from its parent and up, so the crown spreads into a dome */
-function growBranch(
-  start: Vector3,
-  axis: Vector3,
-  length: number,
-  radius: number,
-  level: number,
-  out: Branch[],
-): Branch[] {
-  const end = start.clone().addScaledVector(axis, length);
+function growBranch(branch: Branch, out: Branch[]): Branch[] {
+  const { axis, length, radius, level } = branch;
+  const end = branch.start.clone().addScaledVector(axis, length);
 
-  out.push({ start, end, axis, length, radius, level });
+  branch.end = end;
+  out.push(branch);
   if (level === LEVELS - 1) return out;
 
   const children = level === 0 || random() < 0.45 ? 3 : 2;
@@ -135,8 +105,10 @@ function growBranch(
       .addScaledVector(across, Math.sin(spread) * Math.cos(azimuth))
       .addScaledVector(along, Math.sin(spread) * Math.sin(azimuth));
 
-    child.y += level < 3 ? 0.12 : 0.04;
-    growBranch(end, child.normalize(), length * (0.72 + random() * 0.12), radius * 0.64, level + 1, out);
+    child.y += level < 3 ? 0.12 : 0.08;
+    const next = { start: end, axis: child.normalize(), radius: radius * 0.64, level: level + 1 };
+
+    growBranch({ ...next, length: length * (0.72 + random() * 0.12) }, out);
   }
 
   return out;
@@ -156,42 +128,40 @@ function placeBark(branch: Branch): void {
     .copyFrom(branch.start)
     .addScaledVector(branch.axis, at * branch.length)
     .addScaledVector(normal, radius * 0.8);
-  addAxis(branch.axis, Math.min(0.05, branch.length * 0.12));
-  addAxis(branch.axis.cross(normal, offset), Math.max(radius * 0.4, 0.006));
-  addAxis(normal, Math.max(radius * 0.1, 0.003));
+  packer.addAxis(branch.axis, Math.min(0.05, branch.length * 0.12));
+  packer.addAxis(branch.axis.cross(normal, offset), Math.max(radius * 0.4, 0.006));
+  packer.addAxis(normal, Math.max(radius * 0.1, 0.003));
   setTint(BARK_TINT, (0.6 + 0.4 * (normal.y * 0.5 + 0.5)) * (0.8 + 0.3 * random()));
   opacity = 0.9 + 0.1 * random();
 }
 
 /**
- * A flat disc in a cluster round a twig's tip. Some are larger, fainter fill near the middle, which gives the cluster
- * its body; all are darker low down and deep inside
+ * A small flattened blob in a cluster round a twig's tip, thickest at the middle and thinning out, so a cluster has no
+ * edge. Some are larger, fainter fill near the middle, which gives the cluster its body; all are darker low down and
+ * deep inside
  */
 function placePetal(twig: Branch): void {
   const fill = random() < 0.15;
-  const reach = CLUSTER_RADIUS * (fill ? 0.6 : 1) * Math.sqrt(random());
+  const spread = CLUSTER_SPREAD * (fill ? 0.6 : 1);
   const size = fill ? 0.045 + 0.03 * random() : 0.014 + 0.012 * random();
 
-  randomDirection(offset).multiplyScalar(reach);
-  offset.y *= 0.75;
-  centre.copyFrom(twig.end).add(offset);
-  addDisc(randomDirection(normal), size, size * (0.65 + 0.35 * random()), 0.002);
+  offset.set(gaussian() * spread, gaussian() * spread * 0.75, gaussian() * spread);
+  centre.copyFrom(twig.end!).add(offset);
+  addDisc(randomDirection(normal), size, size * (0.65 + 0.35 * random()), size * 0.3);
 
-  const top = offset.y / CLUSTER_RADIUS + 0.5;
-  const outer = reach / CLUSTER_RADIUS;
+  const top = Math.min(1, Math.max(0, offset.y / (CLUSTER_SPREAD * 3) + 0.5));
+  const outer = Math.min(1, offset.magnitude() / (CLUSTER_SPREAD * 2));
   const height = Math.min(1, Math.max(0, (centre.y - 1.8) / 1.3));
 
   setTint(petalTint(), (0.72 + 0.28 * top) * (0.8 + 0.2 * outer) * (0.85 + 0.15 * height) * (fill ? 0.88 : 1));
   opacity = fill ? 0.35 + 0.2 * random() : 0.7 + 0.25 * random();
 }
 
-/** A petal that has fallen: flat on the floor, more of them near the trunk */
+/** A petal that has fallen: flat on the floor, thinning out away from the trunk */
 function placeFloorPetal(): void {
-  const reach = FLOOR_RADIUS * Math.pow(random(), 0.7);
-  const angle = random() * Math.PI * 2;
   const size = 0.012 + 0.01 * random();
 
-  centre.set(Math.cos(angle) * reach, 0.004 + 0.003 * random(), Math.sin(angle) * reach);
+  centre.set(gaussian() * FLOOR_SPREAD, 0.004 + 0.003 * random(), gaussian() * FLOOR_SPREAD);
   addDisc(normal.set(random() * 0.3 - 0.15, 1, random() * 0.3 - 0.15).normalize(), size, size * 0.75, 0.0015);
   setTint(petalTint(), 0.9);
   opacity = 0.75 + 0.2 * random();
@@ -207,7 +177,7 @@ function placeShadow(): void {
   addDisc(normal.set(0, 1, 0), size, size, 0.002);
   setTint(SHADOW_TINT, 1);
   // About 30 overlap at any point, so each is barely there: a few steps of the opacity's 255.
-  opacity = 0.02 * (1 - (reach / SHADOW_RADIUS) ** 2) + 0.003;
+  opacity = 0.03 * (1 - (reach / SHADOW_RADIUS) ** 2) + 0.004;
 }
 
 function petalTint(): number {
@@ -223,46 +193,29 @@ function setTint(color: number, shade: number): void {
   tint.set((color >> 16) & 255, (color >> 8) & 255, color & 255).multiplyScalar(shade / 255);
 }
 
-/** Red, green, blue and opacity, a byte each, red lowest, as `unpack4x8unorm` reads them */
-function packColor(): number {
-  const byte = (value: number): number => Math.round(Math.min(1, Math.max(0, value)) * 255);
-
-  return (byte(tint.x) | (byte(tint.y) << 8) | (byte(tint.z) << 16) | (byte(opacity) << 24)) >>> 0;
-}
-
 /** A disc facing `facing`: two sizes across it and a thickness, each a standard deviation in metres */
 function addDisc(facing: Vector3, width: number, height: number, thickness: number): void {
   perpendiculars(facing);
-  addAxis(across, width);
-  addAxis(along, height);
-  addAxis(facing, thickness);
-}
-
-/** Adds one axis of the splat's ellipsoid, a unit vector and its standard deviation, to the covariance */
-function addAxis(axis: Vector3, deviation: number): void {
-  const variance = deviation * deviation * COVARIANCE_SCALE;
-
-  covariance[0] += variance * axis.x * axis.x;
-  covariance[1] += variance * axis.x * axis.y;
-  covariance[2] += variance * axis.x * axis.z;
-  covariance[3] += variance * axis.y * axis.y;
-  covariance[4] += variance * axis.y * axis.z;
-  covariance[5] += variance * axis.z * axis.z;
-  largest = Math.max(largest, deviation);
+  packer.addAxis(across, width);
+  packer.addAxis(along, height);
+  packer.addAxis(facing, thickness);
 }
 
 /** Two unit vectors at right angles to `axis` and each other, into `across` and `along`, turned a random way */
 function perpendiculars(axis: Vector3): void {
   const angle = random() * Math.PI * 2;
 
-  if (Math.abs(axis.y) < 0.9) helper.set(0, 1, 0);
-  else helper.set(1, 0, 0);
-
+  helper.set(Math.abs(axis.y) < 0.9 ? 0 : 1, Math.abs(axis.y) < 0.9 ? 1 : 0, 0);
   axis.cross(helper, across).normalize();
   axis.cross(across, along);
   helper.copyFrom(across).multiplyScalar(Math.cos(angle)).addScaledVector(along, Math.sin(angle));
   axis.cross(helper, along);
   across.copyFrom(helper);
+}
+
+/** A number from a normal distribution, mean 0 and standard deviation 1 (Box and Muller) */
+function gaussian(): number {
+  return Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(random() * Math.PI * 2);
 }
 
 /** A direction picked evenly over the sphere */
@@ -274,54 +227,17 @@ function randomDirection(out: Vector3): Vector3 {
   return out.set(Math.cos(angle) * ring, y, Math.sin(angle) * ring);
 }
 
-function runningTotals(values: number[]): Float64Array {
-  const totals = new Float64Array(values.length);
-  let sum = 0;
+/** A branch picked by its surface, so the trunk and the twigs are covered alike; picks again, by chance, until one takes */
+function barkBranch(branches: Branch[]): Branch {
+  for (;;) {
+    const branch = branches[Math.floor(random() * branches.length)];
 
-  for (let i = 0; i < values.length; i++) {
-    sum += values[i];
-    totals[i] = sum;
+    if (random() * TRUNK.radius * TRUNK.length < branch.radius * branch.length) return branch;
   }
-
-  return totals.map((total) => total / sum);
-}
-
-/** The first index whose running total passes `roll`, a binary search */
-function pick(totals: Float64Array, roll: number): number {
-  let lowest = 0;
-  let highest = totals.length - 1;
-
-  while (lowest < highest) {
-    const middle = (lowest + highest) >> 1;
-
-    if (totals[middle] < roll) lowest = middle + 1;
-    else highest = middle;
-  }
-
-  return lowest;
-}
-
-/** A float as a half float's bits: values here are positive or tiny, so the smallest flush to zero */
-const floatBits = new Float32Array(1);
-const intBits = new Uint32Array(floatBits.buffer);
-
-function toHalf(value: number): number {
-  floatBits[0] = value;
-
-  const bits = intBits[0];
-  const exponent = ((bits >>> 23) & 0xff) - 112;
-
-  if (exponent <= 0) return 0;
-
-  return ((bits >>> 16) & 0x8000) | ((exponent << 10) + (((bits & 0x7fffff) + 0x1000) >> 13));
 }
 
 /** mulberry32: small, fast and seeded, so every run grows the same tree */
 let randomState = 0;
-
-function seedRandom(seed: number): void {
-  randomState = seed | 0;
-}
 
 function random(): number {
   randomState = (randomState + 0x6d2b79f5) | 0;
