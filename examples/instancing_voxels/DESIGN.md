@@ -235,7 +235,7 @@ Pane rows, in controls.ts:
 
 - Tool: dig or build. Brush radius, 1 to 8 blocks. Block: the colour to build with.
 - Culling folder: Freeze cull keeps the main camera's last cull while you orbit, so the dropped pages show as holes. Tint chunks colours each chunk.
-- Scene folder: Clouds, 0 to 6, which adds and removes volume nodes. Corner shading, 0 to 1.
+- Scene folder: Clouds, 0 to 6, which adds and removes volume nodes. Corner shading, 0 to 1. Merge faces, on by default, to compare quads and pages with one quad per face.
 - Numbers folder, read-only: chunks, quads, share of quads drawn, GPU memory, last remesh in milliseconds, draw calls.
 - A button that rebuilds the island.
 
@@ -331,3 +331,28 @@ Things this design assumes from reading, in the order the build meets them:
 ## Results
 
 For the build to fill in: quads and pages before and after merging, one chunk's remesh time, bytes on the GPU, the bench verdicts with their session ids, and the machine.
+
+### Merging (step 9)
+
+On an M-series Mac in Chrome, WebGPU and WebGL alike. Two merge rules, each measured against one quad per face on the same blocks:
+
+| Blocks                 | Meshing                                    | Quads  | Pages | Remesh, 128 chunks |
+| ---------------------- | ------------------------------------------ | ------ | ----- | ------------------ |
+| Island and two clouds  | One quad per face                          | 89,492 | 2,984 | 45.0 ms            |
+| Island and two clouds  | Merged, all four corners shaded alike only | 75,203 | 2,527 | 62.6 ms            |
+| Island alone           | One quad per face                          | 84,438 | 2,811 | 45.8 ms            |
+| Island alone (shipped) | Merged along any axis shading is flat on   | 61,043 | 2,075 | 63.9 ms            |
+
+The first rule, as the design pictured it, joined only faces with all four corners shaded alike, and cut quads by 16%. Almost every face on this terrain sits on a one-block terrace, so its shading changes across it. The rule that shipped lets a face grow along any axis its shading doesn't change along, which joins the shaded strip at the foot of each step into one long quad: 28% fewer quads and 26% fewer pages, for 40% more remesh time (0.36 to 0.50 ms a chunk). Page fill stays at 92 to 94%. Merged and unmerged frames differ in 135 of 2.88 million pixels (76 on WebGL), single pixels on the seams where a merged quad meets smaller ones.
+
+Frame time, rendered and waited on with `onSubmittedWorkDone`, 2560 × 1440: 1.77 ms unmerged and 1.66 ms merged in one run, so about 6%. Runs of the same setting after a reload spread from 1.66 to 1.89 ms, so that is a hint, not a verdict; the bench in step 12 measures it properly.
+
+Page size, merged, with two clouds (63,886 quads):
+
+| Quads a page | Pages | Fill | GPU memory | Frame   |
+| ------------ | ----- | ---- | ---------- | ------- |
+| 16           | 4,167 | 96%  | 1,157 KB   | 1.67 ms |
+| 32           | 2,175 | 92%  | 1,093 KB   | 1.89 ms |
+| 64           | 1,196 | 84%  | 1,061 KB   | 1.70 ms |
+
+The frame times sit inside the reload spread, so page size doesn't show in frame time at this scale. 32 stays: half the pages of 16 for the cull to walk, and 8 points fuller than 64.

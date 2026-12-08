@@ -1,10 +1,16 @@
 /**
- * One chunk's blocks to quads: a quad for each face of a solid block whose neighbour that way is empty
+ * One chunk's blocks to quads: a quad for each face of a solid block whose neighbour that way is empty, with runs of
+ * alike faces merged into one rectangle
  *
  * A quad is two `u32` words and no vertices. Word 0 holds its block in the chunk (5 bits each of x, y and z), its
  * width and height less one (5 bits each) and a bit that flips its diagonal; word 1 holds its colour as the screen
  * shows it (8 bits each of red, green and blue) and its corner shading (2 bits a corner). The vertex stage builds the
  * four corners from those bits and the face table.
+ *
+ * Merging is greedy, slice by slice: a face grows along its first axis while the next face matches, then along its
+ * second while the whole row matches. Faces match when they have the same colour and the same corner shading. Shading
+ * interpolates across a quad, so a face grows only along an axis its shading doesn't change along: open ground both
+ * ways, the shaded strip along the foot of a step along the step, and a face shaded at one corner not at all.
  */
 
 import { CHUNK_SIZE, VOXEL_FACES } from './voxelFaces';
@@ -18,6 +24,8 @@ const STRIDE = [1, PAD * PAD, PAD];
 const MAX_FACE_QUADS = CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE;
 
 const padded = new Uint8Array(PAD * PAD * PAD);
+/** One slice's faces that can merge, by place: colour and shade as in a quad's word 1, 0 for none or one written */
+const mask = new Uint32Array(CHUNK_SIZE * CHUNK_SIZE);
 /** A face's local coordinates, refilled per face */
 const local = [0, 0, 0];
 
@@ -54,7 +62,10 @@ function copyPadded(volume: VoxelVolume, chunkX: number, chunkY: number, chunkZ:
   return solid;
 }
 
-/** Meshes one chunk into `out`, one quad per visible face; `palette` holds each block type's colour as 0xrrggbb */
+/**
+ * Meshes one chunk into `out`; `palette` holds each block type's colour as 0xrrggbb. With `merge` off, every face is a
+ * quad of its own.
+ */
 export function meshChunk(
   volume: VoxelVolume,
   chunkX: number,
@@ -62,6 +73,7 @@ export function meshChunk(
   chunkZ: number,
   palette: Uint32Array,
   out: ChunkMesh,
+  merge = true,
 ): ChunkMesh {
   out.counts.fill(0);
   if (copyPadded(volume, chunkX, chunkY, chunkZ) === 0) return out;
@@ -84,6 +96,7 @@ export function meshChunk(
           const p = local[0] + 1 + STRIDE[1] * (local[1] + 1) + PAD * (local[2] + 1);
           const type = padded[p];
 
+          mask[j * CHUNK_SIZE + i] = 0;
           if (!type || padded[p + toFront]) continue;
 
           const front = p + toFront;
@@ -95,19 +108,70 @@ export function meshChunk(
           const shade1 = cornerShade(u1, v0, padded[front + alongU - alongV] ? 1 : 0);
           const shade2 = cornerShade(u1, v1, padded[front + alongU + alongV] ? 1 : 0);
           const shade3 = cornerShade(u0, v1, padded[front - alongU + alongV] ? 1 : 0);
+          const colour = (palette[type] | (shade0 << 24) | (shade1 << 26) | (shade2 << 28) | (shade3 << 30)) >>> 0;
+
+          // A face whose shading is flat along an axis waits in the mask to be merged; the rest are written now, 1 × 1.
+          if (merge && ((shade0 === shade1 && shade3 === shade2) || (shade0 === shade3 && shade1 === shade2))) {
+            mask[j * CHUNK_SIZE + i] = colour;
+            continue;
+          }
+
           // The diagonal joins the brighter pair, so a dark corner shades a triangle rather than a streak.
           const flip = shade0 + shade2 < shade1 + shade3 ? 1 : 0;
 
           quads[count * 2] = local[0] | (local[1] << 5) | (local[2] << 10) | (flip << 25);
-          quads[count * 2 + 1] =
-            (palette[type] | (shade0 << 24) | (shade1 << 26) | (shade2 << 28) | (shade3 << 30)) >>> 0;
+          quads[count * 2 + 1] = colour;
           count++;
         }
       }
+
+      if (merge) count = mergeSlice(quads, count, first, second);
     }
 
     out.counts[f] = count;
   }
 
   return out;
+}
+
+/** Writes the mask's faces as few rectangles as the greedy walk finds, after `count` quads; returns the new count */
+function mergeSlice(quads: Uint32Array, count: number, first: number, second: number): number {
+  for (let j = 0; j < CHUNK_SIZE; j++) {
+    for (let i = 0; i < CHUNK_SIZE;) {
+      const colour = mask[j * CHUNK_SIZE + i];
+
+      if (!colour) {
+        i++;
+        continue;
+      }
+
+      // Shades 0 and 1 sit at the face's low edge along its second axis, 3 and 2 at the high one.
+      const shades = colour >>> 24;
+      const flatAlongFirst = (shades & 3) === ((shades >> 2) & 3) && ((shades >> 6) & 3) === ((shades >> 4) & 3);
+      const flatAlongSecond = (shades & 3) === ((shades >> 6) & 3) && ((shades >> 2) & 3) === ((shades >> 4) & 3);
+      let width = 1;
+
+      while (flatAlongFirst && i + width < CHUNK_SIZE && mask[j * CHUNK_SIZE + i + width] === colour) width++;
+
+      let height = 1;
+
+      grow: while (flatAlongSecond && j + height < CHUNK_SIZE) {
+        const row = (j + height) * CHUNK_SIZE + i;
+
+        for (let k = 0; k < width; k++) if (mask[row + k] !== colour) break grow;
+        height++;
+      }
+
+      for (let h = 0; h < height; h++) mask.fill(0, (j + h) * CHUNK_SIZE + i, (j + h) * CHUNK_SIZE + i + width);
+
+      local[first] = i;
+      local[second] = j;
+      quads[count * 2] = local[0] | (local[1] << 5) | (local[2] << 10) | ((width - 1) << 15) | ((height - 1) << 20);
+      quads[count * 2 + 1] = colour;
+      count++;
+      i += width;
+    }
+  }
+
+  return count;
 }

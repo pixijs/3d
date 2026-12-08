@@ -100,6 +100,7 @@ export class VoxelPipe implements DrawPipe {
   private _backend: VoxelBackend | null = null;
   private _shaders: Partial<Record<number, Shader>> = {};
   private _drawCalls = 0;
+  private _mergeFaces = true;
 
   constructor({ material, palette, castShadow = false }: VoxelPipeOptions) {
     this.material = material;
@@ -113,6 +114,16 @@ export class VoxelPipe implements DrawPipe {
   }
 
   /** Chunks across every volume the pipe draws */
+  /** Whether alike faces merge into one quad; changing it meshes every volume again */
+  public get mergeFaces(): boolean {
+    return this._mergeFaces;
+  }
+  public set mergeFaces(value: boolean) {
+    if (value === this._mergeFaces) return;
+    this._mergeFaces = value;
+    for (const record of this._records) record.volume.markAllDirty();
+  }
+
   public get chunkCount(): number {
     let count = 0;
 
@@ -268,7 +279,7 @@ export class VoxelPipe implements DrawPipe {
         const z = Math.floor(chunk / volume.chunksX) % volume.chunksZ;
         const y = Math.floor(chunk / (volume.chunksX * volume.chunksZ));
 
-        meshChunk(volume, x, y, z, this._palette, this._mesh);
+        meshChunk(volume, x, y, z, this._palette, this._mesh, this._mergeFaces);
         this.pages.writeChunk(record.heads, chunk, x, y, z, record.row, this._mesh);
         chunks++;
       }

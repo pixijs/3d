@@ -113,6 +113,8 @@ export function createControls({ pane, voxels, island, clouds }: ControlsOptions
     .addBinding(clouds, 'count', { label: 'Clouds', min: 0, max: 6, step: 1 })
     .on('change', (e) => clouds.set(e.value));
   scene.addBinding(voxels, 'cornerShading', { label: 'Corner shading', min: 0, max: 1 });
+  // Off, every face is a quad of its own: watch Quads and Pages below.
+  scene.addBinding(voxels, 'mergeFaces', { label: 'Merge faces' });
 
   const culling = pane.addFolder({ title: 'Culling' });
 
