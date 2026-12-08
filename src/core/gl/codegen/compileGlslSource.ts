@@ -1,12 +1,15 @@
 import { warn } from 'pixi.js';
 
-import type { InstanceDataLayout } from '../../batcher/instanceDataLayout';
 import { DEFAULT_OUTPUT_LOCATIONS } from '../../shader/codegen/collectFragmentOutputs';
 import { compileShader } from '../../shader/compileShader';
 import { resolveShaderBits } from '../../shader/resolveShaderBits';
 import type { ShaderBit } from '../../shader/ShaderBit';
 import type { ShaderBitTemplate } from '../../shader/ShaderBitTemplate';
-import type { ShaderCompilerContext, ShaderCompilerPlugin } from '../../shader/ShaderCompilerPlugin';
+import type {
+  ShaderCompileInputs,
+  ShaderCompilerContext,
+  ShaderCompilerPlugin,
+} from '../../shader/ShaderCompilerPlugin';
 import { glslAttributesPlugin } from './glslAttributesPlugin';
 import { glslBindingsPlugin } from './glslBindingsPlugin';
 import { glslFragmentOutputsPlugin } from './glslFragmentOutputsPlugin';
@@ -52,7 +55,7 @@ interface CompileGlslOptions extends CompileGlslSourceOptions {
   extraPlugins?: ShaderCompilerPlugin[];
   /** The drawing pipe's plugins, after `extraPlugins` and before the defaults, so the defaults collect what they add */
   pipePlugins?: readonly ShaderCompilerPlugin[];
-  instanceLayout?: InstanceDataLayout;
+  inputs?: ShaderCompileInputs;
   outputLocations?: readonly string[];
 }
 
@@ -66,7 +69,7 @@ export function compileGlslSource(options: CompileGlslOptions): CompileGlslResul
     template,
     extraPlugins = [],
     pipePlugins = [],
-    instanceLayout,
+    inputs = {},
     outputLocations = DEFAULT_OUTPUT_LOCATIONS,
     ...glslOptions
   } = options;
@@ -91,7 +94,7 @@ export function compileGlslSource(options: CompileGlslOptions): CompileGlslResul
     data: {},
     stage: 'vertex',
     glslOptions,
-    instanceLayout,
+    inputs,
     outputLocations,
   };
   const vertex = compileShader(vertexContext, plugins);
@@ -105,7 +108,7 @@ export function compileGlslSource(options: CompileGlslOptions): CompileGlslResul
     data: vertexContext.data,
     stage: 'fragment',
     glslOptions,
-    instanceLayout,
+    inputs,
     outputLocations,
   };
   const fragment = compileShader(fragmentContext, plugins);

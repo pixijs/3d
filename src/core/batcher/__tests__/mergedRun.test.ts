@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { MERGE_THRESHOLD } from '~/core/batcher/batchConstants';
 import type { DrawCommandList } from '~/core/batcher/DrawCommandList';
+import { MeshPipeGl } from '~/core/gl/MeshPipeGl';
 import { MeshPipeGpu } from '~/core/gpu/MeshPipeGpu';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
@@ -16,10 +17,6 @@ import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
 
 const SIZE = 128;
-
-function mergedShaderOf(cache: { shader: unknown; mergedShader: unknown }, preference: 'webgl' | 'webgpu') {
-  return preference === 'webgl' ? cache.shader : cache.mergedShader;
-}
 
 function commandsOf(list: DrawCommandList) {
   return list.commands.slice(0, list.count);
@@ -114,6 +111,8 @@ function differingPixels(a: Uint8ClampedArray, b: Uint8ClampedArray, tolerance: 
 }
 
 for (const preference of ['webgl', 'webgpu'] as const) {
+  const meshPipeClass = preference === 'webgpu' ? MeshPipeGpu : MeshPipeGl;
+
   describe(`merged runs (${preference})`, () => {
     it('draws a run of more materials than the threshold as one command, with the first material’s merged group and the merged shader', async () => {
       const app = await getApp<Renderer>({
@@ -145,11 +144,9 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         );
 
         const cache = meshes[0]._passCache[bit];
-        expect(mergedShaderOf(cache, preference), 'compiled on first use').not.toBeNull();
-        expect(cmd.shader).toBe(mergedShaderOf(cache, preference));
-        expect(cmd.shader === cache.shader, 'WebGL draws its pass shader, WebGPU a second one').toBe(
-          preference === 'webgl',
-        );
+        expect(cache.mergedShader, 'compiled on first use').not.toBeNull();
+        expect(cmd.shader).toBe(cache.mergedShader);
+        expect(cmd.shader, 'a second shader beside the pass shader').not.toBe(cache.shader);
 
         const drawn = centreRowColors(pixels);
         expect(drawn.length, 'every instance read its own material row').toBe(count);
@@ -164,89 +161,83 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       }
     });
 
-    it.runIf(preference === 'webgpu')(
-      'draws a run of threshold-many materials as a command per material, and never compiles a merged shader',
-      async () => {
-        const app = await getApp<Renderer>({
-          id: `merged-run-at-${preference}`,
-          appOptions: { preference, width: SIZE, height: SIZE },
-        });
+    it('draws a run of threshold-many materials as a command per material, and never compiles a merged shader', async () => {
+      const app = await getApp<Renderer>({
+        id: `merged-run-at-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE },
+      });
 
-        const ensureMergedShader = vi.spyOn(MeshPipeGpu.prototype, 'ensureMergedShader');
+      const ensureMergedShader = vi.spyOn(meshPipeClass.prototype, 'ensureMergedShader');
 
-        try {
-          const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
-          app.stage.addChild(view3d);
-          view3d.camera.position.set(0, 0, 6);
+      try {
+        const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
+        app.stage.addChild(view3d);
+        view3d.camera.position.set(0, 0, 6);
 
-          const count = MERGE_THRESHOLD;
-          const meshes = cubeRow(view3d, count);
-          app.render();
+        const count = MERGE_THRESHOLD;
+        const meshes = cubeRow(view3d, count);
+        app.render();
 
-          const bit = RenderPassBit.OPAQUE;
-          const list = view3d._meshPipe.sceneBatch.drawLists[bit];
-          const commands = commandsOf(list.commandList);
-          expect(commands.length).toBe(count);
-          for (const cmd of commands) {
-            expect(meshes.some((mesh) => mesh.material._getBindGroup() === cmd.batchBindGroup)).toBe(true);
-            expect(cmd.shader).toBe(meshes[0]._passCache[bit].shader);
-          }
-          expect(ensureMergedShader).not.toHaveBeenCalled();
-          expect(meshes[0]._passCache[bit].mergedShader).toBeNull();
-        } finally {
-          ensureMergedShader.mockRestore();
-          app.destroy();
+        const bit = RenderPassBit.OPAQUE;
+        const list = view3d._meshPipe.sceneBatch.drawLists[bit];
+        const commands = commandsOf(list.commandList);
+        expect(commands.length).toBe(count);
+        for (const cmd of commands) {
+          expect(meshes.some((mesh) => mesh.material._getBindGroup() === cmd.batchBindGroup)).toBe(true);
+          expect(cmd.shader).toBe(meshes[0]._passCache[bit].shader);
         }
-      },
-    );
+        expect(ensureMergedShader).not.toHaveBeenCalled();
+        expect(meshes[0]._passCache[bit].mergedShader).toBeNull();
+      } finally {
+        ensureMergedShader.mockRestore();
+        app.destroy();
+      }
+    });
 
-    it.runIf(preference === 'webgpu')(
-      'turns from a command per material to one command when the run grows past the threshold',
-      async () => {
-        const app = await getApp<Renderer>({
-          id: `merged-run-boundary-${preference}`,
-          appOptions: { preference, width: SIZE, height: SIZE },
+    it('turns from a command per material to one command when the run grows past the threshold', async () => {
+      const app = await getApp<Renderer>({
+        id: `merged-run-boundary-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE },
+      });
+
+      try {
+        const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
+        app.stage.addChild(view3d);
+        view3d.camera.position.set(0, 0, 6);
+
+        const geometry = new CubeGeometry({ width: 0.6, height: 0.6, depth: 0.6 });
+        cubeRow(view3d, MERGE_THRESHOLD, undefined, geometry);
+        app.render();
+
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
+        expect(list.commandList.count, 'exactly the threshold: direct').toBe(MERGE_THRESHOLD);
+
+        const extra = new Mesh3D({
+          geometry,
+          material: new FlatMaterial({ baseColor: 0xffffff }),
+          castShadow: false,
         });
+        extra.position.set(0, 1, 0);
+        view3d.root.addChild(extra);
+        app.render();
+        view3d._meshPipe.sceneBatch.invalidateDrawCaches();
+        app.render();
 
-        try {
-          const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
-          app.stage.addChild(view3d);
-          view3d.camera.position.set(0, 0, 6);
+        expect(list.commandList.count, 'one past the threshold: merged').toBe(1);
+        expect(list.drawData.drawCalls[1]).toBe(MERGE_THRESHOLD + 1);
 
-          const geometry = new CubeGeometry({ width: 0.6, height: 0.6, depth: 0.6 });
-          cubeRow(view3d, MERGE_THRESHOLD, undefined, geometry);
-          app.render();
+        view3d.root.removeChild(extra);
+        app.render();
+        expect(list.commandList.count, 'a removal keeps the merged command, edited').toBe(1);
+        expect(list.drawData.drawCalls[1]).toBe(MERGE_THRESHOLD);
 
-          const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
-          expect(list.commandList.count, 'exactly the threshold: direct').toBe(MERGE_THRESHOLD);
-
-          const extra = new Mesh3D({
-            geometry,
-            material: new FlatMaterial({ baseColor: 0xffffff }),
-            castShadow: false,
-          });
-          extra.position.set(0, 1, 0);
-          view3d.root.addChild(extra);
-          app.render();
-          view3d._meshPipe.sceneBatch.invalidateDrawCaches();
-          app.render();
-
-          expect(list.commandList.count, 'one past the threshold: merged').toBe(1);
-          expect(list.drawData.drawCalls[1]).toBe(MERGE_THRESHOLD + 1);
-
-          view3d.root.removeChild(extra);
-          app.render();
-          expect(list.commandList.count, 'a removal keeps the merged command, edited').toBe(1);
-          expect(list.drawData.drawCalls[1]).toBe(MERGE_THRESHOLD);
-
-          view3d._meshPipe.sceneBatch.invalidateDrawCaches();
-          app.render();
-          expect(list.commandList.count, 'back at the threshold, a rebuild draws direct again').toBe(MERGE_THRESHOLD);
-        } finally {
-          app.destroy();
-        }
-      },
-    );
+        view3d._meshPipe.sceneBatch.invalidateDrawCaches();
+        app.render();
+        expect(list.commandList.count, 'back at the threshold, a rebuild draws direct again').toBe(MERGE_THRESHOLD);
+      } finally {
+        app.destroy();
+      }
+    });
 
     it('merges a run that starts with many rows of one material and then meets more materials than the threshold', async () => {
       const app = await getApp<Renderer>({
@@ -292,7 +283,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         );
         const firstRow = list.view.items[list.view.indices[0]];
         expect(firstRow.material, 'a head row sorts first').toBe(headMaterial);
-        expect(commands[0].shader).toBe(mergedShaderOf(firstRow._passCache[bit], preference));
+        expect(commands[0].shader).toBe(firstRow._passCache[bit].mergedShader);
 
         const drawn = centreRowColors(pixels);
         expect(drawn.length, 'the head and every tail material reached the canvas').toBe(slots);
@@ -304,57 +295,52 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       }
     });
 
-    it.runIf(preference === 'webgpu')(
-      'keeps no rewound command: the list holds the other runs’ commands and the one merged command',
-      async () => {
-        const app = await getApp<Renderer>({
-          id: `merged-run-rewind-${preference}`,
-          appOptions: { preference, width: SIZE, height: SIZE },
-        });
+    it('keeps no rewound command: the list holds the other runs’ commands and the one merged command', async () => {
+      const app = await getApp<Renderer>({
+        id: `merged-run-rewind-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE },
+      });
 
-        try {
-          const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
-          app.stage.addChild(view3d);
-          view3d.camera.position.set(0, 0, 6);
+      try {
+        const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
+        app.stage.addChild(view3d);
+        view3d.camera.position.set(0, 0, 6);
 
-          const geometries = [0, 1, 2].map(() => new CubeGeometry({ width: 0.6, height: 0.6, depth: 0.6 }));
-          const before = cubeRow(view3d, 2, undefined, geometries[0]);
-          const mergedRun = cubeRow(view3d, MERGE_THRESHOLD + 1, undefined, geometries[1]);
-          const after = cubeRow(view3d, 2, undefined, geometries[2]);
-          for (const mesh of [...before, ...after]) mesh.position.y = 1;
-          app.render();
+        const geometries = [0, 1, 2].map(() => new CubeGeometry({ width: 0.6, height: 0.6, depth: 0.6 }));
+        const before = cubeRow(view3d, 2, undefined, geometries[0]);
+        const mergedRun = cubeRow(view3d, MERGE_THRESHOLD + 1, undefined, geometries[1]);
+        const after = cubeRow(view3d, 2, undefined, geometries[2]);
+        for (const mesh of [...before, ...after]) mesh.position.y = 1;
+        app.render();
 
-          const bit = RenderPassBit.OPAQUE;
-          const list = view3d._meshPipe.sceneBatch.drawLists[bit];
-          const commands = commandsOf(list.commandList);
-          const drawCalls = list.drawData.drawCalls;
-          expect(commands.length, 'two direct, one merged, two direct').toBe(5);
+        const bit = RenderPassBit.OPAQUE;
+        const list = view3d._meshPipe.sceneBatch.drawLists[bit];
+        const commands = commandsOf(list.commandList);
+        const drawCalls = list.drawData.drawCalls;
+        expect(commands.length, 'two direct, one merged, two direct').toBe(5);
 
-          const total = before.length + mergedRun.length + after.length;
-          let next = 0;
-          for (let c = 0; c < commands.length; c++) {
-            expect(drawCalls[c * 5 + 4], `command ${c} starts where the one before ended`).toBe(next);
-            next += drawCalls[c * 5 + 1];
-          }
-          expect(next, 'the commands cover every row once').toBe(total);
-
-          const direct = [before[0], before[1], null, after[0], after[1]];
-          for (let c = 0; c < commands.length; c++) {
-            const mesh = direct[c];
-            if (!mesh) continue;
-            expect(commands[c].batchBindGroup, `command ${c} binds its own material`).toBe(
-              mesh.material._getBindGroup(),
-            );
-            expect(commands[c].shader).toBe(mesh._passCache[bit].shader);
-          }
-          expect(commands[2].batchBindGroup).toBe(mergedRun[0].material._getMergedBindGroup());
-          expect(commands[2].shader).toBe(mergedShaderOf(mergedRun[0]._passCache[bit], preference));
-          expect(drawCalls[2 * 5 + 1]).toBe(mergedRun.length);
-        } finally {
-          app.destroy();
+        const total = before.length + mergedRun.length + after.length;
+        let next = 0;
+        for (let c = 0; c < commands.length; c++) {
+          expect(drawCalls[c * 5 + 4], `command ${c} starts where the one before ended`).toBe(next);
+          next += drawCalls[c * 5 + 1];
         }
-      },
-    );
+        expect(next, 'the commands cover every row once').toBe(total);
+
+        const direct = [before[0], before[1], null, after[0], after[1]];
+        for (let c = 0; c < commands.length; c++) {
+          const mesh = direct[c];
+          if (!mesh) continue;
+          expect(commands[c].batchBindGroup, `command ${c} binds its own material`).toBe(mesh.material._getBindGroup());
+          expect(commands[c].shader).toBe(mesh._passCache[bit].shader);
+        }
+        expect(commands[2].batchBindGroup).toBe(mergedRun[0].material._getMergedBindGroup());
+        expect(commands[2].shader).toBe(mergedRun[0]._passCache[bit].mergedShader);
+        expect(drawCalls[2 * 5 + 1]).toBe(mergedRun.length);
+      } finally {
+        app.destroy();
+      }
+    });
 
     it('splits one geometry’s run at a texture-set change, even when both halves are over the threshold', async () => {
       const app = await getApp<Renderer>({
@@ -433,134 +419,91 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       }
     });
 
-    it.runIf(preference === 'webgpu')(
-      'merges a distance-sorted run of two materials once their changes need more commands than the threshold',
-      async () => {
-        const app = await getApp<Renderer>({
-          id: `merged-run-alternating-${preference}`,
-          appOptions: { preference, width: SIZE, height: SIZE, backgroundColor: 0x000000 },
-        });
+    it('merges a distance-sorted run of two materials once their changes need more commands than the threshold', async () => {
+      const app = await getApp<Renderer>({
+        id: `merged-run-alternating-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE, backgroundColor: 0x000000 },
+      });
 
-        try {
-          const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
-          app.stage.addChild(view3d);
-          view3d.camera.position.set(0, 0, 10);
+      try {
+        const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
+        app.stage.addChild(view3d);
+        view3d.camera.position.set(0, 0, 10);
 
-          const geometry = new CubeGeometry({ width: 0.4, height: 0.4, depth: 0.4 });
-          const materials = [0xff0000, 0x0000ff].map(
-            (baseColor) => new FlatMaterial({ baseColor, alphaMode: 'blend' }),
-          );
-          const addRow = (i: number) => {
-            const mesh = new Mesh3D({ geometry, material: materials[i % 2], castShadow: false });
-            mesh.position.set((i - MERGE_THRESHOLD / 2) * 0.5, 0, -i * 0.6);
-            view3d.root.addChild(mesh);
-          };
-          for (let i = 0; i < MERGE_THRESHOLD; i++) addRow(i);
-          app.render();
+        const geometry = new CubeGeometry({ width: 0.4, height: 0.4, depth: 0.4 });
+        const materials = [0xff0000, 0x0000ff].map((baseColor) => new FlatMaterial({ baseColor, alphaMode: 'blend' }));
+        const addRow = (i: number) => {
+          const mesh = new Mesh3D({ geometry, material: materials[i % 2], castShadow: false });
+          mesh.position.set((i - MERGE_THRESHOLD / 2) * 0.5, 0, -i * 0.6);
+          view3d.root.addChild(mesh);
+        };
+        for (let i = 0; i < MERGE_THRESHOLD; i++) addRow(i);
+        app.render();
 
-          const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.TRANSPARENT];
-          let commands = commandsOf(list.commandList);
-          expect(commands.length, 'threshold-many changes: a command per change, no merge').toBe(MERGE_THRESHOLD);
-          expect(commands.every((cmd) => materials.some((m) => m._getBindGroup() === cmd.batchBindGroup))).toBe(true);
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.TRANSPARENT];
+        let commands = commandsOf(list.commandList);
+        expect(commands.length, 'threshold-many changes: a command per change, no merge').toBe(MERGE_THRESHOLD);
+        expect(commands.every((cmd) => materials.some((m) => m._getBindGroup() === cmd.batchBindGroup))).toBe(true);
 
-          addRow(MERGE_THRESHOLD);
-          app.render();
+        addRow(MERGE_THRESHOLD);
+        app.render();
 
-          commands = commandsOf(list.commandList);
-          expect(commands.length, 'one change more: the two materials draw as one merged command').toBe(1);
-          expect(materials.some((m) => m._getMergedBindGroup() === commands[0].batchBindGroup)).toBe(true);
-        } finally {
-          app.destroy();
+        commands = commandsOf(list.commandList);
+        expect(commands.length, 'one change more: the two materials draw as one merged command').toBe(1);
+        expect(materials.some((m) => m._getMergedBindGroup() === commands[0].batchBindGroup)).toBe(true);
+      } finally {
+        app.destroy();
+      }
+    });
+
+    it('draws a merged distance-sorted run of two blended materials back to front, each in its own colour', async () => {
+      const app = await getApp<Renderer>({
+        id: `merged-run-blend-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE, backgroundColor: 0x000000 },
+      });
+
+      try {
+        const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
+        app.stage.addChild(view3d);
+        view3d.camera.position.set(0, 0, 8);
+
+        const geometry = new CubeGeometry({ width: 0.6, height: 0.6, depth: 0.6 });
+        const materials = [0xff0000, 0x0000ff].map(
+          (baseColor) => new FlatMaterial({ baseColor, alpha: 0.5, alphaMode: 'blend' }),
+        );
+        const count = MERGE_THRESHOLD + 2;
+        for (let i = count - 1; i >= 0; i--) {
+          const mesh = new Mesh3D({ geometry, material: materials[i % 2], castShadow: false });
+          mesh.position.z = i * 0.2;
+          view3d.root.addChild(mesh);
         }
-      },
-    );
+        const pixels = await renderFrame(app);
 
-    it.runIf(preference === 'webgl')(
-      'draws every run of a material pass merged from its first row, a lone material included',
-      async () => {
-        const app = await getApp<Renderer>({
-          id: `merged-run-webgl-always-${preference}`,
-          appOptions: { preference, width: SIZE, height: SIZE },
-        });
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.TRANSPARENT];
+        const commands = commandsOf(list.commandList);
+        expect(commands.length, 'the overlapping rows draw as one command').toBe(1);
+        expect(commands[0].merged).toBe(true);
+        expect(list.drawData.drawCalls[1], 'the instance count is every row').toBe(count);
 
-        try {
-          const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
-          app.stage.addChild(view3d);
-          view3d.camera.position.set(0, 0, 6);
-
-          const bit = RenderPassBit.OPAQUE;
-          const meshes = cubeRow(view3d, 3);
-          app.render();
-
-          const list = view3d._meshPipe.sceneBatch.drawLists[bit];
-          let commands = commandsOf(list.commandList);
-          expect(commands.length, 'three materials on one geometry: one command').toBe(1);
-          expect(commands[0].batchBindGroup).toBe(meshes[0].material._getMergedBindGroup());
-          expect(commands[0].shader).toBe(meshes[0]._passCache[bit].shader);
-
-          for (const mesh of meshes.slice(1)) mesh.removeFromParent();
-          app.render();
-
-          commands = commandsOf(list.commandList);
-          expect(commands.length, 'a lone material draws merged too').toBe(1);
-          expect(commands[0].batchBindGroup).toBe(meshes[0].material._getMergedBindGroup());
-          expect(commands[0].shader).toBe(meshes[0]._passCache[bit].shader);
-        } finally {
-          app.destroy();
-        }
-      },
-    );
-
-    it.runIf(preference === 'webgl')(
-      'draws a distance-sorted run of two blended materials as one command, back to front, each in its own colour',
-      async () => {
-        const app = await getApp<Renderer>({
-          id: `merged-run-webgl-blend-${preference}`,
-          appOptions: { preference, width: SIZE, height: SIZE, backgroundColor: 0x000000 },
-        });
-
-        try {
-          const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
-          app.stage.addChild(view3d);
-          view3d.camera.position.set(0, 0, 6);
-
-          const geometry = new CubeGeometry({ width: 0.6, height: 0.6, depth: 0.6 });
-          const materials = [0xff0000, 0x0000ff].map(
-            (baseColor) => new FlatMaterial({ baseColor, alpha: 0.5, alphaMode: 'blend' }),
-          );
-          const addRow = (i: number) => {
-            const mesh = new Mesh3D({ geometry, material: materials[i % 2], castShadow: false });
-            mesh.position.z = i * 0.6;
-            view3d.root.addChild(mesh);
-          };
-          for (let i = 3; i >= 0; i--) addRow(i);
-          const pixels = await renderFrame(app);
-
-          const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.TRANSPARENT];
-          const commands = commandsOf(list.commandList);
-          expect(commands.length, 'three material changes on one geometry: one command').toBe(1);
-          expect(list.drawData.drawCalls[1], 'the instance count is every row').toBe(4);
-          expect(materials.some((m) => m._getMergedBindGroup() === commands[0].batchBindGroup)).toBe(true);
-
-          const backToFront = 0x50009f;
-          const centre = ((SIZE / 2) * SIZE + SIZE / 2) * 4;
-          const drawn = (pixels[centre] << 16) | (pixels[centre + 1] << 8) | pixels[centre + 2];
-          expect(
-            closeColors(drawn, backToFront, 8),
-            `centre drew 0x${drawn.toString(16)}; back to front is 0x50009f, front to back 0x9f0050`,
-          ).toBe(true);
-        } finally {
-          app.destroy();
-        }
-      },
-    );
+        const backToFront = 0x5500aa;
+        const centre = ((SIZE / 2) * SIZE + SIZE / 2) * 4;
+        const drawn = (pixels[centre] << 16) | (pixels[centre + 1] << 8) | pixels[centre + 2];
+        expect(
+          closeColors(drawn, backToFront, 2),
+          `centre drew 0x${drawn.toString(16).padStart(6, '0')}; each row halves what is behind it and adds half its colour, so back to front ends on blue at 1/2 + 1/8 + ... = 2/3 (0xaa) and red at 1/4 + 1/16 + ... = 1/3 (0x55); front to back draws 0xaa0055`,
+        ).toBe(true);
+      } finally {
+        app.destroy();
+      }
+    });
 
     it('binds nothing and never asks for a merged shader in the shadow pass, whatever the run length', async () => {
       const app = await getApp<Renderer>({
         id: `merged-run-shadow-${preference}`,
         appOptions: { preference, width: SIZE, height: SIZE },
       });
-      const ensureMergedShader = vi.spyOn(MeshPipeGpu.prototype, 'ensureMergedShader');
+
+      const ensureMergedShader = vi.spyOn(meshPipeClass.prototype, 'ensureMergedShader');
 
       try {
         const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
@@ -587,76 +530,71 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
         const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
         expect(opaque.commandList.count, 'the material pass merges the same run').toBe(1);
-        expect(
-          ensureMergedShader.mock.calls.length,
-          'merged shaders asked for: once on WebGPU, by the material pass; WebGL has none to ask for',
-        ).toBe(preference === 'webgpu' ? 1 : 0);
+        expect(ensureMergedShader, 'only one merged shader is asked for').toHaveBeenCalledTimes(1);
+        expect(ensureMergedShader.mock.calls[0][2], 'by the opaque pass').toBe(view3d.passByBit[RenderPassBit.OPAQUE]);
       } finally {
         ensureMergedShader.mockRestore();
         app.destroy();
       }
     });
 
-    it.runIf(preference === 'webgpu')(
-      'draws a merged run of lit, textured materials as the same materials drawn direct',
-      async () => {
-        const app = await getApp<Renderer>({
-          id: `merged-run-equals-direct-${preference}`,
-          appOptions: { preference, width: SIZE, height: SIZE, backgroundColor: 0x000000 },
-        });
+    it('draws a merged run of lit, textured materials as the same materials drawn direct', async () => {
+      const app = await getApp<Renderer>({
+        id: `merged-run-equals-direct-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE, backgroundColor: 0x000000 },
+      });
 
-        try {
-          const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
-          app.stage.addChild(view3d);
-          view3d.camera.position.set(0, 0, 4);
-          const light = new DirectionalLight({ intensity: 3 });
-          light.rotation.set(-0.6, 0.5, 0);
-          view3d.root.addChild(light);
+      try {
+        const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
+        app.stage.addChild(view3d);
+        view3d.camera.position.set(0, 0, 4);
+        const light = new DirectionalLight({ intensity: 3 });
+        light.rotation.set(-0.6, 0.5, 0);
+        view3d.root.addChild(light);
 
-          const texture = cellTexture();
-          const geometry = new SphereGeometry({ radius: 0.35 });
-          const count = MERGE_THRESHOLD + 1;
-          const side = Math.ceil(Math.sqrt(MERGE_THRESHOLD));
-          const meshes = Array.from({ length: count }, (_, i) => {
-            const material = new Material3D({
-              baseColorTexture: texture,
-              baseColor: hueColor(i, count),
-              metallic: (i % 4) / 3,
-              roughness: 0.2 + (i >> 2) * 0.2,
-              emissive: { color: hueColor(count - 1 - i, count), strength: 0.2 },
-              uvTransform: new Matrix().translate(i / 16, 0),
-            });
-            const mesh = new Mesh3D({ geometry, material, castShadow: false });
-            mesh.position.set(((i % side) - (side - 1) / 2) * 0.9, (Math.floor(i / side) - (side - 1) / 2) * 0.9, 0);
-            view3d.root.addChild(mesh);
-
-            return mesh;
+        const texture = cellTexture();
+        const geometry = new SphereGeometry({ radius: 0.35 });
+        const count = MERGE_THRESHOLD + 1;
+        const side = Math.ceil(Math.sqrt(MERGE_THRESHOLD));
+        const meshes = Array.from({ length: count }, (_, i) => {
+          const material = new Material3D({
+            baseColorTexture: texture,
+            baseColor: hueColor(i, count),
+            metallic: (i % 4) / 3,
+            roughness: 0.2 + (i >> 2) * 0.2,
+            emissive: { color: hueColor(count - 1 - i, count), strength: 0.2 },
+            uvTransform: new Matrix().translate(i / 16, 0),
           });
-          const extra = meshes[MERGE_THRESHOLD];
-          extra.position.set(0, 0, 20);
+          const mesh = new Mesh3D({ geometry, material, castShadow: false });
+          mesh.position.set(((i % side) - (side - 1) / 2) * 0.9, (Math.floor(i / side) - (side - 1) / 2) * 0.9, 0);
+          view3d.root.addChild(mesh);
 
-          app.render();
-          const merged = await renderFrame(app);
-          const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
-          expect(list.commandList.count, 'one past the threshold: merged').toBe(1);
+          return mesh;
+        });
+        const extra = meshes[MERGE_THRESHOLD];
+        extra.position.set(0, 0, 20);
 
-          view3d.root.removeChild(extra);
-          view3d._meshPipe.sceneBatch.invalidateDrawCaches();
-          const direct = await renderFrame(app);
-          expect(list.commandList.count, 'at the threshold: a command per material').toBe(MERGE_THRESHOLD);
+        app.render();
+        const merged = await renderFrame(app);
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
+        expect(list.commandList.count, 'one past the threshold: merged').toBe(1);
 
-          const black = new Uint8ClampedArray(direct.length);
-          expect(differingPixels(direct, black, 0), 'the spheres drew').toBeGreaterThan((SIZE * SIZE) / 8);
-          const bound = { tolerance: 2, fewerThan: (SIZE * SIZE) / 256 };
-          expect(
-            differingPixels(merged, direct, bound.tolerance),
-            `pixels more than ${bound.tolerance} apart; WebGPU's compiler treats the uniform read and the texel-loaded read differently`,
-          ).toBeLessThan(bound.fewerThan);
-        } finally {
-          app.destroy();
-        }
-      },
-    );
+        view3d.root.removeChild(extra);
+        view3d._meshPipe.sceneBatch.invalidateDrawCaches();
+        const direct = await renderFrame(app);
+        expect(list.commandList.count, 'at the threshold: a command per material').toBe(MERGE_THRESHOLD);
+
+        const black = new Uint8ClampedArray(direct.length);
+        expect(differingPixels(direct, black, 0), 'the spheres drew').toBeGreaterThan((SIZE * SIZE) / 8);
+        const bound = { tolerance: 2, fewerThan: (SIZE * SIZE) / 256 };
+        expect(
+          differingPixels(merged, direct, bound.tolerance),
+          `pixels more than ${bound.tolerance} apart; WebGPU's compiler treats the uniform read and the texel-loaded read differently`,
+        ).toBeLessThan(bound.fewerThan);
+      } finally {
+        app.destroy();
+      }
+    });
 
     it('shows a material edit inside a merged run on the next frame', async () => {
       const app = await getApp<Renderer>({

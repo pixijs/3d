@@ -142,76 +142,42 @@ for (const preference of ['webgpu', 'webgl'] as const) {
   describe(`store uploads reach the GPU (${preference})`, () => {
     const appOptions = { preference, width: SIZE, height: SIZE, resolution: 1, backgroundColor: 0x000000 };
 
-    it.runIf(preference === 'webgpu')(
-      'a material changed after the first frame reaches the GPU through its row, and its neighbour keeps its row',
-      async () => {
-        const app = await getApp({ id: `store-upload-material-${preference}`, appOptions });
+    it('a material changed after the first frame reaches the GPU through its row, and its neighbour keeps its row', async () => {
+      const app = await getApp({ id: `store-upload-material-${preference}`, appOptions });
 
-        try {
-          const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE });
-          app.stage.addChild(view3d);
-          const { left, right } = twoCubes(view3d);
+      try {
+        const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE });
+        app.stage.addChild(view3d);
+        const { left, right } = twoCubes(view3d);
 
-          let pixels = await renderFrame(app);
-          expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
-          expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 0, 255]);
+        let pixels = await renderFrame(app);
+        expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
+        expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 0, 255]);
 
-          const store = materialStore(app);
-          const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
-          const commands = opaque.commands.slice(0, opaque.count);
-          expect(
-            commands.filter((cmd) => cmd.batchBindGroup === right._getBindGroup()).length,
-            'one command binds the material',
-          ).toBe(1);
-          expect(boundRow(right), "the command's group binds the store's row for it").toBe(
-            store.uniformResource(right),
-          );
-          expect(boundRow(left)).toBe(store.uniformResource(left));
-          expect(boundRow(left)).not.toBe(boundRow(right));
+        const store = materialStore(app);
+        const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
+        const commands = opaque.commands.slice(0, opaque.count);
+        expect(
+          commands.filter((cmd) => cmd.batchBindGroup === right._getBindGroup()).length,
+          'one command binds the material',
+        ).toBe(1);
+        expect(boundRow(right), "the command's group binds the store's row for it").toBe(store.uniformResource(right));
+        expect(boundRow(left)).toBe(store.uniformResource(left));
+        expect(boundRow(left)).not.toBe(boundRow(right));
 
-          right.baseColor = 0x00ff00;
-          pixels = await renderFrame(app);
+        right.baseColor = 0x00ff00;
+        pixels = await renderFrame(app);
 
-          expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
-          expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 255, 0]);
-          expect(bufferRow(boundRow(right), right), 'the row holds the change').toEqual(Array.from(right.data._f32));
-          expect(bufferRow(boundRow(left), left)).toEqual(Array.from(left.data._f32));
+        expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
+        expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 255, 0]);
+        expect(bufferRow(boundRow(right), right), 'the row holds the change').toEqual(Array.from(right.data._f32));
+        expect(bufferRow(boundRow(left), left)).toEqual(Array.from(left.data._f32));
 
-          view3d.destroy({ children: true });
-        } finally {
-          app.destroy();
-        }
-      },
-    );
-
-    it.runIf(preference === 'webgl')(
-      'a material changed after the first frame reaches the GPU through the store texture of a merged draw',
-      async () => {
-        const app = await getApp({ id: `store-upload-material-merged-${preference}`, appOptions });
-
-        try {
-          const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE });
-          app.stage.addChild(view3d);
-          const { right } = twoCubes(view3d);
-
-          let pixels = await renderFrame(app);
-          expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
-          expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 0, 255]);
-          const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
-          expect(opaque.count, 'both materials draw as one merged command').toBe(1);
-
-          right.baseColor = 0x00ff00;
-          pixels = await renderFrame(app);
-
-          expect(rgbAt(pixels, SIZE, 21, 32), 'the neighbour keeps its row').toEqual([255, 0, 0]);
-          expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 255, 0]);
-
-          view3d.destroy({ children: true });
-        } finally {
-          app.destroy();
-        }
-      },
-    );
+        view3d.destroy({ children: true });
+      } finally {
+        app.destroy();
+      }
+    });
 
     it('growth after the first frame keeps what the stores held and takes new writes', async () => {
       const app = await getApp({ id: `store-upload-growth-${preference}`, appOptions });
@@ -603,7 +569,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 }
 
 describe('uniform rows on WebGL', () => {
-  it('two materials dirty in one frame mark one span but never reach a GL uniform buffer, and draw their new colours from the store texture', async () => {
+  it('two materials dirty in one frame upload their rows as one span to the GL uniform buffer, and draw their new colours', async () => {
     const app = await getApp<WebGLRenderer>({
       id: 'store-upload-gl-row-span',
       appOptions: { preference: 'webgl', width: SIZE, height: SIZE, resolution: 1, backgroundColor: 0x000000 },
@@ -635,8 +601,8 @@ describe('uniform rows on WebGL', () => {
       expect(update.mock.calls, 'one span from the lower row to the end of the higher').toEqual([[span, low]]);
       expect(
         sub.mock.calls.filter((call) => call[0] === gl.UNIFORM_BUFFER && call[1] === low && call[4] === span / 4),
-        'nothing binds the rows as a uniform block on WebGL, so nothing uploads them',
-      ).toHaveLength(0);
+        'both rows upload as one span',
+      ).toHaveLength(1);
       expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([0, 255, 0]);
       expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([255, 255, 0]);
 

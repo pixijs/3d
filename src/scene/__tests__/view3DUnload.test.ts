@@ -243,8 +243,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const buffers = dynamicGeometry.buffers;
 
         expect(captures(opaque).has(texture.source), 'the list captures what the material binds').toBe(true);
-        const materialGroup =
-          preference === 'webgl' ? textured.material._getMergedBindGroup() : textured.material._getBindGroup();
+        const materialGroup = textured.material._getBindGroup();
         const commands = opaque.commands.slice(0, opaque.count);
         expect(commands.some((cmd) => cmd.batchBindGroup === materialGroup)).toBe(true);
         expect(buffers.map((b) => captures(opaque).has(b))).toEqual(buffers.map(() => true));
@@ -289,8 +288,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           commands.some((cmd) => cmd.batchBindGroup === mesh.material._getMergedBindGroup()),
         );
         expect(bound, 'the run draws merged, bound to one of its materials’ merged groups').toBeDefined();
-        const mergedShader =
-          preference === 'webgl' ? bound!._passCache[bit].shader : bound!._passCache[bit].mergedShader;
+        const mergedShader = bound!._passCache[bit].mergedShader;
         expect(mergedShader).not.toBeNull();
         expect(commands.some((cmd) => cmd.shader === mergedShader)).toBe(true);
         expect(captures(opaque).has(texture.source), 'the list captures what the merged draw binds').toBe(true);
@@ -312,11 +310,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           'the run draws merged again',
         ).toBe(true);
         expect(
-          rebuilt.some(
-            (cmd) =>
-              cmd.shader ===
-              (preference === 'webgl' ? bound!._passCache[bit].shader : bound!._passCache[bit].mergedShader),
-          ),
+          rebuilt.some((cmd) => cmd.shader === bound!._passCache[bit].mergedShader),
           'the merged shader comes back from the renderer’s cache',
         ).toBe(true);
         expect(captures(opaque).has(texture.source)).toBe(true);

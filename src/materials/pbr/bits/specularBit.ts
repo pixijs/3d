@@ -20,7 +20,7 @@ export const specularBit: ShaderBit = {
     fragment: {
       material: /*wgsl*/ `
   {
-    let specTex = sampleSpecular(input.vUV);
+    let specTex = sampleSpecular(specularUV);
     let specTexStraight = specTex.rgb / max(specTex.a, 0.001);
     let specTexColor = pow(specTexStraight, vec3<f32>(2.2));
     let specColor = material.specularParams.rgb * specTexColor;
@@ -42,7 +42,7 @@ export const specularBit: ShaderBit = {
     fragment: {
       material: /*glsl*/ `
   {
-    vec4 specTex = sampleSpecular(vUV);
+    vec4 specTex = sampleSpecular(specularUV);
     vec3 specTexStraight = specTex.rgb / max(specTex.a, 0.001);
     vec3 specTexColor = pow(specTexStraight, vec3(2.2));
     vec3 specColor = material.specularParams.rgb * specTexColor;

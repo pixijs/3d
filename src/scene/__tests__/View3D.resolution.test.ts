@@ -10,9 +10,9 @@ import type { ColorHandle, ResourceHandle } from '~/core/render-graph/ResourceHa
 import { DepthClearPass } from '~/core/render-passes/depth-clear/DepthClearPass';
 import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import type { RenderSession } from '~/core/render-passes/RenderSession';
+import { DepthOfFieldEffect } from '~/extras/post-processing/effects/DepthOfFieldEffect';
 import { MotionBlurEffect } from '~/extras/post-processing/effects/MotionBlurEffect';
 import { SsaoEffect } from '~/extras/post-processing/effects/SsaoEffect';
-import { TiltShiftEffect } from '~/extras/post-processing/effects/TiltShiftEffect';
 import { TintEffect } from '~/extras/post-processing/effects/TintEffect';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
@@ -78,6 +78,15 @@ class ProbeSceneTextures extends Pass3D {
         graph.createColor({ label: 'probeOwn' }),
       ),
     );
+  }
+}
+
+class ProbeHalfTexture extends Pass3D {
+  public readonly stage = 'afterTransparent';
+  public probe: SizeProbe | null = null;
+
+  public build(graph: RenderGraph): void {
+    this.probe = graph.addPass(new SizeProbe({}, graph.createColor({ resolutionScale: 0.5, label: 'probeHalf' })));
   }
 }
 
@@ -243,6 +252,21 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       expect(probe.probe!.sizes.own, "a pass's own texture inherits the scene too").toEqual([SIZE, SIZE]);
     });
 
+    it("sizes a resolutionScale texture at that fraction of the view's resolution, live", async () => {
+      const probe = new ProbeHalfTexture();
+      await setup('half', { resolution: SCENE_RESOLUTION, passes: [probe] });
+      view3d.root.addChild(new AmbientLight({ intensity: 1 }), gridWall(gridTexture()));
+
+      await renderFrame(app);
+      expect(probe.probe!.sizes.own).toEqual([SCENE / 2, SCENE / 2]);
+
+      const graph = view3d._graph;
+      view3d.resolution = 1;
+      await renderFrame(app);
+      expect(view3d._graph, 'changing the number rebuilds nothing').toBe(graph);
+      expect(probe.probe!.sizes.own).toEqual([SIZE / 2, SIZE / 2]);
+    });
+
     it('covers the whole view, and stretches the edges without reading past the scene', async () => {
       await setup('edges', { resolution: SCENE_RESOLUTION });
       const material = new FlatMaterial({ baseColor: 0xff0000 });
@@ -404,26 +428,34 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       ).toBeLessThan(0.0075);
     });
 
-    for (const followed of [false, true]) {
-      it(`keeps tilt-shift's blur the same width on screen at half resolution, ${followed ? 'with an effect after it' : 'as the last effect'}`, async () => {
-        const tiltShift = new TiltShiftEffect({ focalDepth: 1000, focalNear: 0, focalFar: 1, maxBlur: 16 });
-        await setup(
-          `tilt-width-${followed}`,
-          { passes: followed ? [tiltShift, new TintEffect({ tint: 0xffffff })] : [tiltShift] },
-          BLUR_SIZE,
-        );
-        view3d.camera.useOrthographic(10, 0.1, 100);
-        view3d.camera.position.set(0, 0, 10);
-        view3d.root.addChild(leftHalfQuad());
+    for (const quality of ['high', 'low'] as const) {
+      for (const followed of [false, true]) {
+        it(`keeps depth of field's blur the same width on screen at half resolution, quality '${quality}', ${followed ? 'with an effect after it' : 'as the last effect'}`, async () => {
+          const depthOfField = new DepthOfFieldEffect({
+            focusDistance: 1000,
+            focusRange: 0,
+            focusFalloff: 1,
+            maxBlur: 16,
+            quality,
+          });
+          await setup(
+            `dof-width-${quality}-${followed}`,
+            { passes: followed ? [depthOfField, new TintEffect({ tint: 0xffffff })] : [depthOfField] },
+            BLUR_SIZE,
+          );
+          view3d.camera.useOrthographic(10, 0.1, 100);
+          view3d.camera.position.set(0, 0, 10);
+          view3d.root.addChild(leftHalfQuad());
 
-        view3d.resolution = DPR;
-        const full = blurredColumns(await renderFrame(app));
-        view3d.resolution = 1;
-        const half = blurredColumns(await renderFrame(app));
+          view3d.resolution = DPR;
+          const full = blurredColumns(await renderFrame(app));
+          view3d.resolution = 1;
+          const half = blurredColumns(await renderFrame(app));
 
-        expect(full, 'the blur spreads the edge').toBeGreaterThan(20);
-        expect(Math.abs(half - full), `${full} columns at full resolution, ${half} at half`).toBeLessThanOrEqual(4);
-      });
+          expect(full, 'the blur spreads the edge').toBeGreaterThan(20);
+          expect(Math.abs(half - full), `${full} columns at full resolution, ${half} at half`).toBeLessThanOrEqual(4);
+        });
+      }
     }
 
     it("caps a motion blur streak in the view's pixels, with an effect after it", async () => {

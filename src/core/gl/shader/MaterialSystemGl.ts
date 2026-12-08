@@ -22,12 +22,13 @@ import { decodeToLinearBit } from '../../shader/bits/decodeToLinearBit';
 import { doubleSidedNormalBit } from '../../shader/bits/doubleSidedNormalBit';
 import { flatShadingBit } from '../../shader/bits/flatShadingBit';
 import { firstBitReadingMaterial } from '../../shader/bits/materialBindingsBit';
+import type { MaterialShaderForm } from '../../shader/bits/materialBindingsBit';
 import { normalBit } from '../../shader/bits/normalBit';
 import { normalMappingBit } from '../../shader/bits/normalMappingBit';
 import { noShadowBit } from '../../shader/bits/noShadowBit';
 import { tangentNormalMappingBit } from '../../shader/bits/tangentNormalMappingBit';
 import { srgbEncodeBit } from '../../shader/bits/tonemapping/srgbEncodeBit';
-import { getUvsBit } from '../../shader/bits/uvsBit';
+import { getUvs1Bit, getUvsBit } from '../../shader/bits/uvsBit';
 import { vertexColorBit } from '../../shader/bits/vertexColorBit';
 import { assertNoInstanceReads, readsInstanceData } from '../../shader/codegen/instanceAccess';
 import { materialStructPackPlugin } from '../../shader/codegen/materialStructPackPlugin';
@@ -43,17 +44,16 @@ import { shadowBitsGl } from '../bits/shadowBitGl';
 import { compileGlslSource } from '../codegen/compileGlslSource';
 import type { CompileGlslSourceOptions } from '../codegen/compileGlslSource';
 import { materialTextureAccessPluginGl } from '../codegen/materialTextureAccessPluginGl';
+import { materialUniformAccessPluginGl } from '../codegen/materialUniformAccessPluginGl';
 import { globalBitGl } from './globalBitGl';
 import { createTexturesPluginGl } from './texturesPluginGl';
 
 const scratchDescriptor = new ShaderDescriptor({});
 
-/** WebGL compiles materials only in the merged form, since a direct form's uniform block rebinds per draw */
-const MATERIAL_PLUGINS: ShaderCompilerPlugin[] = [
-  materialStructPackPlugin,
-  materialTextureAccessPluginGl,
-  createTexturesPluginGl(),
-];
+const MATERIAL_PLUGINS: Record<MaterialShaderForm, ShaderCompilerPlugin[]> = {
+  direct: [materialStructPackPlugin, materialUniformAccessPluginGl, createTexturesPluginGl('direct')],
+  merged: [materialStructPackPlugin, materialTextureAccessPluginGl, createTexturesPluginGl('merged')],
+};
 
 /**
  * `{{source}}` takes a pipe's vertex stage, as `{{vertexSource}}` does in the WGSL template in `MaterialSystemGpu`;
@@ -180,7 +180,8 @@ export class MaterialSystemGl {
 
   /**
    * Compiles the shader that draws a material in one pass, with a vertex stage of your own, as
-   * {@link MaterialSystemGpu#compileMaterialShader} describes
+   * {@link MaterialSystemGpu#compileMaterialShader} describes. It is the merged form, which reads the material's row
+   * from the plain uniform `uMaterialRow`, as {@link MaterialSystemGl#bindMaterial | bindMaterial} sets it
    * @param material - The material to draw
    * @param passBit - The pass's bit, as {@link PipeDraw#passBit} gives it
    * @param session - The frame being drawn
@@ -209,7 +210,15 @@ export class MaterialSystemGl {
     store.update();
     session.globalBindGroup.setResource(store.texture.source, 'uMaterialStorage');
 
-    const { shader, bindsMaterial } = this.compileShader(bits, descriptor, material);
+    const { shader, bindsMaterial } = this.compileShader(
+      bits,
+      descriptor,
+      material,
+      undefined,
+      undefined,
+      undefined,
+      'merged',
+    );
 
     if (bindsMaterial) shader.groups[MATERIAL_GROUP] = material._getMergedBindGroup();
 
@@ -246,9 +255,10 @@ export class MaterialSystemGl {
   /**
    * Lists the pipe's bits first, which bring its stores and its vertex stage, and its trailing bits last, after the
    * descriptor's, as the mesh pipe's position, morph and skinning bits need. Every bit added here joins the cache
-   * key. A shader whose bits read the material gets its layout bit. The bit's name joins the key, so the material
-   * is checked only when the shader compiles. The pipe's plugins run after the material's and before the defaults,
-   * and don't join the key, as `MaterialSystemGpu.compileShader` says
+   * key. A shader whose bits read the material gets its layout bit. The bit's name and the form join the key, so the
+   * material is checked only when the shader compiles. The pipe's plugins run after the material's and before the
+   * defaults, and don't join the key, as `MaterialSystemGpu.compileShader` says. Names the program by the key, so
+   * pixi's compile error log lists the bits
    * @internal
    */
   public compileShader(
@@ -258,6 +268,7 @@ export class MaterialSystemGl {
     pipeTrailingBits?: readonly ShaderBit[],
     pipePlugins?: readonly ShaderCompilerPlugin[],
     instanceLayout?: InstanceDataLayout,
+    form: MaterialShaderForm = 'direct',
     glslOptions: CompileGlslSourceOptions = { useLocations: false },
   ): { shader: Shader; bindsMaterial: boolean } {
     const finalBits: ShaderBit[] = [...pipeBits];
@@ -279,9 +290,11 @@ export class MaterialSystemGl {
     const materialLayoutBit = material._materialLayoutBit;
     const readingBit = firstBitReadingMaterial(bits);
     const readsMaterial = readingBit >= 0;
+    let readsUv1 = false;
     for (let i = 0; i < bits.length; i++) {
       if (i === readingBit) finalBits.push(materialLayoutBit);
       finalBits.push(bits[i]);
+      readsUv1 ||= bits[i].interStage?.vUV1 !== undefined;
     }
     key += descriptor.keyGl;
 
@@ -295,7 +308,10 @@ export class MaterialSystemGl {
 
     if (instanceLayout && readsInstanceData(finalBits)) key += `|inst:${instanceLayout.key}`;
 
-    if (readsMaterial) key += `|${materialLayoutBit.name}`;
+    const textureUvSets = readsMaterial && readsUv1 ? material._textureUvSets : undefined;
+    if (textureUvSets) key += `|uvSets:${textureUvSets.join('')}`;
+
+    if (readsMaterial) key += `|${materialLayoutBit.name}|${form}`;
 
     let entry = this._shaderCache.get(key);
 
@@ -304,8 +320,8 @@ export class MaterialSystemGl {
         bits: finalBits,
         template: descriptor.template!,
         pipePlugins,
-        extraPlugins: readsMaterial ? MATERIAL_PLUGINS : undefined,
-        instanceLayout,
+        extraPlugins: readsMaterial ? MATERIAL_PLUGINS[form] : undefined,
+        inputs: { instanceLayout, textureUvSets },
         ...glslOptions,
         overrides: descriptor.overrides,
         outputLocations: descriptor.outputLocations,
@@ -320,7 +336,7 @@ export class MaterialSystemGl {
       }
 
       const shader = Shader.from({
-        gl,
+        gl: { ...gl, name: key },
         groups: {},
         overrides: descriptor.overrides,
         groupMap: gl.groupMap,
@@ -333,12 +349,12 @@ export class MaterialSystemGl {
   }
 
   /**
-   * Bits writing one slot run in list order: normal changes (flat shading, then the normal map), tint and billboard
-   * before the material's bits, `alphaOpaqueBit` after them, fog before tone mapping, and the pass's bits last. A
-   * pass's `level` then drops the bits above it, apart from the template's own. The pass's shader bits and the
-   * entry's `extraBits` go after, and are never dropped. `materialRowBit` is how the drawing pipe's vertex stage
-   * learns the material's row. `inputs` picks the bits that read the pipe's attributes; an attribute it leaves out
-   * gets no bit, since the pipe's own vertex stage sets that local.
+   * Bits writing one slot run in list order: normal changes (flat shading, then the normal map), tint, billboard, the
+   * geometry's bits, the material's bits, `alphaOpaqueBit`, fog, tone mapping, then the pass's output bits. A pass's
+   * `level` then drops the bits above it, apart from the template's own. The pass's shader bits and the entry's
+   * `extraBits` go after, and are never dropped. `materialRowBit` is how the drawing pipe's vertex stage learns the
+   * material's row. `inputs` picks the bits that read the pipe's attributes; an attribute it leaves out gets no bit,
+   * since the pipe's own vertex stage sets that local.
    * @returns `scratchDescriptor`, which the next call overwrites
    * @internal
    */
@@ -360,13 +376,16 @@ export class MaterialSystemGl {
     const templateBitCount = bitsGl.length;
 
     if (inputs?.normal) bitsGl.push(normalBit);
+    const uvSets = material._textureUvSets;
     if (inputs?.uv) bitsGl.push(getUvsBit(inputs.uv));
+    if (inputs?.uv1 && uvSets.includes(1)) bitsGl.push(getUvs1Bit(inputs.uv1));
     if (material.doubleSided) bitsGl.push(doubleSidedNormalBit);
     if (material.flatShading) bitsGl.push(flatShadingBit);
 
     const normalTexture = material.textures.normal;
     const hasTangent = !!inputs?.tangent;
-    if (normalTexture && normalTexture !== NORMAL_MAP && inputs?.uv) {
+    const normalHasUvs = !!inputs?.uv || (!!inputs?.uv1 && uvSets[material._slotByName.normal] === 1);
+    if (normalTexture && normalTexture !== NORMAL_MAP && normalHasUvs) {
       bitsGl.push(hasTangent ? tangentNormalMappingBit : normalMappingBit);
     }
 
@@ -377,6 +396,11 @@ export class MaterialSystemGl {
     const lit = material.lit;
 
     if (inputs?.billboard) bitsGl.push(inputs.billboard);
+
+    const shapeBits = inputs?.shapeBits;
+    if (shapeBits) {
+      for (let i = 0; i < shapeBits.length; i++) bitsGl.push(shapeBits[i]);
+    }
 
     for (let i = 0; i < materialDescriptor.bitsGl.length; i++) {
       const bit = materialDescriptor.bitsGl[i];

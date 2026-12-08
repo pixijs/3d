@@ -9,6 +9,7 @@ import type { ShaderBit } from '~/core/shader/ShaderBit';
 import type { ShaderBitTemplate } from '~/core/shader/ShaderBitTemplate';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { BaseMaterial3D } from '~/materials/BaseMaterial3D';
+import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Material3D } from '~/materials/pbr/Material3D';
 import type { Material3DData } from '~/materials/pbr/Material3D';
 import { MeshPass } from '~/post-processing/passes/MeshPass';
@@ -16,6 +17,7 @@ import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
 
 import { engineTemplateCopy } from '../../../../tests/scenes/helpers/engineTemplateCopy';
+import { solidTexture } from '../../../../tests/scenes/helpers/solidTexture';
 
 const SIZE = 128;
 
@@ -129,6 +131,96 @@ void main() {
 const wholeGreenBit: ShaderBit = {
   name: 'passLevelWholeGreen',
   attributes: { aNormal: 'float32x3' },
+};
+
+const worldSampleBit: ShaderBit = {
+  name: 'passLevelWorldSample',
+  textures: ['baseColor'],
+  interStage: { vWorld: 'vec3<f32>' },
+  gpu: {
+    vertex: { end: 'output.vWorld = worldPosition.xyz;' },
+    fragment: { material: 'colour = sampleBaseColor(input.vWorld.xy * 0.5 + 0.5);' },
+  },
+  gl: {
+    vertex: { end: 'vWorld = worldPosition.xyz;' },
+    fragment: { material: 'colour = sampleBaseColor(vWorld.xy * 0.5 + 0.5);' },
+  },
+};
+
+const materialSlotTemplateWithoutUv: ShaderBitTemplate = {
+  bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe', 'batch'],
+  gpu: `
+{{header}}
+{{textureGetters}}
+{{vertexHeader}}
+
+@vertex
+fn mainVertex(
+  input: VertexInput,
+  @builtin(instance_index) ii: u32,
+  @builtin(vertex_index) vid: u32
+) -> VertexOutput {
+  var output: VertexOutput;
+
+  var position: vec4<f32>;
+  var normal = vec3<f32>(0.0);
+  var tangent = vec3<f32>(0.0);
+
+  let renderable = uRenderableStorage[uRenderableInstanceStorage[ii].id];
+  var modelMatrix = uRenderableStorage[0].transform * renderable.transform;
+
+  {{vertexInput}}
+
+  let worldPosition = modelMatrix * position;
+  output.position = camera.uViewProjectionMatrix * worldPosition;
+
+  {{vertexEnd}}
+
+  return output;
+}
+
+@fragment
+fn mainFragment(input: FragmentInput) -> @location(0) vec4<f32> {
+  var colour = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+
+  {{fragmentMaterial}}
+
+  return colour;
+}
+`,
+  gl: {
+    vertex: `#version 300 es
+
+{{header}}
+{{textureGetters}}
+
+void main() {
+  mat4 modelMatrix;
+  vec4 position;
+  vec3 normal = vec3(0.0);
+  vec3 tangent = vec3(0.0);
+
+  {{input}}
+
+  vec4 worldPosition = modelMatrix * position;
+  gl_Position = uViewProjectionMatrix * worldPosition;
+
+  {{end}}
+}`,
+    fragment: `#version 300 es
+out vec4 fragColor;
+
+{{header}}
+{{textureGetters}}
+
+void main() {
+  vec4 colour = vec4(0.0, 0.0, 0.0, 1.0);
+
+  {{material}}
+
+  fragColor = colour;
+}`,
+  },
 };
 
 const gainTemplate = engineTemplateCopy('let templateGain = 0.5;', 'float templateGain = 0.5;');
@@ -348,6 +440,43 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const green = greenInMiddleRow(await renderFrame(app));
         expect(green.left, 'the whole shader drew the mesh where it sits').toBeGreaterThan(4);
         expect(green.right, "and took none of the material's bits, so the shape bit moved nothing").toBe(0);
+      } finally {
+        app.destroy();
+      }
+    });
+
+    it("draws a pass's own template that samples the material's texture without mesh UVs, and the mesh beside it", async () => {
+      const { app, view3d } = await greenPassView(preference, 'texture-template');
+
+      try {
+        const geometry = new CubeGeometry({ width: 1, height: 1, depth: 1 });
+        const sampling = {
+          bitsGpu: [worldSampleBit],
+          bitsGl: [instanceFetchBitGl, worldSampleBit],
+          template: materialSlotTemplateWithoutUv,
+        };
+        const textured = new Mesh3D({
+          geometry,
+          material: new Material3D({
+            baseColorTexture: solidTexture('#00ff00'),
+            passes: { green: { shaderDescriptor: sampling } },
+          }),
+        });
+        textured.disablePass('opaque');
+        textured.position.set(2, 0, 0);
+        const beside = new Mesh3D({ geometry, material: new FlatMaterial({ baseColor: 0xff0000 }) });
+        beside.position.set(-2, 0, 0);
+        view3d.root.addChild(textured, beside);
+
+        const pixels = await renderFrame(app);
+        expect(greenInMiddleRow(pixels).right, 'the template drew the green texture it samples').toBeGreaterThan(4);
+
+        const row = (SIZE / 2) * SIZE * 4;
+        let besideRed = 0;
+        for (let x = 0; x < SIZE / 2; x++) {
+          if (pixels[row + x * 4] > 200 && pixels[row + x * 4 + 1] < 60 && pixels[row + x * 4 + 2] < 60) besideRed++;
+        }
+        expect(besideRed, 'and the red mesh beside it, in the opaque pass, still drew').toBeGreaterThan(4);
       } finally {
         app.destroy();
       }

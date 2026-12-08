@@ -29,7 +29,7 @@ import { normalMappingBit } from '../../shader/bits/normalMappingBit';
 import { noShadowBit } from '../../shader/bits/noShadowBit';
 import { tangentNormalMappingBit } from '../../shader/bits/tangentNormalMappingBit';
 import { srgbEncodeBit } from '../../shader/bits/tonemapping/srgbEncodeBit';
-import { getUvsBit } from '../../shader/bits/uvsBit';
+import { getUvs1Bit, getUvsBit } from '../../shader/bits/uvsBit';
 import { vertexColorBit } from '../../shader/bits/vertexColorBit';
 import { assertNoInstanceReads, readsInstanceData } from '../../shader/codegen/instanceAccess';
 import { materialStructPackPlugin } from '../../shader/codegen/materialStructPackPlugin';
@@ -462,7 +462,8 @@ export class MaterialSystemGpu {
    * shader whose bits read the material gets its layout bit. The bit's name and the form join the key, so the
    * material is checked only when the shader compiles. The pipe's plugins run after the material's and before the
    * defaults, and don't join the key: the mesh pipe's instance reader, the only one, changes nothing for bits that read
-   * no instance data, and a shader whose bits do keys on the layout
+   * no instance data, and a shader whose bits do keys on the layout. Names the program by the key, so the browser's
+   * warning about the failed pipeline lists the bits
    * @internal
    */
   public compileShader(
@@ -493,9 +494,11 @@ export class MaterialSystemGpu {
     const materialLayoutBit = material._materialLayoutBit;
     const readingBit = firstBitReadingMaterial(bits);
     const readsMaterial = readingBit >= 0;
+    let readsUv1 = false;
     for (let i = 0; i < bits.length; i++) {
       if (i === readingBit) finalBits.push(materialLayoutBit);
       finalBits.push(bits[i]);
+      readsUv1 ||= bits[i].interStage?.vUV1 !== undefined;
     }
     key += descriptor.keyGpu;
 
@@ -509,6 +512,9 @@ export class MaterialSystemGpu {
 
     if (instanceLayout && readsInstanceData(finalBits)) key += `|inst:${instanceLayout.key}`;
 
+    const textureUvSets = readsMaterial && readsUv1 ? material._textureUvSets : undefined;
+    if (textureUvSets) key += `|uvSets:${textureUvSets.join('')}`;
+
     if (readsMaterial) key += `|${materialLayoutBit.name}|${form}`;
 
     let entry = this._shaderCache.get(key);
@@ -519,7 +525,7 @@ export class MaterialSystemGpu {
         template: descriptor.template!,
         pipePlugins,
         extraPlugins: readsMaterial ? MATERIAL_PLUGINS[form] : undefined,
-        instanceLayout,
+        inputs: { instanceLayout, textureUvSets },
         outputLocations: descriptor.outputLocations,
       });
 
@@ -538,7 +544,10 @@ export class MaterialSystemGpu {
         validateMaterialStruct(layout, material);
       }
 
-      entry = { shader: Shader.from({ gpu, overrides: descriptor.overrides }), bindsMaterial: readsMaterial };
+      entry = {
+        shader: Shader.from({ gpu: { ...gpu, name: key }, overrides: descriptor.overrides }),
+        bindsMaterial: readsMaterial,
+      };
       this._shaderCache.set(key, entry);
     }
 
@@ -546,8 +555,8 @@ export class MaterialSystemGpu {
   }
 
   /**
-   * Bits share slots and run in list order, so the order is load-bearing: normals settle before the
-   * material's bits, billboarding before fog, fog before tone mapping, and the pass's output bits go last.
+   * Bits share slots and run in list order, so the order is load-bearing: normals, billboard, the geometry's
+   * bits, the material's bits, fog, tone mapping, then the pass's output bits.
    * A pass's `level` then drops the bits above it, apart from the template's own. The pass's shader
    * bits and the entry's `extraBits` go after, and are never dropped. `inputs` picks the bits that read
    * the drawing pipe's attributes; an attribute it leaves out gets no bit, since the pipe's own vertex
@@ -572,7 +581,9 @@ export class MaterialSystemGpu {
     const templateBitCount = bitsGpu.length;
 
     if (inputs?.normal) bitsGpu.push(normalBit);
+    const uvSets = material._textureUvSets;
     if (inputs?.uv) bitsGpu.push(getUvsBit(inputs.uv));
+    if (inputs?.uv1 && uvSets.includes(1)) bitsGpu.push(getUvs1Bit(inputs.uv1));
     if (material.doubleSided) bitsGpu.push(doubleSidedNormalBit);
 
     if (material.flatShading) bitsGpu.push(flatShadingBit);
@@ -580,7 +591,8 @@ export class MaterialSystemGpu {
     const normalTexture = material.textures.normal;
     const hasTangent = !!inputs?.tangent;
 
-    if (normalTexture && normalTexture !== NORMAL_MAP && inputs?.uv) {
+    const normalHasUvs = !!inputs?.uv || (!!inputs?.uv1 && uvSets[material._slotByName.normal] === 1);
+    if (normalTexture && normalTexture !== NORMAL_MAP && normalHasUvs) {
       bitsGpu.push(hasTangent ? tangentNormalMappingBit : normalMappingBit);
     }
 
@@ -591,6 +603,11 @@ export class MaterialSystemGpu {
     const lit = material.lit;
 
     if (inputs?.billboard) bitsGpu.push(inputs.billboard);
+
+    const shapeBits = inputs?.shapeBits;
+    if (shapeBits) {
+      for (let i = 0; i < shapeBits.length; i++) bitsGpu.push(shapeBits[i]);
+    }
 
     for (let i = 0; i < materialDescriptor.bitsGpu.length; i++) {
       const bit = materialDescriptor.bitsGpu[i];

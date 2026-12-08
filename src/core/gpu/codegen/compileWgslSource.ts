@@ -1,13 +1,16 @@
 import { extractStructAndGroups, generateGpuLayoutGroups, ShaderStage } from 'pixi.js';
 
-import type { InstanceDataLayout } from '../../batcher/instanceDataLayout';
 import { DEFAULT_OUTPUT_LOCATIONS } from '../../shader/codegen/collectFragmentOutputs';
 import { bindingFields, bindingVisibility } from '../../shader/codegen/parseBindingType';
 import { compileShader } from '../../shader/compileShader';
 import { resolveShaderBits } from '../../shader/resolveShaderBits';
 import type { ShaderBit, StructDefinition } from '../../shader/ShaderBit';
 import type { ShaderBitTemplate } from '../../shader/ShaderBitTemplate';
-import type { ShaderCompilerContext, ShaderCompilerPlugin } from '../../shader/ShaderCompilerPlugin';
+import type {
+  ShaderCompileInputs,
+  ShaderCompilerContext,
+  ShaderCompilerPlugin,
+} from '../../shader/ShaderCompilerPlugin';
 import { wgslAttributesPlugin } from './wgslAttributesPlugin';
 import { wgslBindingsPlugin } from './wgslBindingsPlugin';
 import { wgslFragmentOutputsPlugin } from './wgslFragmentOutputsPlugin';
@@ -22,7 +25,7 @@ interface CompileWgslSourceOptions {
   extraPlugins?: ShaderCompilerPlugin[];
   /** The drawing pipe's plugins, after `extraPlugins` and before the defaults, so the defaults collect what they add */
   pipePlugins?: readonly ShaderCompilerPlugin[];
-  instanceLayout?: InstanceDataLayout;
+  inputs?: ShaderCompileInputs;
   outputLocations?: readonly string[];
 }
 
@@ -77,7 +80,7 @@ export function compileWgslSource(options: CompileWgslSourceOptions): CompileWgs
     template,
     extraPlugins = [],
     pipePlugins = [],
-    instanceLayout,
+    inputs = {},
     outputLocations = DEFAULT_OUTPUT_LOCATIONS,
   } = options;
   const defaultPlugins = [
@@ -98,7 +101,7 @@ export function compileWgslSource(options: CompileWgslSourceOptions): CompileWgs
     template,
     templateString: template.gpu!,
     data: {},
-    instanceLayout,
+    inputs,
     outputLocations,
   };
   const source = `${WGSL_DIRECTIVE}${compileShader(context, plugins)}`;

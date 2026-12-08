@@ -14,6 +14,7 @@ import {
   calculateDistancesFromWorldMatrix,
 } from '../render-passes/transparent/transparentSortUtils';
 import { instanceFetchMaterialBitGl } from '../shader/bits/instanceFetchBitGl';
+import type { MaterialShaderForm } from '../shader/bits/materialBindingsBit';
 import type { ShaderDescriptor } from '../shader/ShaderDescriptor';
 import { UINT_EMPTY } from '../textures/DefaultTextures';
 import type { MeshPipeSharedGl } from './MeshPipeSharedGl';
@@ -62,6 +63,7 @@ export class MeshPipeGl implements MeshPipeBackend {
     batch: Mesh3DBatch,
     pass: RenderPass,
     ownDescriptor: ShaderDescriptor | undefined,
+    form: MaterialShaderForm = 'direct',
   ): { shader: Shader; bindsMaterial: boolean } {
     const material3d = this._renderer.material3d;
     const material = mesh.material;
@@ -84,7 +86,20 @@ export class MeshPipeGl implements MeshPipeBackend {
       meshPipeTrailingBitsGl(mesh),
       meshPipePluginsGl,
       batch.instanceStoreBuffer?.layout,
+      form,
     );
+  }
+
+  /** Call after the mesh pipe has built the mesh's entry for `pass` this frame */
+  public ensureMergedShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass): Shader {
+    const cache = mesh._passCache[pass.bit];
+    if (cache.mergedShader) return cache.mergedShader;
+
+    const materialEntry = mesh.material._passes[pass.bit];
+    const ownDescriptor = (materialEntry && materialEntry.shaderDescriptor) || pass.descriptor?.shaderDescriptor;
+    cache.mergedShader = this.compilePassShader(mesh, batch, pass, ownDescriptor, 'merged').shader;
+
+    return cache.mergedShader;
   }
 
   /**
@@ -151,6 +166,9 @@ export class MeshPipeGl implements MeshPipeBackend {
           list: list,
           globalBindGroup: session.globalBindGroup,
           passBit,
+          batch,
+          view3d,
+          meshPipe: this,
         });
       }
 

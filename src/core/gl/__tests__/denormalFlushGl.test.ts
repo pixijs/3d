@@ -2,7 +2,10 @@ import { getApp, readCanvasPixels } from '@test-utils';
 import type { WebGLRenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
+import { MERGE_THRESHOLD } from '~/core/batcher/batchConstants';
+import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { integerFieldsBit } from '~/core/shader/__tests__/integerFieldsBit';
+import type { ShaderBit } from '~/core/shader/ShaderBit';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Geometry3D } from '~/geometry/Geometry3D';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
@@ -29,8 +32,16 @@ function simulateDenormalFlush(renderer: WebGLRenderer): void {
   };
 }
 
+function addFillersBehindCamera(view3d: View3D, count: number, geometry: Geometry3D, extraBits?: ShaderBit[]): void {
+  for (let i = 0; i < count; i++) {
+    const filler = new Mesh3D({ geometry, material: new FlatMaterial({ extraBits }) });
+    filler.position.z = view3d.camera.position.z + 10;
+    view3d.root.addChild(filler);
+  }
+}
+
 describe('WebGL on a GPU that flushes denormal texel fetches', () => {
-  it('draws every mesh with its own material', async () => {
+  it('draws every mesh of a merged run with its own material', async () => {
     const app = await getApp<WebGLRenderer>({
       id: 'denormal-flush-materials',
       appOptions: { preference: 'webgl', width: 240, height: 80, backgroundColor: 0x000000 },
@@ -42,14 +53,20 @@ describe('WebGL on a GPU that flushes denormal texel fetches', () => {
       app.stage.addChild(view3d);
       view3d.camera.position.set(0, 0, 6);
 
+      const geometry = new SphereGeometry();
       const colours = [0xff0000, 0x00ff00, 0x0000ff];
       colours.forEach((baseColor, i) => {
-        const mesh = new Mesh3D({ geometry: new SphereGeometry(), material: new FlatMaterial({ baseColor }) });
+        const mesh = new Mesh3D({ geometry, material: new FlatMaterial({ baseColor }) });
         mesh.position.set((i - 1) * 2.4, 0, 0);
         view3d.root.addChild(mesh);
       });
+      addFillersBehindCamera(view3d, MERGE_THRESHOLD, geometry);
 
       app.render();
+
+      const { commandList } = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      expect(commandList.count, 'the spheres and the fillers draw as one command').toBe(1);
+      expect(commandList.commands[0].merged, 'merged, so each mesh reads its material from the store').toBe(true);
 
       const pixels = readCanvasPixels(app.canvas);
       const counts = [0, 0, 0];
@@ -116,9 +133,12 @@ describe('WebGL on a GPU that flushes denormal texel fetches', () => {
     }
   });
 
-  it('reads integer material fields exactly', async () => {
+  it.each([
+    { form: 'direct', fillers: 0 },
+    { form: 'merged', fillers: MERGE_THRESHOLD },
+  ])('reads integer material fields exactly in a $form draw', async ({ form, fillers }) => {
     const app = await getApp<WebGLRenderer>({
-      id: 'denormal-flush-integer-fields',
+      id: `denormal-flush-integer-fields-${form}`,
       appOptions: { preference: 'webgl', width: 64, height: 64, backgroundColor: 0x000000 },
     });
     try {
@@ -131,11 +151,17 @@ describe('WebGL on a GPU that flushes denormal texel fetches', () => {
       const material = new FlatMaterial({ baseColor: 0xffffff, extraBits: [integerFieldsBit] });
       material.data.flags = 3;
       material.data.offset = -2;
-      view3d.root.addChild(new Mesh3D({ geometry: new CubeGeometry({ width: 1, height: 1, depth: 1 }), material }));
+      const geometry = new CubeGeometry({ width: 1, height: 1, depth: 1 });
+      view3d.root.addChild(new Mesh3D({ geometry, material }));
+      addFillersBehindCamera(view3d, fillers, geometry, [integerFieldsBit]);
 
       const centre = () => readCanvasPixels(app.canvas, 32, 32, 1, 1);
 
       app.render();
+      const { commandList } = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      expect(commandList.count, 'the cube and any fillers draw as one command').toBe(1);
+      expect(commandList.commands[0].merged, `the command is ${form}`).toBe(form === 'merged');
+
       const [red, green] = centre();
       expect(red, 'flags reads 3, whose bit pattern is a denormal float').toBeGreaterThan(200);
       expect(green, 'offset reads -2, through the signed conversion').toBeGreaterThan(200);

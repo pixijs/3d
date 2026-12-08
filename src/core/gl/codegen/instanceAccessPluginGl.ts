@@ -64,7 +64,7 @@ export const instanceAccessPluginGl: ShaderCompilerPlugin = {
   collectData(context): void {
     if (!readsInstanceData(context.bits)) return;
 
-    const access = resolveInstanceAccess(context.bits, 'gl', context.instanceLayout, context.template);
+    const access = resolveInstanceAccess(context.bits, 'gl', context.inputs.instanceLayout, context.template);
 
     context.bits = [...context.bits, createInstanceAccessBitGl(access)];
   },

@@ -16,6 +16,7 @@ export * from './codegen/glslStageSlotsPlugin';
 export * from './codegen/glslStructAccessor';
 export * from './codegen/instanceAccessPluginGl';
 export * from './codegen/materialTextureAccessPluginGl';
+export * from './codegen/materialUniformAccessPluginGl';
 export * from './codegen/wgslToGlsl';
 export * from './LightingSystemGl';
 export * from './Mesh3DBatcherGl';

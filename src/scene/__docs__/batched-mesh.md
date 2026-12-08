@@ -50,7 +50,7 @@ view3d.root.addChild(forest);
 - **An object made of parts**, such as a trunk and a crown, takes a slot per part, so count parts when you size the batch. A part's matrix is the object's matrix times the part's offset on the object. {@link Matrix4#multiply | tree.multiply(offset, part)} writes it into `part`, and the part turns and scales with the tree.
 - **Moving, turning or hiding the `BatchedMesh3D`** does the same to every slot at once. On WebGPU, though, `'blend'` slots can overlap in the wrong order once the batch or a parent moves, turns or scales. Keep a batch of them at the origin, unturned and unscaled, and place the slots with their matrices.
 
-Slots can mix geometries and materials, and they share draw calls by the same rules as meshes. [What makes a draw call](../../__docs__/concepts/performance.md#draw-calls) lists those rules. A slot has no `tint` like a 2D sprite's, and changing a material changes every slot that uses it. To recolour one slot, give it another material with {@link BatchedMesh3D#setMaterialAt | setMaterialAt}, which on WebGPU costs a draw call per material. Or give it [a value of your own](#instance-data), which keeps one draw call.
+Slots can mix geometries and materials, and they share draw calls by the same rules as meshes. [What makes a draw call](../../__docs__/concepts/performance.md#draw-calls) lists those rules. A slot has no `tint` like a 2D sprite's, and changing a material changes every slot that uses it. To recolour one slot, give it another material with {@link BatchedMesh3D#setMaterialAt | setMaterialAt}, which can cost a draw call per material. Or give it [a value of your own](#instance-data), which keeps one draw call.
 
 ## Moving slots
 

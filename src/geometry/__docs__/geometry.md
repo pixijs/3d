@@ -1,6 +1,6 @@
 ---
 title: Geometry
-description: The nine built-in shapes and how textures map onto them, building a shape from your own vertex arrays, editing a geometry's vertices, and querying its triangles.
+description: The nine built-in shapes and how textures map onto them, building a shape from your own vertex arrays, editing a geometry's vertices or moving them in the shader, and querying its triangles.
 category: geometry
 ---
 
@@ -98,7 +98,32 @@ const outline = new Geometry3D({
 view3d.root.addChild(new Mesh3D({ geometry: outline, material: new FlatMaterial() }));
 ```
 
-Lines are one pixel wide on both WebGL and WebGPU. For a thicker line, build a strip of triangles.
+Lines are one pixel wide on both WebGL and WebGPU. For a wider line, use a [ribbon](#ribbons).
+
+### Ribbons
+
+A {@link RibbonGeometry}, from `@pixi/3d/extras`, draws a line of points as a strip that turns to face the camera. By default its {@link RibbonGeometryOptions#width | width} is in the units of its points and scales with the mesh. Set {@link RibbonGeometryOptions#widthUnits | widthUnits} to `'pixels'` for a width in pixels on screen. Use it for paths, trails, cables, hair and fibres. Any material draws it, and a lit one shades it as a round cord:
+
+```ts
+import { Material3D, Mesh3D } from '@pixi/3d';
+import { RibbonGeometry } from '@pixi/3d/extras';
+
+const points: number[] = [];
+for (let i = 0; i <= 64; i++) points.push(Math.cos(i * 0.3), i * 0.05, Math.sin(i * 0.3));
+
+const ribbon = new RibbonGeometry({ points, width: 0.08 });
+const spring = new Mesh3D({ geometry: ribbon, material: new Material3D({ baseColor: 0xe72264 }), parent: view3d.root });
+```
+
+The CPU builds the strip once: two vertices at each point, holding the line's direction there and the width. A shader bit in the ribbon's [`extraBits`](#moving-vertices-in-the-shader) pushes them apart across the line, square to the direction to the camera, each time the ribbon draws, so the strip never shows its edge. The shadow pass runs the same step facing the light, so a ribbon casts a shadow its own width. A pixel width means nothing to a light, whose shadow map has pixels of its own, so turn {@link Mesh3D#castShadow | castShadow} off on a pixel ribbon.
+
+- **Many lines.** {@link RibbonGeometryOptions#pointsPerLine | pointsPerLine} splits the points into lines, so thousands of strands draw as one mesh.
+- **Per point.** `width` takes one number per point to taper the line. {@link RibbonGeometryOptions#colors | colors} takes an RGBA colour per point, and {@link RibbonGeometryOptions#pointAttributes | pointAttributes} any data of your own, which a shader bit reads as a vertex attribute, as [Vertex colours and custom attributes](/3d/examples?example=geometry_vertex-data) shows. Each point's values go to both of its vertices.
+- **In a shader bit.** The ribbon's UVs hold the distance along the line in `x` and run from 0 on one edge to 1 on the other in `y`. A bit's [fragment code](../../extras/__docs__/custom-materials.md#adding-your-own-shader-code) can read them to draw dashes or a soft edge. The attribute `aRibbon` holds the line's direction in `xyz`, in local space and not normalised, and the width in `w`, negative on the first edge.
+- **Moving points.** On a ribbon built with {@link RibbonGeometryOptions#dynamic | dynamic} set to `true`, {@link RibbonGeometry#setPoints | setPoints} moves every point and keeps the widths and colours, as often as every frame for a trail. A ribbon built without it copies its points on its first frame, so build a new one for a new shape.
+- **Corners.** The width runs square to the line's average direction at each point, so a sharp turn draws narrower. Add points either side of a corner to keep it full.
+
+[Ribbons](/3d/examples?example=geometry_ribbons) draws a ribbon of each `widthUnits` side by side: the `'world'` one thins with distance and the `'pixels'` one keeps its width on screen.
 
 ### Vertex colours
 
@@ -160,18 +185,49 @@ For a shape that changes every frame, such as a trail or a rope, build the geome
 ```ts
 import { FlatMaterial, Geometry3D, Mesh3D } from '@pixi/3d';
 
-const ribbon = new Geometry3D({ positions: new Float32Array(32 * 3 * 3), dynamic: true });
+const strip = new Geometry3D({ positions: new Float32Array(32 * 3 * 3), dynamic: true });
 
 // The camera sees a strip from both sides, and it has no normals to light it, so draw it unlit and double-sided
-const trail = new Mesh3D({ geometry: ribbon, material: new FlatMaterial({ doubleSided: true }), castShadow: false });
+const trail = new Mesh3D({ geometry: strip, material: new FlatMaterial({ doubleSided: true }), castShadow: false });
 
 view3d.root.addChild(trail);
 
 app.ticker.add(() => {
-  writeRibbon(ribbon.positions); // your code: the x, y and z of three corners per triangle
-  ribbon.attributes.aPosition.buffer.update();
+  writeStrip(strip.positions); // your code: the x, y and z of three corners per triangle
+  strip.attributes.aPosition.buffer.update();
 });
 ```
+
+For a trail drawn as a wide line through points, build a [ribbon](#ribbons) with `dynamic: true` instead, and call {@link RibbonGeometry#setPoints | setPoints} each frame.
+
+## Moving vertices in the shader
+
+Some shapes need a step in the vertex shader to look right, such as grass that sways in the wind. A {@link ShaderBit} can do that step, as [Adding your own shader code](../../extras/__docs__/custom-materials.md#adding-your-own-shader-code) shows. On a material it works only for meshes with that material. Pass the bit in the geometry's {@link Geometry3DOptions#extraBits | extraBits} instead, and any material draws the geometry with it:
+
+```ts
+import { FlatMaterial, Geometry3D, Material3D, Mesh3D } from '@pixi/3d';
+import type { ShaderBit } from '@pixi/3d';
+
+const swayBit: ShaderBit = {
+  name: 'grassSway',
+  level: 'shape',
+  // A vertex sways further the higher it is, so keep the blades' roots at y = 0; uTime counts seconds
+  gpu: { vertex: { beforeTransform: 'position.x += sin(global.uTime + position.z) * 0.1 * position.y;' } },
+  gl: { vertex: { beforeTransform: 'position.x += sin(uTime + position.z) * 0.1 * position.y;' } },
+};
+
+const grass = new Geometry3D({ positions, normals, indices, extraBits: [swayBit] });
+
+const lit = new Mesh3D({ geometry: grass, material: new Material3D({ baseColor: 0x5a8f3c }) });
+const unlit = new Mesh3D({ geometry: grass, material: new FlatMaterial({ baseColor: 0x5a8f3c }) });
+
+unlit.position.x = 2; // in the same place, one would hide the other
+view3d.root.addChild(lit, unlit); // both sway
+```
+
+A geometry bit says only where the surface is, and the material still decides its colour. So each bit has `level: 'shape'` and puts its code only in vertex slots and `header`. It declares no `material` bindings and no `textures`, since those belong to a material and a geometry is shared between materials. It reads per-vertex values from an attribute it declares instead, such as `aColor1`, which {@link Geometry3DOptions#colors1 | colors1} fills. It can also read a {@link BatchedMesh3D} slot's `instance` fields, and then only a batch with those fields in its {@link BatchedMesh3DOptions#instanceData | instanceData} draws the geometry. The bits are fixed once the geometry is built. The glTF loader builds a model's geometries without bits, so give a loaded model's materials the bit instead, with {@link BaseMaterial3D#clone | clone}.
+
+Shadows and outlines follow the bits, as they follow any bit with `level: 'shape'`. Culling still uses the geometry's bounds, and so does the [shadow box](../../scene/__docs__/shadows.md#shadow-bounds) that a directional light fits around the casters by default. So pass a {@link Geometry3DOptions#bounds3D | bounds3D} that holds every place the bit can move a vertex to.
 
 ## Querying a mesh's triangles
 

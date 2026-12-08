@@ -170,9 +170,9 @@ export interface RenderGraphOptions {
    * A pass must then draw it onto {@link RenderGraph#defaultColor}, as an {@link OutputPass} does.
    * Leave it and `sceneDepth` out to draw the scene straight into the view's target.
    */
-  sceneColor?: Omit<TransientTextureOptions, 'resolution'>;
+  sceneColor?: Omit<TransientTextureOptions, 'resolution' | 'resolutionScale'>;
   /** Depth for {@link RenderGraphOptions#sceneColor}; give both or neither, with the same size and `antialias` */
-  sceneDepth?: Omit<TransientTextureOptions, 'resolution'>;
+  sceneDepth?: Omit<TransientTextureOptions, 'resolution' | 'resolutionScale'>;
   /**
    * Scene outputs the scene passes write beside the scene colour, at its size; passes reach them
    * with {@link RenderGraph#getSceneOutput}. Needs `sceneColor`, or the constructor throws. With a
@@ -256,7 +256,7 @@ export class RenderGraph {
   private readonly _sceneOutputsByName = new Map<string, SceneOutputEntry>();
   private readonly _clearValueById: Record<number, RgbaArray> = Object.create(null);
   /** `null` when the scene draws straight into the view's target */
-  private readonly _sceneColorOptions: Omit<TransientTextureOptions, 'resolution'> | null;
+  private readonly _sceneColorOptions: Omit<TransientTextureOptions, 'resolution' | 'resolutionScale'> | null;
   /** The colour of the target the view draws into, such as the canvas: where the final picture goes */
   public readonly defaultColor: ColorHandle;
   /** Depth paired with {@link RenderGraph#defaultColor} */
@@ -579,6 +579,7 @@ export class RenderGraph {
   private _describe(type: ResourceKind, options: TransientTextureOptions): (s: RenderSession) => ResourceDescriptor {
     const depth = type === 'depth';
     const scaleMode = options.scaleMode ?? (depth ? 'nearest' : undefined);
+    const resolutionScale = options.resolutionScale ?? 1;
     const descriptor: ResourceDescriptor = {
       width: 0,
       height: 0,
@@ -590,7 +591,7 @@ export class RenderGraph {
     if (options.antialias) descriptor.antialias = true;
     return (s: RenderSession) => {
       const resolution = typeof options.resolution === 'number' ? options.resolution : this.resolution;
-      this._contentSize(options, resolution, s, descriptor);
+      this._contentSize(options, resolution * resolutionScale, s, descriptor);
       descriptor.format =
         options.format ?? (depth ? DEPTH_FORMAT : (s.defaultTarget.colorTexture.source.format ?? 'bgra8unorm'));
       return descriptor;

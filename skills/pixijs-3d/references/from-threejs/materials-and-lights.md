@@ -10,7 +10,7 @@ Three.js materials, textures, lights and shadows mapped to `@pixi/3d`. Defaults 
 | MeshLambertMaterial                                | `PhongMaterial({ specularStrength: 0 })`                    |                                                                                                                 |
 | MeshPhongMaterial                                  | `PhongMaterial`                                             | Same Blinn-Phong maths and defaults.                                                                            |
 | MeshToonMaterial                                   | `ToonMaterial` (extras)                                     | Different model, not divided by π, ignores `view.environment`.                                                  |
-| LineBasicMaterial, PointsMaterial                  | `FlatMaterial` on a `'line-list'` / `'point-list'` geometry | Always 1 px.                                                                                                    |
+| LineBasicMaterial, PointsMaterial                  | `FlatMaterial` on a `'line-list'` / `'point-list'` geometry | Always 1 px; wide lines are a `RibbonGeometry` (extras).                                                        |
 | SpriteMaterial + `Sprite`                          | `Sprite3D`                                                  | See [renderer-and-scene](renderer-and-scene.md#labels-and-sprites).                                             |
 | ShaderMaterial, RawShaderMaterial, onBeforeCompile | a `ShaderBit` in `extraBits`                                | Snippets per slot in WGSL and GLSL, no `main()`. [custom-shaders](../custom-shaders.md)                         |
 
@@ -29,6 +29,7 @@ Three.js materials, textures, lights and shadows mapped to `@pixi/3d`. Defaults 
 | blending: AdditiveBlending | `alphaMode: 'blend'` + `state.blendMode = 'add'`        |                                                                                                             |
 | blending: MultiplyBlending | `state.blendMode = 'multiply'`                          |                                                                                                             |
 | `vertexColors`             | `vertexColors`                                          | Geometry colours are RGBA in linear light.                                                                  |
+| `texture.channel = 1`      | `occlusionTexture: { texture, uvSet: 1 }`               | Any texture option takes the pair. Constructor only. Without `uvs1` on the geometry, it samples `uvs`.      |
 | `flatShading`              | `flatShading`                                           | Constructor only.                                                                                           |
 | `fog`                      | `fog`                                                   | Constructor only.                                                                                           |
 | `wireframe`                | `WireframePass` (extras) or a `'line-list'` geometry    | Approximate.                                                                                                |
@@ -82,7 +83,7 @@ Pass a group at construction for it to exist; give it `factor: 0` if it turns on
 | colorSpace = SRGBColorSpace                        | none                                                                                                    | Fixed by slot: base colour and emissive decode as sRGB, every other slot is linear.                                                              |
 | `flipY` (true)                                     | none                                                                                                    | Images upload top row first; see the UV fixes in [from-threejs.md](../from-threejs.md).                                                          |
 | `wrapS`, `wrapT` = RepeatWrapping                  | `texture.source.style.addressMode = 'repeat'`, then `style.update()`                                    | Also `addressModeU`/`V`, `'mirror-repeat'`.                                                                                                      |
-| `repeat`, `offset`                                 | `material.uvTransform = new Matrix().scale(rx, ry).translate(ox, oy)`                                   | One transform per material, for every slot.                                                                                                      |
+| `repeat`, `offset`                                 | `material.uvTransform = new Matrix().scale(rx, ry).translate(ox, oy)`                                   | One transform per material, for every texture on `uvs`.                                                                                          |
 | `anisotropy`                                       | `source.style.maxAnisotropy` (capped at 16)                                                             |                                                                                                                                                  |
 | `magFilter` / `minFilter` NearestFilter            | `source.style.scaleMode = 'nearest'`                                                                    | Or `magFilter`, `minFilter`, `mipmapFilter` one by one.                                                                                          |
 | needsUpdate = true                                 | `texture.source.update()`                                                                               |                                                                                                                                                  |
@@ -135,7 +136,7 @@ Pass a group at construction for it to exist; give it `factor: 0` if it turns on
 - alphaHash, alphaToCoverage, `premultipliedAlpha`, `dithering`, toneMapped: false, `stencil*`, depthFunc, colorWrite, clippingPlanes: none.
 - `transparent` and alphaTest together: pick `'blend'` or `'mask'`, or add a discard bit.
 - MeshNormalMaterial, MeshDepthMaterial, MeshMatcapMaterial, LineDashedMaterial, ShadowMaterial: a custom bit.
-- PointsMaterial.size, sizeAttenuation: `ParticleContainer3D` ([objects-and-animation](objects-and-animation.md#points-and-lines)). `linewidth`: ribbon geometry.
-- Per-texture `repeat`/`offset`/`rotation`/`center`, a second UV set: one `material.uvTransform`, one UV set.
+- PointsMaterial.size, sizeAttenuation: `ParticleContainer3D` ([objects-and-animation](objects-and-animation.md#points-and-lines)).
+- Per-texture `repeat`/`offset`/`rotation`/`center`: one `material.uvTransform` for every texture on `uvs`; textures on `uvs1` take none.
 - `defines`: one bit per variant, each on its own material.
 - `dispersion`, diffuseRoughness: none.

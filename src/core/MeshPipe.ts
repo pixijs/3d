@@ -33,9 +33,11 @@ const scratchBox = new Box();
 const scratchInputs: MaterialShaderInputs = {
   normal: false,
   uv: undefined,
+  uv1: undefined,
   tangent: false,
   color: false,
   billboard: undefined,
+  shapeBits: undefined,
   receiveShadow: true,
 };
 
@@ -50,10 +52,12 @@ export function meshShaderInputs(mesh: Mesh3DData): MaterialShaderInputs {
 
   scratchInputs.normal = !!attributes.aNormal;
   scratchInputs.uv = attributes.aUV?.format;
+  scratchInputs.uv1 = attributes.aUV1?.format;
   scratchInputs.tangent = !!attributes.aTangent;
   scratchInputs.color = !!attributes.aColor;
   scratchInputs.billboard =
     mesh.billboardMode === 'none' ? undefined : getMeshBillboardBit(mesh.billboardMode, mesh.material.lit);
+  scratchInputs.shapeBits = mesh.geometry.extraBits;
   scratchInputs.receiveShadow = mesh.receiveShadow;
 
   return scratchInputs;

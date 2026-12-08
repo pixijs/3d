@@ -17,7 +17,7 @@ export const emissiveBit: ShaderBit = {
     fragment: {
       material: /*wgsl*/ `
   emissive = material.emissive * material.emissiveStrength;
-  let emissiveTex = sampleEmissive(input.vUV).rgb;
+  let emissiveTex = sampleEmissive(emissiveUV).rgb;
   emissive *= pow(emissiveTex, vec3<f32>(2.2));
 `,
     },
@@ -26,7 +26,7 @@ export const emissiveBit: ShaderBit = {
     fragment: {
       material: /*glsl*/ `
   emissive = material.emissive * material.emissiveStrength;
-  vec3 emissiveTex = sampleEmissive(vUV).rgb;
+  vec3 emissiveTex = sampleEmissive(emissiveUV).rgb;
   emissive *= pow(emissiveTex, vec3(2.2));
 `,
     },
