@@ -27,6 +27,8 @@ export class GaussianSplatPipe implements DrawPipe {
   public readonly id = SPLAT_PIPE_ID;
   /** `SHADED` is the forward passes' mode; without `DEPTH`, no shadow map calls this pipe */
   public readonly modes = DrawModeBit.SHADED;
+  /** `false` keeps each camera's last order as the camera and the cloud move, which shows what the sort is for */
+  public sort = true;
 
   private readonly _clouds: GaussianSplats3D[] = [];
   /** Each cloud's GPU half, made on its first frame and freed when it leaves */
@@ -110,7 +112,7 @@ export class GaussianSplatPipe implements DrawPipe {
     if (draw.passBit !== RenderPassBit.TRANSPARENT || !this._pipelines) return;
 
     for (const cloud of this._clouds) {
-      if (cloud.worldVisible) this._draws.get(cloud)!.prepare(draw, cloud, this._pipelines);
+      if (cloud.worldVisible) this._draws.get(cloud)!.prepare(draw, cloud, this._pipelines, this.sort);
     }
   }
 

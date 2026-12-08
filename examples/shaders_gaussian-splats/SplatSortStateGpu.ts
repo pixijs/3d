@@ -64,7 +64,7 @@ export class SplatSortStateGpu {
       label: 'splat_drawn_count',
     });
     this.order = new Buffer({
-      data: Uint32Array.from({ length: slots }, (_, i) => i),
+      size: slots * 4,
       usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
       label: 'splat_order',
     });

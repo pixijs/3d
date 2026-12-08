@@ -196,7 +196,21 @@ export function encodeSort(
   bindGroup: GPUBindGroup,
   blocks: number,
 ): void {
+  const blockGroups = Math.ceil(blocks / BLOCK_WORKGROUP);
+
   pass.setBindGroup(0, bindGroup);
   pass.setPipeline(pipelines.makeKeys);
   pass.dispatchWorkgroups((blocks * SORT_BLOCK) / KEY_WORKGROUP);
+  pass.setPipeline(pipelines.countLow);
+  pass.dispatchWorkgroups(blockGroups);
+  pass.setPipeline(pipelines.scanDigits);
+  pass.dispatchWorkgroups(1);
+  pass.setPipeline(pipelines.scatterLow);
+  pass.dispatchWorkgroups(blockGroups);
+  pass.setPipeline(pipelines.countHigh);
+  pass.dispatchWorkgroups(blockGroups);
+  pass.setPipeline(pipelines.scanDigits);
+  pass.dispatchWorkgroups(1);
+  pass.setPipeline(pipelines.scatterHigh);
+  pass.dispatchWorkgroups(blockGroups);
 }

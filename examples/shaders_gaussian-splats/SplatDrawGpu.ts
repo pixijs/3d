@@ -12,7 +12,7 @@ import { Buffer, BufferUsage, UniformGroup } from 'pixi.js';
 import type { Geometry, GpuEncoderSystem, Shader, State, WebGPURenderer } from 'pixi.js';
 
 import type { GaussianSplats3D } from './GaussianSplats3D';
-import { fillSortParams } from './sortInputs';
+import { fillSortParams, needsSort } from './sortInputs';
 import { encodeSort, SORT_BLOCK } from './splatSort';
 import type { SplatSortPipelines } from './splatSort';
 import { SplatSortStateGpu } from './SplatSortStateGpu';
@@ -84,9 +84,15 @@ export class SplatDrawGpu {
     shared.update();
   }
 
-  /** Culls and sorts for this camera, in a compute pass of its own, submitted before the frame's render passes */
-  public prepare(draw: PipeDraw, cloud: GaussianSplats3D, pipelines: SplatSortPipelines): void {
+  /**
+   * Culls and sorts for this camera, in a compute pass of its own, submitted before the frame's render passes. A camera
+   * whose view and cloud haven't changed since its last sort keeps that sort's order and count
+   */
+  public prepare(draw: PipeDraw, cloud: GaussianSplats3D, pipelines: SplatSortPipelines, follow: boolean): void {
     const state = this._state(draw.cameraData, pipelines);
+
+    if (!needsSort(state.lastSort, draw, cloud, follow)) return;
+
     const device = this._renderer.gpu.device;
     const params = fillSortParams(draw, cloud);
     const encoder = device.createCommandEncoder({ label: 'splat_sort' });

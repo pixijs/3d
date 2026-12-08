@@ -108,7 +108,9 @@ What would lift it: a public store type that is a storage buffer on WebGPU and a
 
 ## 6. No timing and no counts for a pipe
 
-Kind: wish. Status: expected.
+Kind: wish. Status: hit.
+
+Build: the drawn count is a copy out of the draw arguments every thirtieth sort, a 4-byte mapped buffer, a promise and a guard for a state freed while the read is on its way, `copyCount` and `readCount` in `SplatSortStateGpu.ts`, about 25 lines. Checking the sort itself took more: the sort's buffers need `COPY_SRC` to be read back, which the example's own buffers don't carry, so step 6's check against JavaScript added the flag for the check and took it out again. The check found the order equal to a stable sort of the GPU's keys at every budget, and the keys equal to JavaScript's in float32 but for a step of 1 in about one splat in a thousand.
 
 A performance story needs numbers, and a pipe can get few of them:
 
