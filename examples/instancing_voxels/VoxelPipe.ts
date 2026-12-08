@@ -79,7 +79,7 @@ export class VoxelPipe implements DrawPipe {
   public tintChunks = false;
   /** Keeps the main camera's last cull while it moves, so the dropped pages show as holes */
   public freezeCull = false;
-  /** The chunks the last remesh did and the milliseconds it took; moving a volume remeshes nothing */
+  /** The chunks this frame's update remeshed and the milliseconds it took: 0 unless a volume's blocks changed */
   public remeshedChunks = 0;
   public remeshMs = 0;
 
@@ -275,7 +275,6 @@ export class VoxelPipe implements DrawPipe {
       volume.clearDirty();
     }
 
-    if (chunks === 0) return;
     this.remeshedChunks = chunks;
     this.remeshMs = performance.now() - start;
   }

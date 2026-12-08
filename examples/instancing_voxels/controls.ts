@@ -13,6 +13,8 @@ import type { VoxelVolume } from './VoxelVolume';
 
 /** How far, in pixels, a press may move and still count as a tap rather than the start of an orbit */
 const TAP_SLOP = 5;
+/** Frames the remesh row holds an edit's numbers before it reads 0 again, so the eye can catch them */
+const REMESH_HOLD = 60;
 
 /** The block under the pointer, which `visuals.ts` frames */
 export interface Cursor {
@@ -31,6 +33,8 @@ export interface ControlsOptions {
   voxels: VoxelPipe;
   /** The volume a tap edits */
   island: VoxelVolume;
+  /** How many clouds drift over the island, and how to change it */
+  clouds: { count: number; set(count: number): void };
 }
 
 interface Numbers {
@@ -46,7 +50,7 @@ function megabytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function createControls({ pane, voxels, island }: ControlsOptions): { cursor: Cursor; update(): void } {
+export function createControls({ pane, voxels, island, clouds }: ControlsOptions): { cursor: Cursor; update(): void } {
   const brush = { tool: 'dig', radius: 3, block: BLOCK.leaves as number };
   const cursor: Cursor = { active: false, x: 0, y: 0, z: 0, face: 2 };
   const press = { x: 0, y: 0, down: false };
@@ -106,13 +110,21 @@ export function createControls({ pane, voxels, island }: ControlsOptions): { cur
     options: { Leaves: BLOCK.leaves, Turf: BLOCK.grass, Soil: BLOCK.soil, Sand: BLOCK.sand, Stone: BLOCK.stone },
   });
 
+  const scene = pane.addFolder({ title: 'Scene' });
+
+  // Each cloud is a volume node of its own: adding one routes it to the pipe, removing one frees its pages.
+  scene
+    .addBinding(clouds, 'count', { label: 'Clouds', min: 0, max: 6, step: 1 })
+    .on('change', (e) => clouds.set(e.value));
+  scene.addBinding(voxels, 'cornerShading', { label: 'Corner shading', min: 0, max: 1 });
+
   const culling = pane.addFolder({ title: 'Culling' });
 
   // Frozen, the cull keeps the camera it had: orbit away and the pages it dropped show as holes.
   culling.addBinding(voxels, 'freezeCull', { label: 'Freeze cull' });
   culling.addBinding(voxels, 'tintChunks', { label: 'Tint chunks' });
 
-  const numbers: Numbers = { chunks: 0, quads: 0, pages: 0, gpuMemory: '', remesh: '', draws: 0 };
+  const numbers: Numbers = { chunks: 0, quads: 0, pages: 0, gpuMemory: '', remesh: '0 chunks', draws: 0 };
   const folder = pane.addFolder({ title: 'Numbers' });
   const format = (value: number): string => value.toFixed(0);
 
@@ -120,10 +132,12 @@ export function createControls({ pane, voxels, island }: ControlsOptions): { cur
   folder.addBinding(numbers, 'quads', { label: 'Quads', readonly: true, format });
   folder.addBinding(numbers, 'pages', { label: 'Pages', readonly: true, format });
   folder.addBinding(numbers, 'gpuMemory', { label: 'GPU memory', readonly: true });
-  folder.addBinding(numbers, 'remesh', { label: 'Last remesh', readonly: true });
+  folder.addBinding(numbers, 'remesh', { label: 'Remesh', readonly: true });
   folder.addBinding(numbers, 'draws', { label: 'Voxel draws', readonly: true, format });
 
   pane.addButton({ title: 'Rebuild island' }).on('click', () => fillIsland(island));
+
+  let hold = 0;
 
   return {
     cursor,
@@ -132,7 +146,10 @@ export function createControls({ pane, voxels, island }: ControlsOptions): { cur
       numbers.quads = voxels.pages.quadCount;
       numbers.pages = voxels.pages.used;
       numbers.gpuMemory = megabytes(voxels.gpuBytes);
-      numbers.remesh = `${voxels.remeshedChunks} chunks, ${voxels.remeshMs.toFixed(1)} ms`;
+      if (voxels.remeshedChunks > 0) {
+        numbers.remesh = `${voxels.remeshedChunks} chunks, ${voxels.remeshMs.toFixed(1)} ms`;
+        hold = REMESH_HOLD;
+      } else if (hold > 0 && --hold === 0) numbers.remesh = '0 chunks';
       numbers.draws = voxels.drawCallCount();
     },
   };

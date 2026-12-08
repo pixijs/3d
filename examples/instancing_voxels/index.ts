@@ -16,7 +16,7 @@ import { CLAY, THEMES, themeFromUrl } from '../shared/theme/palette';
 import { ThemePane } from '../shared/theme/ThemePane';
 import { ThemeStage } from '../shared/theme/ThemeStage';
 import { createControls } from './controls';
-import { BLOCK, fillIsland } from './terrain';
+import { BLOCK, fillCloud, fillIsland } from './terrain';
 import { createVisuals } from './visuals';
 import { VoxelHitVolume } from './VoxelHitVolume';
 import { VoxelPipe } from './VoxelPipe';
@@ -78,12 +78,40 @@ view3d.camera.position.set(0, 16, 30);
 
 const orbit = new OrbitCamera({ view: view3d, target: { x: 0, y: 3, z: 0 }, enableDamping: true });
 
+const clouds: VoxelVolume[] = [];
+
+/** Adds or removes clouds. A new volume reaches the pipe as it joins the scene; a destroyed one gives its pages back */
+function setClouds(count: number): void {
+  while (clouds.length < count) {
+    const i = clouds.length;
+    const cloud = new VoxelVolume({
+      chunks: { x: 2, y: 1, z: 1 },
+      blockSize: BLOCK_SIZE,
+      position: { x: -30 + ((i * 23) % 56), y: 8 + (i % 3) * 0.6, z: -16 + ((i * 5) % 12) },
+      parent: view3d.root,
+    });
+
+    fillCloud(cloud, i + 1);
+    clouds.push(cloud);
+  }
+  while (clouds.length > count) clouds.pop()!.destroy();
+}
+
+setClouds(2);
+
 const pane = new ThemePane({ title: 'Voxels', stage });
-const controls = createControls({ pane, voxels, island });
+const controls = createControls({ pane, voxels, island, clouds: { count: clouds.length, set: setClouds } });
 const visuals = createVisuals(island, controls.cursor);
 
 app.ticker.add((ticker) => {
-  stage.update(Math.min(ticker.deltaMS / 1000, 1 / 15));
+  const dt = Math.min(ticker.deltaMS / 1000, 1 / 15);
+
+  // Moving a volume writes its matrix and nothing else: no chunk is meshed again.
+  for (const cloud of clouds) {
+    cloud.position.x += dt * 0.5;
+    if (cloud.position.x > 28) cloud.position.x -= 64;
+  }
+  stage.update(dt);
   controls.update();
   visuals.update();
 });

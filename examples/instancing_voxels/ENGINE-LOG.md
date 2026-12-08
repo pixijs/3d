@@ -75,6 +75,7 @@ Line numbers are as of that commit.
 
 - Workaround: write every volume's row every frame. At 80 bytes a volume it costs nothing worth measuring.
 - The engine could: nothing, unless a pipe with thousands of nodes turns up.
+- **Hit, step 7, and it cost nothing.** `VoxelPipe.update` writes every volume's row every frame and uploads the rows in use, 80 bytes each: 560 bytes with six clouds. Drifting clouds remesh nothing (0 of 60 frames), so the counter would only save those bytes.
 
 ## Wishes with no workaround here
 
@@ -101,6 +102,7 @@ Line numbers are as of that commit.
 Each of these is a part of the pipe API the example leans on and expects to work as written. The build confirms or moves it up.
 
 - **Routing.** `renderPipeId`, `attach` and `detach` do what the example needs: a node at any depth reaches the pipe, and leaves it when removed (`src/scene/View3D.ts:1559`). `attach` can come before `init`, which suits a pipe that keeps CPU data per node.
+  - **Confirmed, step 7.** A cloud made with `parent` reaches `attach`, and `destroy()` reaches `detach`, which frees its pages: going 0, 4, 1, 6, 2 clouds lands on the same page count each time, with no growth. The one trap is entry 14.
 - **A compute pass in `prepare`.** Pixi's device, an encoder of the pipe's own, one submit. The guide's section on it is enough.
 - **The indirect draw.** One `drawIndirect` per camera. Pages make that enough, so no multi-draw is wished for.
 - **Ranged uploads.** Pixi 8.23.0 has both: `Buffer.update` takes a size and an offset, and `BufferImageSource.update` takes a texel range.
@@ -110,6 +112,7 @@ Each of these is a part of the pipe API the example leans on and expects to work
 - **The shadow fit.** `renderableCount` and `renderableBounds` are easy for a pipe that knows its volumes' boxes (`src/core/render-passes/shadow/ShadowRenderPassBase.ts:398`). The open question on them, #90, doesn't touch this example.
 - **The material shader.** `compileMaterialShader` gives lighting, shadows, fog and tone mapping to a vertex stage that owns no vertices. Apart from entries 2 and 3, nothing is missing.
 - **Visibility.** `worldVisible` is public, so the pipe can skip a hidden volume.
+  - **Confirmed, step 7.** Hiding two clouds sets their rows' visible flag to 0 and drops their pages from the cull (2,152 visible pages to 2,028 on WebGL), with no remesh.
 
 ## Found while building
 
