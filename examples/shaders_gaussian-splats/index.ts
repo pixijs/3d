@@ -22,8 +22,12 @@ import { ThemePane } from '../shared/theme/ThemePane';
 import { ThemeStage } from '../shared/theme/ThemeStage';
 import { GaussianSplatPipe } from './GaussianSplatPipe';
 import { GaussianSplats3D } from './GaussianSplats3D';
+import { createBlossomTree } from './scene';
 
 const TITLE = 'Gaussian splats';
+/** Splats the tree is made of, and how many draw when the page opens */
+const TREE_SPLATS = 600_000;
+const START_BUDGET = 300_000;
 /** The narrowest view, width over height, that shows the whole tree from the landscape distance */
 const FIT_ASPECT = 1.1;
 
@@ -50,16 +54,11 @@ const stage = new ThemeStage(view3d, { theme });
 
 app.stage.addChild(view3d);
 
-const words = new Uint32Array(8);
-const centre = new Float32Array(words.buffer, 0, 3);
+// The cloud: a node like any other, which the view hands to the pipe because of its `renderPipeId`.
+const cloud = new GaussianSplats3D({ data: createBlossomTree(TREE_SPLATS), parent: view3d.root });
 
-centre.set([0, 1.5, 0]);
-words[3] = 0xffd0a0f0;
-
-const cloud = new GaussianSplats3D({
-  data: { words, count: 1, center: [0, 1.5, 0], radius: 0.1, cullMargin: 0.3 },
-  parent: view3d.root,
-});
+cloud.budget = START_BUDGET;
+loading.progress(0.6);
 
 view3d.camera.fov = 40;
 view3d.camera.position.set(0, 2.6, 9);
