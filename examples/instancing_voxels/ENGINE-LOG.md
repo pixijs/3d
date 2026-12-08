@@ -105,7 +105,21 @@ Each of these is a part of the pipe API the example leans on and expects to work
 
 ## Found while building
 
-Empty. The build adds entries here in the same shape: what it met, where in the source, what the example did, what the engine could change.
+### 14. A node can be attached inside its own constructor
+
+**New, step 2.** `Container3D`'s constructor adds the node to `options.parent` at its end (`src/scene/Container3D.ts:539`), before a subclass's constructor body runs. Setting `renderPipeId` on a node that is already in a scene calls the pipe's `attach` at once (`src/scene/Container3D.ts:561`). So a subclass that takes `parent` and sets its id first hands the pipe a node whose own fields don't exist yet. Here the volume had 0 chunks at `attach`, its page lists were empty typed arrays, writes to them were dropped without an error, and the page count went negative. Nothing drew and nothing logged.
+
+- Workaround: `VoxelVolume` sets `renderPipeId` as the last line of its constructor, with a comment saying why.
+- The engine could: say on `renderPipeId` and `DrawPipe.attach` that `attach` can run inside the node's constructor. Deferring `attach` to the next scene update would remove the trap, at the cost of a node that isn't attached for a frame.
+
+## Check first, as the build found it
+
+The design's "Check first" list, answered as each step met it.
+
+- **A pipe's bit adds a varying and a fragment `material` line.** Yes on WebGPU (step 2): `voxelColorBit` writes two varyings in the vertex `end` slot and multiplies `albedo` in `material`, through `compileMaterialShader`, with no engine change.
+- **`storage<vec2<u32>>` as a binding type.** Accepted on WebGPU (step 2) for the quads and the page headers.
+- **Four storage buffers in the vertex stage.** No throw from `assertStageBindingBudget` on an M-series Mac (step 2).
+- **Several ranged `Buffer.update` calls in one frame.** Pixi's `GpuBufferSystem.updateBuffer` writes each call at once with `writeBuffer` (`node_modules/pixi.js/lib/rendering/renderers/gpu/buffer/GpuBufferSystem.mjs:33`), so ranges don't replace each other. Before the buffer has a GPU copy, the copy is made from the whole array.
 
 ## To reflect on after the build
 

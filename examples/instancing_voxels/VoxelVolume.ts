@@ -45,7 +45,6 @@ export class VoxelVolume extends Container3D {
     const { chunks, blockSize, solidBelow = false, ...rest } = options;
 
     super(rest);
-    this.renderPipeId = VOXEL_PIPE_ID;
     this.chunksX = chunks.x;
     this.chunksY = chunks.y;
     this.chunksZ = chunks.z;
@@ -60,6 +59,9 @@ export class VoxelVolume extends Container3D {
 
     this.dirtyChunks = new Uint32Array(chunkCount);
     this._dirtyFlags = new Uint8Array(chunkCount);
+    // Last: with a parent in the options the node is already in the scene, so this hands it to the pipe at once,
+    // and the pipe's attach reads the sizes above.
+    this.renderPipeId = VOXEL_PIPE_ID;
   }
 
   public get chunkCount(): number {
