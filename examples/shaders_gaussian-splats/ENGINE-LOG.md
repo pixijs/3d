@@ -1,0 +1,237 @@
+# Gaussian splats: engine log
+
+What this example wished the engine had, what it worked round, and what it expects the engine to change. Started with the design on 8 December 2026, against `gpu-driven-grass-pipe` at `269e5a66`. The plan is in [DESIGN.md](DESIGN.md).
+
+Every entry so far is an expectation from reading the code. Nothing has run. The build sets each entry's status to one of these and adds what the design missed:
+
+- expected: written at design time, not yet met in code
+- hit: the build met it, and the entry says what it cost
+- wrong: the build did not meet it, and the entry says why
+- lifted: an engine change removed it
+
+Each entry has a kind:
+
+- engine change: the example can't do the right thing until the engine changes
+- wish: the example works, with more code or a worse result than it should need
+- workaround: a small thing the example does by hand
+- nothing needed: checked, and the engine already covers it
+
+## Summary
+
+| No. | Entry                                                   | Kind           | Weight |
+| --- | ------------------------------------------------------- | -------------- | ------ |
+| 1   | Blended draws from two pipes can't sort together        | engine change  | high   |
+| 2   | A pipe can't choose its target's samples or size        | wish           | high   |
+| 3   | A pipe can't tell what colour space its pass wants      | wish           | medium |
+| 4   | Compute is raw WebGPU, with a submit of its own         | wish           | medium |
+| 5   | Two data paths, one a backend                           | wish           | medium |
+| 6   | No timing and no counts for a pipe                      | wish           | medium |
+| 7   | The frame size in the camera block isn't offered        | wish           | small  |
+| 8   | Fog in a view shader is written by hand                 | wish           | small  |
+| 9   | State per camera needs a hand-made idle map             | wish           | small  |
+| 10  | A pipe polls its nodes for changes                      | workaround     | small  |
+| 11  | A node of your own takes its pipe id after construction | workaround     | small  |
+| 12  | The pass check is written twice                         | workaround     | small  |
+| 13  | A bench can't add a pipe to a view that exists          | workaround     | small  |
+| 14  | Glass, depth effects and shadows don't see the splats   | nothing needed | none   |
+| 15  | Resource users                                          | nothing needed | none   |
+| 16  | The draw itself                                         | nothing needed | none   |
+
+## 1. Blended draws from two pipes can't sort together
+
+Kind: engine change. Status: expected.
+
+The transparent pass calls every pipe in list order, the mesh pipe first: the loop in `renderForward`, `src/core/gpu/View3DPipeGpu.ts`, line 117, and its twin in `src/core/gl/View3DPipeGl.ts`. So every blended mesh draws before every splat, whatever their depths. A glass pane in front of the tree gets the tree's petals painted over it.
+
+`PipeDraw.sort` tells each pipe to sort its own draws and nothing more. `docs/specs/pipes.md` lists this as gap 3, line 283, to be built "once a second pipe draws blended surfaces". This is that pipe.
+
+What the example does: it has no blended mesh. The README says a blended mesh won't sort against the cloud.
+
+What would lift it: the spec's own answer is one transparent queue a pass, which every pipe adds items to and the pass sorts and replays. For splats an item would be a whole cloud, so a mesh sorts against the cloud's centre, not against single splats. That is the usual trade and it is good enough for a mesh in front of or behind a cloud. A mesh inside a cloud needs the splats to write depth, which they can't.
+
+A smaller first step: let a pipe say where in the pass it draws, before or after the meshes. It would not fix the order, but a scene could pick the less wrong one.
+
+## 2. A pipe can't choose its target's samples or size
+
+Kind: wish. Status: expected.
+
+A pipe draws into whatever the pass bound. `DrawPipe.draw` says it "must not bind another target or end the GPU pass", `src/core/DrawPipe.ts`, line 181. Splats are bound by fill: many layers of blending on every pixel. Two things every splat renderer reaches for are closed here:
+
+- Drawing single-sample while the meshes keep their antialiasing. With the canvas's `antialias` on, the scene target has four samples, and each blended splat pays for all four. Splats have soft edges and gain nothing.
+- Drawing at half size into a target of its own and compositing it over the scene with the scene's depth.
+
+A pipe is not a pass and can't declare a graph texture. The spec says the same about a pipe reading the depth pyramid, gap 2 in `docs/specs/pipes.md`.
+
+What the example does: it measures the frame with `antialias` on and off and picks one for the whole page.
+
+What would lift it: a way for a pipe to bring a pass of its own, or to ask the graph for a texture it draws into and a step that composites it. Not tried: a custom `Pass3D` that calls into the pipe might already do it from outside, and the build should say if it looks possible.
+
+## 3. A pipe can't tell what colour space its pass wants
+
+Kind: wish. Status: expected.
+
+Splat colours are display values. In a plain view the pass takes display values and the pipe writes them as they are. Once the view has a `'beforeToneMapping'` effect the scene is linear, and the same shader draws too bright. `docs/specs/pipes-TODO.md` measured this for the grid pipe, line 126.
+
+Nothing public tells a pipe which case it is in. `RenderGraph.sceneIsLinear` is on the graph, `src/core/render-graph/RenderGraph.ts`, line 240, and the view's `_toneMappingBit` is internal, `src/scene/View3D.ts`, line 701. `onShaderSettingsChanged` fires when it changes but carries no value.
+
+What the example does: its view has no such effect, and the README says the pipe writes display colour.
+
+What would lift it: a field on `RenderSession` that says the scene is linear, or a bit a view shader can end with that does what the engine's own shaders do. `decodeToLinearBit` and `srgbEncodeBit` are already exported, so the missing part is only knowing which to use.
+
+One more thing for splats, which no flag fixes: captures are trained to blend in display space. In a linear scene the blend itself is different, and a capture looks slightly wrong even with its colours converted.
+
+## 4. Compute is raw WebGPU, with a submit of its own
+
+Kind: wish. Status: expected.
+
+The guide's section "A compute pass of your own" in `src/__docs__/concepts/pipes.md` is accurate and enough to build on. What it costs a pipe that does more than one dispatch:
+
+- Pipelines, an explicit bind group layout and bind groups, all by hand on `renderer.gpu.device`.
+- A raw bind group goes stale when pixi gives a `Buffer` a new GPU copy. Grass checks three buffers before every cull, `computeBindGroup` in `src/extras/grass/GrassCullStateGpu.ts`, line 60. The design sidesteps it by setting `autoGarbageCollect` to false on the two pixi buffers the sort binds, and keeping the rest as raw GPU buffers.
+- One extra `queue.submit` a camera a frame. `docs/specs/pipes-TODO.md` measured grass's at about 37 µs, line 290, and line 303 leaves it until a compute hook exists.
+- Raw GPU buffers the pipe must destroy itself in `unload`.
+
+What the example does: all of the above, about 60 lines.
+
+What would lift it: the follow-up the spec already lists, a compute system on top of the hook. The sort is a second user with a different shape from grass's cull: seven dispatches in one pass over shared buffers. Two smaller things would already help. One is a way to record compute into the frame's own encoder before the first render pass, which saves the submit. The other is a helper that keeps a raw bind group in step with pixi buffers.
+
+## 5. Two data paths, one a backend
+
+Kind: wish. Status: expected.
+
+WebGL has no storage buffers, so the splat data and the sorted order are a storage buffer each on WebGPU and a texture each on WebGL, with a second vertex stage that reads them by texel. Grass does the same, `src/extras/grass/GrassDrawGpu.ts` against `src/extras/grass/GrassDrawGl.ts`, and so do the engine's own mesh stores.
+
+What the example does: one packer writes the same 32 bytes for both, then each backend wraps them its own way. The projection maths is written twice, in WGSL and GLSL.
+
+What would lift it: a public store type that is a storage buffer on WebGPU and a texture on WebGL, with a read function the shader compiler writes for each, as the engine does for its own stores. Then a pipe's bit reads `splat(index)` in both languages. Sharing the maths between the languages is a larger question and not one this example can answer.
+
+## 6. No timing and no counts for a pipe
+
+Kind: wish. Status: expected.
+
+A performance story needs numbers, and a pipe can get few of them:
+
+- No GPU timing of its own compute pass. That needs the `timestamp-query` feature, and pixi's device request asks for a fixed list that leaves it out: `GpuDeviceSystem` in pixi.js 8.23.0. An app can't add a feature.
+- The drawn count lives on the GPU, in the indirect draw's arguments. Reading it takes a copy, a mapped buffer and a promise, by hand.
+- `DrawPipe.drawCallCount` is the only number a pipe reports, `src/core/DrawPipe.ts`, line 227.
+
+What the example does: it reads the count back every thirtieth sort for the pane, and times whole frames with benchy, with the sort on and off.
+
+What would lift it: the stats call per pipe that `docs/specs/pipes-TODO.md` lists, line 472, with room for a pipe's own numbers. And a way to ask pixi for an optional device feature. That second one is a pixi change, not a pixi 3D one.
+
+## 7. The frame size in the camera block isn't offered
+
+Kind: wish. Status: expected.
+
+A splat's footprint is worked out in pixels, so the vertex stage needs the target's size. The camera block has it, `uFrameSize` in `src/core/shader/bits/cameraBit.ts`, line 18, and a view shader can read it with no declaration. But the docs on `CameraData.bindGroup` give a pipe the first four fields and say the rest "are for the engine's own shaders", `src/core/CameraData.ts`, line 88. The field `CameraData.frameSize` carries no `@internal` tag either way, line 130.
+
+A uniform of the pipe's own would be wrong on WebGPU for the reason the guide gives for matrices: every camera of the frame would read the last size written.
+
+What the example does: it reads `camera.uFrameSize` and says so in a comment.
+
+What would lift it: document it as the fifth public field. Say that it is in logical pixels. The 0.3 pixel floor under each splat is meant in real pixels, so exact work also needs the target's resolution, and that isn't in the block.
+
+## 8. Fog in a view shader is written by hand
+
+Kind: wish. Status: expected.
+
+The theme stage has linear fog. The engine's fog bits fill slots of the engine's own template, such as `src/core/shader/bits/fog/linearFogBit.ts`, so a view shader with a template of its own can't list one. It reads `global.uFogParams` and `global.uFogColor` itself. It also can't tell which of the three fog kinds the view has, or whether it has any.
+
+What the example does: three lines of linear fog, which is right only because the stage's fog is linear.
+
+What would lift it: a fog function the compiler gives a view shader, picked by the view, so one call with a colour and a depth is right for any view. This goes with entry 3: both are the engine's last steps on a colour, and a view shader has neither.
+
+## 9. State per camera needs a hand-made idle map
+
+Kind: wish. Status: expected.
+
+The sort's outputs are per camera, keyed by `PipeDraw.cameraData` as its docs suggest. `DrawPipe` has no call that says a camera went away, so the state has to be freed after some idle frames. The engine's tool for exactly this is `IdleFreeMap`, `src/core/IdleFreeMap.ts`, which is `@internal`. Grass can use it from `src/extras`. An example can't.
+
+What the example does: its own map with a frame stamp, about 25 lines copied in spirit.
+
+What would lift it: export `IdleFreeMap`. It is 54 lines and already the answer the engine gives itself.
+
+## 10. A pipe polls its nodes for changes
+
+Kind: workaround. Status: expected.
+
+`attach` and `detach` are all a pipe hears about a node. To know the cloud moved, the pipe compares its `worldTransform` with a copy each frame. The counter that would make that one compare, `_worldTransformId`, is internal, `src/scene/Container3D.ts`, line 517. The mesh pipe has its own update queue, which `docs/architecture.md` says a pipe from outside doesn't get.
+
+What the example does: compares 16 numbers a cloud a frame, and gives the node a counter of its own for its budget and scale.
+
+What would lift it: nothing needed at this size. A pipe with thousands of nodes would want the queue, or a public change counter on the node.
+
+## 11. A node of your own takes its pipe id after construction
+
+Kind: workaround. Status: expected.
+
+`renderPipeId` is an option on `Mesh3DOptions`, `src/scene/Mesh3D.ts`, line 136, but not on `Container3DOptions`, `src/scene/Container3D.ts`, line 192. A node class of your own sets the property in its constructor after `super`. That turns out to be the right order anyway: `super` adds the node to its parent, and setting the id last means the pipe's `attach` sees a finished node.
+
+`attach` takes a `Container3D`, `src/core/DrawPipe.ts`, line 131, so the pipe casts to its own node class.
+
+What the example does: sets the id last in the constructor, and casts once in `attach`.
+
+What would lift it: maybe nothing. If the option is added to `Container3DOptions`, the guide should warn that `attach` then runs inside `super`, before the subclass has set its fields.
+
+## 12. The pass check is written twice
+
+Kind: workaround. Status: expected.
+
+Every forward pass calls `draw` and `prepare` whatever `hasDraws` answered, so the pipe checks for the transparent pass in all three. `docs/specs/pipes-TODO.md` already lists it, line 125.
+
+What the example does: three one-line checks.
+
+What would lift it: let a pipe name its passes once, as a mask beside `modes`.
+
+## 13. A bench can't add a pipe to a view that exists
+
+Kind: workaround. Status: expected.
+
+A view takes pipes only when it is made. A bench's stage makes its view, so the splat bench pushes the pipe into the view's list as `bench/grass.bench.ts` does. `docs/specs/pipes-TODO.md` has it open for review, line 390. The example itself is fine: it makes its pipe first and passes it in.
+
+## 14. Glass, depth effects and shadows don't see the splats
+
+Kind: nothing needed. Status: expected.
+
+- The opaque copy is taken before the transparent pass, `src/scene/utils/createDefaultGraph3D.ts`, lines 194 to 198, so a transmissive mesh doesn't refract the splats. The same is true of any blended mesh.
+- The splats write no depth, so depth of field, ambient occlusion and anything else that reads depth pass over them.
+- The pipe could cast shadows through `DrawModeBit.DEPTH` with a cut-out disc for each splat. The API allows it. The example doesn't, and draws the tree's shadow as splats.
+
+These follow from blending. No engine change is asked for.
+
+## 15. Resource users
+
+Kind: nothing needed. Status: expected.
+
+A material and a geometry tell what draws them when they change, through an internal list. `docs/architecture.md` says a pipe from outside can't join it. The splat pipe draws no material and no `Geometry3D`, so it misses nothing. Its own data lives on its node, which it polls, as in entry 10.
+
+A pipe from outside that draws a material through `compileMaterialShader` would meet this, and it should be logged by whichever example does.
+
+## 16. The draw itself
+
+Kind: nothing needed. Status: expected.
+
+Checked by reading, to confirm in the build:
+
+- `renderer.encoder.drawIndirect` takes a raw GPU buffer and an indexed geometry. It is pixi's, and grass already uses it.
+- A view shader's template is the pipe's own text, so its vertex entry point takes the instance index as a second parameter with no help from the compiler.
+- A bit declares a storage buffer of a struct with `storage<...>` and `structs`, and tags it for one stage.
+- A view that attaches scene outputs gives the transparent pass more than one colour target. Pixi masks off the targets a shader doesn't write, so a pipe that writes colour alone still draws.
+- `renderPipeId` routing, `init`, `unload` and the one-view rule all fit as they are.
+- Both integer texture formats the WebGL path needs are in pixi's WebGL format tables.
+
+## How to add an entry
+
+Copy this and fill it in. Keep file references as a path and a line.
+
+```md
+## 17. One line that says what was missing
+
+Kind: engine change, wish, workaround or nothing needed. Status: hit.
+
+What happened, and where in the engine: a path and a line.
+
+What the example does: the code it took.
+
+What would lift it: the smallest engine change that would.
+```
