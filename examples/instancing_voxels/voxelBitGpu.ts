@@ -14,11 +14,18 @@ import { VOXEL_FACES_WGSL } from './voxelFaces';
 /** Shared with the WebGL bit and the CPU: `x` corner shading 0 to 1, `y` chunk tint 0 or 1 */
 export const voxelUniforms = { uVoxelParams: 'vec4<f32>' } as const;
 
-/** WGSL and GLSL share it: how much light each corner shade lets through, 0 a closed corner and 3 an open one */
+/**
+ * How much light each corner shade lets through, 0 a closed corner and 3 an open one. Both shaders index this table,
+ * and the bench's mesh variant bakes it into its vertex colours, so the two shade the same.
+ */
 export const OCCLUSION = [0.42, 0.62, 0.82, 1];
+
+/** The table as shader literals, which both languages want with a decimal point */
+export const OCCLUSION_LITERALS = OCCLUSION.map((value) => value.toFixed(2)).join(', ');
 
 const VOXEL_WGSL = /* wgsl */ `
 ${VOXEL_FACES_WGSL}
+var<private> VOXEL_OCCLUSION: array<f32, 4> = array<f32, 4>(${OCCLUSION_LITERALS});
 
 fn voxelLinear(color: vec3<f32>) -> vec3<f32> {
   return select(pow((color + 0.055) / 1.055, vec3<f32>(2.4)), color / 12.92, color <= vec3<f32>(0.04045));
@@ -67,8 +74,7 @@ fn mainVertex(input: VertexInput, @builtin(instance_index) slot: u32) -> VertexO
   let faceNormal = VOXEL_NORMAL[face];
   let cornerInBlocks = block + max(faceNormal, vec3<f32>(0.0))
     + VOXEL_FIRST[face] * (across.x * size.x) + VOXEL_SECOND[face] * (across.y * size.y);
-  let shade = f32((quad.y >> (24u + corner * 2u)) & 3u);
-  let occlusion = mix(1.0, ${OCCLUSION[0]} + shade * ${(OCCLUSION[1] - OCCLUSION[0]).toFixed(2)}, pipe.uVoxelParams.x);
+  let occlusion = mix(1.0, VOXEL_OCCLUSION[(quad.y >> (24u + corner * 2u)) & 3u], pipe.uVoxelParams.x);
   let rgb = vec3<f32>(f32((quad.y >> 16u) & 255u), f32((quad.y >> 8u) & 255u), f32(quad.y & 255u)) / 255.0;
   let chunkTint = mix(vec3<f32>(1.0), voxelChunkTint(chunk), pipe.uVoxelParams.y);
   let voxelTint = voxelLinear(rgb) * occlusion * chunkTint;

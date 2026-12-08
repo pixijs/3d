@@ -8,7 +8,7 @@
 
 import type { ShaderBit } from '@pixi/3d';
 
-import { OCCLUSION, voxelUniforms } from './voxelBitGpu';
+import { OCCLUSION_LITERALS, voxelUniforms } from './voxelBitGpu';
 import { VOXEL_FACES_GLSL } from './voxelFaces';
 
 /** Texels per row of the quad, header and visible list textures; the page store's capacity is a multiple of it */
@@ -16,6 +16,7 @@ export const GL_TEXTURE_WIDTH = 1024;
 
 const VOXEL_GLSL = /* glsl */ `
 ${VOXEL_FACES_GLSL}
+const float VOXEL_OCCLUSION[4] = float[4](${OCCLUSION_LITERALS});
 const int VOXEL_TEXTURE_WIDTH = ${GL_TEXTURE_WIDTH};
 
 ivec2 voxelTexel(int index) {
@@ -65,8 +66,7 @@ export const voxelBitGl: ShaderBit = {
   vec3 faceNormal = VOXEL_NORMAL[face];
   vec3 cornerInBlocks = block + max(faceNormal, vec3(0.0))
     + VOXEL_FIRST[face] * (across.x * size.x) + VOXEL_SECOND[face] * (across.y * size.y);
-  float shade = float((quad.y >> (24u + corner * 2u)) & 3u);
-  float occlusion = mix(1.0, ${OCCLUSION[0]} + shade * ${(OCCLUSION[1] - OCCLUSION[0]).toFixed(2)}, uVoxelParams.x);
+  float occlusion = mix(1.0, VOXEL_OCCLUSION[int((quad.y >> (24u + corner * 2u)) & 3u)], uVoxelParams.x);
   vec3 rgb = vec3(float((quad.y >> 16u) & 255u), float((quad.y >> 8u) & 255u), float(quad.y & 255u)) / 255.0;
   vec3 chunkTint = mix(vec3(1.0), voxelChunkTint(chunk), uVoxelParams.y);
   vec3 voxelTint = voxelLinear(rgb) * occlusion * chunkTint;

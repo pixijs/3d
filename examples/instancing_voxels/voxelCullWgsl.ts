@@ -62,7 +62,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
   // Every face of this page points one way. When even the nearest of them faces away from the eye, none can show.
   // The test runs in blocks, where faces stay square to the axes however the volume is scaled or sheared.
-  let eye = vec3<f32>(dot(volumes[row + 5u], cull.eye), dot(volumes[row + 6u], cull.eye), dot(volumes[row + 7u], cull.eye));
+  let eye = vec3<f32>(
+    dot(volumes[row + 5u], cull.eye),
+    dot(volumes[row + 6u], cull.eye),
+    dot(volumes[row + 7u], cull.eye)
+  );
   let face = (header.x >> 26u) & 7u;
   let toEye = eye - centreInBlocks * cull.eye.w;
   if (dot(VOXEL_NORMAL[face], toEye) < -0.5 * f32(VOXEL_CHUNK) * cull.eye.w) { return; }

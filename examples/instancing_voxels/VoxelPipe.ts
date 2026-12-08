@@ -35,7 +35,7 @@ export interface VoxelPipeOptions {
   material: BaseMaterial3D;
   /** Each block type's colour as 0xrrggbb, the screen's colour, indexed by type; type 0 is empty */
   palette: readonly number[];
-  /** Whether blocks cast shadows; fixed once made, since the view reads a pipe's modes once */
+  /** Whether blocks cast shadows at first; `castShadow` changes it later */
   castShadow?: boolean;
 }
 
@@ -69,9 +69,11 @@ export interface VoxelBackend {
 
 export class VoxelPipe implements DrawPipe {
   public readonly id = VOXEL_PIPE_ID;
-  public readonly modes: number = 0;
+  /** Depth too, always: the view asks at each pass, and `castShadow` decides whether the pipe takes part */
+  public readonly modes = DrawModeBit.SHADED | DrawModeBit.DEPTH;
   public readonly material: BaseMaterial3D;
-  public readonly castShadow: boolean;
+  /** Whether blocks cast shadows; change it any time */
+  public castShadow: boolean;
   /** The volumes, their rows, their pages and the meshing; everything the pipe keeps on the CPU */
   public readonly table: VolumeTable;
 
@@ -104,7 +106,6 @@ export class VoxelPipe implements DrawPipe {
   constructor({ material, palette, castShadow = false }: VoxelPipeOptions) {
     this.material = material;
     this.castShadow = castShadow;
-    this.modes = castShadow ? DrawModeBit.SHADED | DrawModeBit.DEPTH : DrawModeBit.SHADED;
     this.table = new VolumeTable(palette);
     // A depth pass brings no state of its own to a pipe. Blocks are closed, so back faces stay culled.
     this._shadowState = stateFor3D();
@@ -143,6 +144,12 @@ export class VoxelPipe implements DrawPipe {
 
   /** Once a frame before any pass: write the rows, remesh what an edit touched, upload what changed */
   public update(): void {
+    this._drawCalls = 0;
+    if (!this.freezeCull) this._hasFrozen = false;
+    // With no volumes there is nothing to draw, and a pipe that never had one makes no GPU memory. It has no pages in use
+    // then, so `prepare` and `draw` return at once.
+    if (this.table.records.length === 0) return;
+
     const rowCount = this.table.writeRows();
 
     this.table.remesh();
@@ -154,22 +161,21 @@ export class VoxelPipe implements DrawPipe {
     this._uniforms.update();
     this._backend!.upload(this.table.pages, rowCount);
     this.table.pages.clearDirty();
-    this._drawCalls = 0;
-    if (!this.freezeCull) this._hasFrozen = false;
   }
 
   public hasDraws(passBit: number): boolean {
     return this.table.pages.used > 0 && this._drawsIn(passBit);
   }
 
+  /** The view calls it for every pass whether or not `hasDraws` said yes, so it asks too */
   public prepare(draw: PipeDraw): void {
-    if (!this._drawsIn(draw.passBit)) return;
+    if (!this.hasDraws(draw.passBit)) return;
 
     this._backend!.prepare?.(draw, this._fillCull(draw));
   }
 
   public draw(draw: PipeDraw, session: RenderSession): void {
-    if (!this._drawsIn(draw.passBit)) return;
+    if (!this.hasDraws(draw.passBit)) return;
 
     const depth = draw.mode === DrawModeBit.DEPTH;
     const material3d = session.renderer.material3d;
@@ -200,14 +206,14 @@ export class VoxelPipe implements DrawPipe {
     this._shaders = {};
   }
 
-  /** One caster per volume, for the shadow fit */
+  /** One caster per volume, for the shadow fit, while blocks cast shadows */
   public renderableCount(passBit: number): number {
-    return passBit === RenderPassBit.SHADOW ? this.table.records.length : 0;
+    return passBit === RenderPassBit.SHADOW && this.castShadow ? this.table.records.length : 0;
   }
 
-  /** Every volume's box in world space, for the shadow fit */
+  /** Every volume's box in world space, for the shadow fit, while blocks cast shadows */
   public renderableBounds(passBit: number, out: Box): void {
-    if (passBit !== RenderPassBit.SHADOW) return;
+    if (passBit !== RenderPassBit.SHADOW || !this.castShadow) return;
 
     for (const { volume } of this.table.records) {
       if (!volume.worldVisible) continue;

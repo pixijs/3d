@@ -3,16 +3,19 @@
  * from the same mesher. The island is one `VoxelVolume` of 8 × 2 × 8 chunks of 32³ blocks, about 64,000 merged
  * quads, with two clouds drifting over it, under a camera that circles it from the example's opening distance, so
  * every frame culls again. The ladder: `pipe` (the island through `VoxelPipe`, no shadows), `pipe-shadow` (the sun
- * casts and the island draws into its shadow map too) and `mesh` (the same quads as a `Mesh3D` per chunk, four
- * vertices and six indices each, with the corner shading in the vertex colours, no shadows).
+ * casts and the island draws into its shadow map too) and `mesh-cpu-cull` (the same quads as a `Mesh3D` per chunk,
+ * four vertices and six indices each, with the same corner shading table baked into the vertex colours, no shadows).
+ * The mesh arm keeps the engine's default cull, which is the practical baseline: its 72 meshes are under the 128 the
+ * engine culls on the GPU from, so they cull on the CPU. The pipe has no main camera here, so it reads nothing back.
+ * One difference stays: the pipe's colour bit adds a small brightness change per block, which the mesh doesn't.
  *
  * `voxels edit`: what a tap costs. `pipe` against `pipe-edit`, which digs a ball of radius 4 out of the island every
  * frame at a point that wanders over it and puts the last ball back, so each frame remeshes the chunks the two balls
- * touch and uploads their pages. The pipe does that in its `update`, inside the render, so it lands in `cpu.render`.
+ * touch and uploads their page ranges. The pipe does that in its `update`, inside the render, so it lands in
+ * `cpu.render`.
  */
 
 import { Container3D, Geometry3D, Material3D, Mesh3D, srgbToLinear } from '@pixi/3d';
-import type { DrawPipe } from '@pixi/3d';
 import { frame } from 'benchy';
 
 import { ChunkMesh, meshChunk } from '../examples/instancing_voxels/meshChunk.ts';
@@ -35,6 +38,13 @@ const ORBIT = CAMERA.position.z - CAMERA.target.z;
 
 /** A type, not an interface: benchy hands the knobs as a record, which an interface can't be assigned from */
 type Knobs = { draw: string; shadow: boolean; edit: boolean };
+
+/**
+ * The pipe, handed to the stage's view through the bench's `options`, since a view takes its pipes when it is made.
+ * Each job runs in a tab of its own, so each gets a new one. On the mesh arm it has no volumes and makes no GPU
+ * memory.
+ */
+const voxels = new VoxelPipe({ material: new Material3D({ roughness: 0.9 }), palette: blockPalette() });
 
 /** A chunk's quads as triangles: the corners the vertex stage would build, with the shading in the vertex colours */
 function chunkGeometry(mesh: ChunkMesh, linear: Float32Array): Geometry3D | null {
@@ -119,20 +129,10 @@ function top(volume: VoxelVolume, x: number, z: number): number {
 }
 
 function createScene({ view, lights }: PixiStage, { draw, shadow, edit }: Knobs) {
-  const palette = blockPalette();
-  const pipe =
-    draw === 'pipe'
-      ? new VoxelPipe({ material: new Material3D({ roughness: 0.9 }), palette, castShadow: shadow })
-      : null;
-  // A view takes its pipes at construction and routes nodes to them by `id`. benchy's stage made this one before
-  // `create` knew the rung, and `_pipes` is the only door left open: the map `attach` reads the id from is private.
-  const pipeById = (view as unknown as { _pipeById: Record<string, DrawPipe> })._pipeById;
+  const pipe = draw === 'pipe' ? voxels : null;
 
-  if (pipe) {
-    view._pipes.push(pipe);
-    pipeById[pipe.id] = pipe;
-  }
-
+  // The pipe always offers depth draws; this says whether it takes part in the shadow pass.
+  voxels.castShadow = shadow;
   view.shadowQuality = 'medium';
   view.shadowFilter = 'pcf';
   lights.sun.castShadow = shadow;
@@ -167,7 +167,7 @@ function createScene({ view, lights }: PixiStage, { draw, shadow, edit }: Knobs)
   const meshMaterial = new Material3D({ roughness: 0.9, vertexColors: true });
   const table = new Uint32Array(256);
 
-  palette.forEach((color, type) => (table[type] = color));
+  blockPalette().forEach((color, type) => (table[type] = color));
 
   const meshed = pipe ? [] : [island, ...clouds].map((volume) => meshVolume(volume, table, meshMaterial));
   const drifting = pipe ? clouds : meshed.slice(1);
@@ -212,13 +212,8 @@ function createScene({ view, lights }: PixiStage, { draw, shadow, edit }: Knobs)
     },
     update() {},
     destroy() {
+      // The volumes leave the pipe with their nodes; the pipe goes with the tab.
       for (const node of [island, ...clouds, ...meshed]) node.destroy({ children: true, geometry: true });
-      if (pipe) {
-        view._pipes.splice(view._pipes.indexOf(pipe), 1);
-        delete pipeById[pipe.id];
-        pipe.material.destroy();
-        pipe.destroy();
-      }
       meshMaterial.destroy();
     },
   };
@@ -228,9 +223,10 @@ frame('voxels', {
   variants: {
     pipe: { draw: 'pipe', shadow: false, edit: false },
     'pipe-shadow': { draw: 'pipe', shadow: true, edit: false },
-    mesh: { draw: 'mesh', shadow: false, edit: false },
+    'mesh-cpu-cull': { draw: 'mesh', shadow: false, edit: false },
   },
   primary: 'gpu.frame',
+  options: { pipes: [voxels] },
   create(stage: PixiStage, knobs: Knobs) {
     return createScene(stage, knobs);
   },
@@ -242,6 +238,7 @@ frame('voxels edit', {
     'pipe-edit': { draw: 'pipe', shadow: false, edit: true },
   },
   primary: 'cpu.frame',
+  options: { pipes: [voxels] },
   create(stage: PixiStage, knobs: Knobs) {
     return createScene(stage, knobs);
   },

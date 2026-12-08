@@ -188,7 +188,7 @@ export class VoxelDrawGpu implements VoxelBackend {
     this._layout = null;
   }
 
-  /** Maps the copied count and keeps it as a share of `used`; a buffer destroyed meanwhile rejects the map, which is fine */
+  /** Maps the copied count and keeps it as a share of `used`; a buffer destroyed meanwhile rejects the map: no harm */
   private _readDrawn(buffer: GPUBuffer, used: number): void {
     this._reading = true;
     buffer
