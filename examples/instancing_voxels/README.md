@@ -23,10 +23,12 @@ matrix a frame and no meshing at all.
   the pipe's `mainCamera` picks out the one Freeze cull holds and the pane counts.
 - `RenderSession` and `renderer.material3d`: `compileMaterialShader` builds the clay material's shader around the
   pipe's own `ShaderBit`s, and `bindMaterial` binds it. The vertex bit reads quads, page headers and volume rows from
-  storage buffers on WebGPU and data textures on WebGL, so no vertex comes from a geometry; a second bit carries the
-  block colour and the corner shading to the fragment stage. The depth pass compiles with the vertex bit alone.
+  storage buffers on WebGPU and data textures on WebGL, so no vertex comes from a geometry. A second bit carries the
+  block colour and the corner shading to the fragment stage; it goes in as `shapeBits` in `MaterialShaderInputs`,
+  which a pass with a level filters, so the shadow pass, which stops at cutout, compiles without it.
 - `BaseMaterial3D`: what the blocks draw with, here white clay, so the palette's colours baked into the quads are the
-  colours you see. Its `state` draws the colour pass; `stateFor3D` makes the depth pass's state.
+  colours you see. Its `state` draws the colour pass; `stateFor3D` makes the depth pass's state, with clockwise fronts on
+  WebGL, whose shadow map is drawn flipped.
 - `Container3D` and `Container3DOptions`: `VoxelVolume` is a plain node holding a box of blocks, one byte each. Its
   `renderPipeId` is set last in its constructor, because a node made with a `parent` joins the scene, and reaches the
   pipe's `attach`, before a subclass's constructor body runs.

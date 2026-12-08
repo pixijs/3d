@@ -6,24 +6,28 @@ Started on 8 December 2026 at the design stage, against `269e5a66`. Every entry 
 
 Line numbers are as of that commit. Closed on the same day at build step 13: every entry is marked, and nothing under `src/` changed.
 
+Reviewed the same day by Astra, a review task that read the build, the bench and this log. Each entry below now ends with the review's verdict. The review closed entry 3 (the API was there), narrowed entries 2 and 7, called 6 and 8 real, and found two gaps this log missed, now entries 15 and 16. The fixes it asked of the example are in the example; still nothing under `src/` changed.
+
 ## At a glance
 
-| #   | Entry                                               | Mark              | What it cost the example                                                     |
-| --- | --------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------- |
-| 1   | A pipe can't hear its material change               | not hit           | nothing; the theme changes uniforms only                                     |
-| 2   | A pipe's colour has to come from a vertex attribute | hit, step 2       | a colour bit of its own, 37 lines                                            |
-| 3   | A pipe's bits aren't filtered by the pass's level   | hit, step 5       | two lines, and a read of the material systems                                |
-| 4   | The data store a pipe needs is internal             | hit, steps 2 to 6 | about 135 lines of store, of an 830-line backend split                       |
-| 5   | Per-camera state has no release call                | hit, step 4       | an idle-free map, about 12 lines                                             |
-| 6   | A hit volume needs a triangle index for its normal  | hit, step 6       | one line, a misused field, found by reading the picker                       |
-| 7   | Nothing counts what a GPU-culled pipe drew          | hit, step 10      | about 25 lines of raw WebGPU read-back, and the `COPY_SRC` trap              |
-| 8   | The shadow pass leaves the render state to the pipe | hit, step 5       | a `stateFor3D()`; right first time, after reading the shadow pass            |
-| 9   | A node's change counter is internal                 | hit, step 7       | nothing measurable: 128 bytes a volume a frame                               |
-| 10  | Occlusion culling                                   | hit, lived with   | 68% of pages drawn at the opening view                                       |
-| 11  | Transparent blocks                                  | not hit           | not attempted                                                                |
-| 12  | One submit per camera                               | hit, step 4       | two submits a frame with one shadow map; not measurable in a GPU-bound bench |
-| 13  | Pipes are fixed when the view is made               | hit, step 12      | the bench writes the view's private `_pipeById`                              |
-| 14  | A node can be attached inside its own constructor   | new, step 2       | no lines, but a silent failure: nothing drew and nothing logged              |
+| #   | Entry                                                     | Mark                        | Review's verdict                                      | What it cost the example                                                     |
+| --- | --------------------------------------------------------- | --------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 1   | A pipe can't hear its material change                     | not hit                     | real, for changes that need a recompile               | nothing; the theme changes uniforms only                                     |
+| 2   | A pipe's colour has to come from a vertex attribute       | hit, step 2                 | narrow: only the colour input is missing              | a colour bit of its own, 37 lines, most of them the example's grain          |
+| 3   | A pipe's bits aren't filtered by the pass's level         | closed by the review        | not a gap: `shapeBits` are filtered                   | one argument, once the review pointed at it                                  |
+| 4   | The data store a pipe needs is internal                   | hit, steps 2 to 6           | real, and reusable                                    | about 135 lines of store, of an 830-line backend split                       |
+| 5   | Per-camera state has no release call                      | hit, step 4                 | real lifetime gap                                     | an idle-free map, about 12 lines                                             |
+| 6   | A hit volume needs a triangle index for its normal        | hit, step 6                 | real contract bug                                     | one line, a misused field, found by reading the picker                       |
+| 7   | Nothing counts what a GPU-culled pipe drew                | hit, step 10                | narrow: convenience, not capability                   | about 25 lines of raw WebGPU read-back, and the `COPY_SRC` trap              |
+| 8   | The shadow pass leaves the render state to the pipe       | hit, step 5; wrong on WebGL | real: the workaround copied a backend rule, wrong     | the WebGL island cast almost no shadow until the review; now one line        |
+| 9   | A node's change counter is internal                       | hit, step 7                 | no engine change needed                               | nothing measurable: 128 bytes a volume a frame                               |
+| 10  | Occlusion culling                                         | hit, lived with             | partly: a graph pass of the pipe's own can read depth | 68% of pages drawn at the opening view; what occlusion saves is unmeasured   |
+| 11  | Transparent blocks                                        | not hit                     | right: the gap is sorting across pipes                | not attempted                                                                |
+| 12  | One submit per camera                                     | hit, step 4                 | the example's choice: the frame's encoder was open    | two submits a frame with one shadow map; their cost not isolated             |
+| 13  | Pipes are fixed when the view is made                     | hit, step 12                | two claims, and neither needed the private write      | the bench wrote the view's private `_pipeById`                               |
+| 14  | A node can be attached inside its own constructor         | new, step 2                 | real trap: document it, don't defer `attach`          | no lines, but a silent failure: nothing drew and nothing logged              |
+| 15  | A WebGPU cascade's frustum comes from a 0-to-1 projection | new, review                 | real bug, in the engine                               | nothing visible: the shadow cull keeps pages behind the cascade's near plane |
+| 16  | A pipe isn't told its WebGPU device changed               | new, review                 | real gap                                              | about 15 lines: compare the device each frame, drop what was made on it      |
 
 ## Wishes, each with a workaround
 
@@ -34,6 +38,7 @@ Line numbers are as of that commit. Closed on the same day at build step 13: eve
 - Workaround: the pipe keeps its shaders until the view calls `onShaderSettingsChanged`. An app that changes what the material is made of, such as its `alphaMode`, calls that method on the pipe itself. The example never changes the material that way, so it may not show.
 - The engine could: make joining public. Either `MaterialUser` as it is, or an event on the material.
 - **Not hit.** The example never changes what its material is made of. The theme's light-to-dark fade repaints the clay through uniforms (`examples/shared/theme/clay.ts:149`), and those reach the pipe's shader with no recompile. The gap is still there for an app that changes `alphaMode` or `vertexColors` on a pipe's material.
+- **Review: a real notification gap, not hit here.** Uniform changes reach the pipe. A pipe from outside that caches a shader has no public way to hear a change that needs a recompile.
 
 ### 2. A pipe's colour has to come from a vertex attribute
 
@@ -43,14 +48,16 @@ Line numbers are as of that commit. Closed on the same day at build step 13: eve
 - A side effect to watch: the pick of colour space counts vertex colours as linear inputs (`src/core/gpu/shader/MaterialSystemGpu.ts:576`). It can't know about the example's tint. With a lit material that changes nothing. With an unlit one in display colour it would.
 - The engine could: make colour a local like the other three, so a pipe sets it in its vertex stage and `vertexColorBit` reads the local.
 - **Hit, step 2.** `voxelColorBit.ts`, 37 lines with both backends: two varyings written in the vertex `end` slot and one `albedo` line in the fragment. The material is lit, so the colour-space pick changed nothing. The bench's mesh variant shows the other side: a `Mesh3D` gets the same colours from `vertexColors: true` and no bit at all.
+- **Review: narrower than written.** The engine's `vertexColorBit` does need `aColor`, but a bit of a pipe's own that tints `albedo` is public and works, as this one does. Most of the 37 lines are the example's per-block grain and the position varying it needs, which no colour input would remove. The gap is the colour input alone: a few lines.
 
-### 3. The engine doesn't filter a pipe's bits by the pass's level
+### 3. The engine doesn't filter a pipe's bits by the pass's level (closed: it does, for shape bits)
 
 **Expected.** A pass with a `level` drops the material's bits above it (`src/core/gpu/shader/MaterialSystemGpu.ts:642`, `src/core/gl/shader/MaterialSystemGl.ts:435`). The pipe's own bits are copied in as they are (`src/core/gpu/shader/MaterialSystemGpu.ts:478`). So the example's colour bit would put its varyings and its fragment line into the shadow shader.
 
 - Workaround: the pipe passes the vertex bit alone for the shadow pass and both bits for the forward passes. It picks by `PipeDraw.mode`.
 - The engine could: filter a pipe's bits by `ShaderBit.level` as it does the material's, or say in the docs of `compileMaterialShader` that it doesn't.
 - **Hit, step 5.** `VoxelPipe.draw` passes the vertex bit alone when `draw.mode` is `DEPTH`, and both bits otherwise. Two lines, one of them a comment, but a pipe that doesn't know has a shadow shader with a dead varying and a fragment line that may read what the pass doesn't bind.
+- **Review: not a gap.** `compileMaterialShader` takes a fifth argument, `MaterialShaderInputs`, whose `shapeBits` a pass with a level filters as it does the material's bits (`src/core/shader/MaterialShaderInputs.ts:32`, `src/core/gpu/shader/MaterialSystemGpu.ts:607`). A bit with no `level` counts as colour (`src/core/shader/ShaderBit.ts:233`), so the shadow pass, which stops at `'cutout'`, drops it on both backends. The pipe now passes the vertex bit as its bits and `{ shapeBits: [voxelColorBit] }`, and picks nothing by `mode`. The build missed it: the docs of `bits` say nothing about levels, and `inputs` is documented as the attributes the geometry carries, so `shapeBits` went unread. A line on `bits` saying they aren't filtered, and pointing at `shapeBits`, would have caught it.
 
 ### 4. The store a pipe needs exists, and it is internal
 
@@ -59,6 +66,7 @@ Line numbers are as of that commit. Closed on the same day at build step 13: eve
 - Workaround: the example writes the pair by hand, a WebGPU file and a WebGL file, as grass does with `GrassDrawGpu` and `GrassDrawGl`. It tracks dirty ranges itself with none of the tuning.
 - The engine could: offer a public store for pipes. One object, a `ShaderBit` that declares it for both backends, one read function in the shader, ranged uploads. That would remove most of the example's backend split. The compute cull and the CPU cull would still be two.
 - **Hit, steps 2, 3 and 6, the biggest as expected, but smaller than predicted.** The backend split is about 830 lines: 509 on WebGPU (`VoxelDrawGpu.ts`, `VoxelCullStateGpu.ts`, `voxelCullWgsl.ts`, `voxelBitGpu.ts`) and 317 on WebGL (`VoxelDrawGl.ts`, `voxelBitGl.ts`). The store itself is about 135 of them: the WebGL `dataTexture` helper and its texel-range uploads (`VoxelDrawGl.ts:33`), both backends' `upload` and `_rebuild`, and the dirty ranges in `VoxelPages._markDirty`. The rest is the two culls and the two vertex stages, WGSL and GLSL, which a store would not remove. So "most of the backend split" was wrong: a public store saves about a sixth of it. It would save the fiddly part, though: the texel addressing, the range merging, and the `Texture.source` typing snag ("Check first" below), which took reading pixi.js's source to get past.
+- **Review: a real gap, and reusable.** Pixi has both upload calls; what is missing is the typed store over them: range planning, a binding replaced when the store grows, and addressing in the shader for both backends. The engine's own store is not a drop-in for `rg32uint` pages. The review agrees with a sixth over "most of the backend split".
 
 ### 5. State per camera has no release call
 
@@ -67,6 +75,7 @@ Line numbers are as of that commit. Closed on the same day at build step 13: eve
 - Workaround: the example writes its own small map with the same idle count.
 - The engine could: export `IdleFreeMap` as advanced API, or give the pipe a call when an owner is released.
 - **Hit, step 4.** `VoxelDrawGpu` keeps a `Map` keyed by `PipeDraw.cameraData`, a frame counter, and a `forEach` callback bound once that frees a state unused for 120 frames: about 12 lines. Cheap to write, but every GPU-culled pipe writes the same 12 lines, and gets the lifetime wrong if it forgets the idle free.
+- **Review: a real lifetime gap.** A stable key finds a camera's state; nothing says when to free the GPU buffers it owns. The idle sweep is a reasonable stand-in.
 
 ### 6. A hit volume of your own needs a triangle index to report a normal
 
@@ -75,6 +84,7 @@ Line numbers are as of that commit. Closed on the same day at build step 13: eve
 - Workaround: the volume sets `triangleIndex` to the face direction, 0 to 5. It is not a triangle.
 - The engine could: report the normal whenever a volume wrote one.
 - **Hit, step 6.** `VoxelHitVolume` sets `triangleIndex` to the face direction it entered by, and the controls read the face from it rather than from the normal. The picker keeps the normal only while `triangleIndex` isn't -1 (`src/events/EventBoundary3D.ts:491`, `:502`). And `IHitVolume3D.raycast`'s docs tell a volume without triangles to write a zero normal and -1 (`src/events/HitResult3D.ts:69`), so following the docs loses the face. One line of workaround, but a misuse of a field named for triangles, found only by reading the picker.
+- **Review: a real contract bug.** The picker throws away a normal the volume wrote when `triangleIndex` is -1 (`src/events/EventBoundary3D.ts:491`). A box face is a surface without being a triangle. The fix is to keep and transform a written normal and leave -1 meaning "no triangle", which helps every analytic picker, not only this one.
 
 ### 7. Nothing counts what a GPU-culled pipe drew
 
@@ -83,6 +93,7 @@ Line numbers are as of that commit. Closed on the same day at build step 13: eve
 - Workaround: step 10 of the build copies the count out after the cull and maps it a few frames later, with raw WebGPU calls. WebGL has the count on the CPU.
 - The engine could: build the stats call that `docs/specs/pipes-TODO.md:472` already lists, with instances as well as draws.
 - **Hit, step 10.** About 25 lines in `VoxelDrawGpu`: a 4-byte `MAP_READ` buffer made with the raw device, a `copyBufferToBuffer` from the args after the main camera's cull, and a `mapAsync` that skips new copies while it is pending. Pixi's `Buffer` has no read-back, so it is all raw WebGPU. One trap on the way: the args buffer needed `COPY_SRC` in its usage, and without it WebGPU rejected the whole cull encoder, so nothing drew, with only a console warning. Both backends then agree to the page: 1,482 of 2,175 at the opening view, 949 zoomed in.
+- **Review: a convenience gap, not a capability gap.** A count that lives on the GPU needs a read-back whoever writes it. An opt-in helper could own the staging buffer, the pending map and the teardown; a generic draw counter couldn't know what a voxel page is. The review also found the example's "main camera" was any shaded draw. The pipe now takes a `mainCamera` and counts its draws alone, and pairs each count with the pages in use at that cull, so removing clouds can't show more than 100%.
 
 ### 8. The shadow pass leaves the render state to the pipe
 
@@ -90,7 +101,8 @@ Line numbers are as of that commit. Closed on the same day at build step 13: eve
 
 - Workaround: a `stateFor3D()` state with depth writing on, and one look at the result. Flip the culling if the wrong faces cast.
 - The engine could: say in the guide which faces a depth pass draws, or hand the pipe the state on `PipeDraw`.
-- **Hit, step 5, and easy.** A `stateFor3D()` with `depthMask` on drew the right faces the first time. The engine's own shadow state culls back faces with counter-clockwise fronts too (`src/core/gpu/ShadowRenderPassGpu.ts:20`), so the face test keeps the same sign in both passes. Learning that took a read of the engine's shadow pass, which the guide could have said in a line.
+- **Hit, step 5, and wrong on WebGL.** A `stateFor3D()` with `depthMask` on drew the right faces on WebGPU, where the engine's own shadow state culls back faces with counter-clockwise fronts too (`src/core/gpu/ShadowRenderPassGpu.ts:20`). The build read only that pass. WebGL flips y when it draws into a texture, which turns the winding round, and the engine's WebGL shadow pass sets `clockwiseFrontFace = true` for it (`src/core/gl/ShadowRenderPassGl.ts:26`). The pipe didn't, so on WebGL the CPU cull kept the pages that face the sun and the rasterizer then culled their triangles: the island cast almost none of its own shadow. Seeing the logo's shadow on the island had looked like proof; it only showed the island receives.
+- **Review: a real gap, and the workaround was wrong.** The pipe now sets `clockwiseFrontFace` from the backend in `init`. The engine could hand a pipe the pass's default state on `PipeDraw`, as meshes get it, so no pipe copies a backend's winding rule; the review ranks this first of the engine changes.
 
 ### 9. A node's change counter is internal
 
@@ -99,6 +111,7 @@ Line numbers are as of that commit. Closed on the same day at build step 13: eve
 - Workaround: write every volume's row every frame. At 128 bytes a volume it costs nothing worth measuring.
 - The engine could: nothing, unless a pipe with thousands of nodes turns up.
 - **Hit, step 7, and it cost nothing.** `VoxelPipe.update` writes every volume's row every frame and uploads the rows in use, 128 bytes each since the review added the inverse (80 before): 896 bytes with six clouds. Drifting clouds remesh nothing (0 of 60 frames), so the counter would only save those bytes.
+- **Review: no engine change needed.** A pipe that cared could compare the public matrix and visibility with the row it last wrote; rewriting a few rows is simpler.
 
 ## Wishes with no workaround here
 
@@ -107,12 +120,14 @@ Line numbers are as of that commit. Closed on the same day at build step 13: eve
 **Expected.** Terrain is the textbook case: a hill hides every chunk behind it. A pipe can't read last frame's depth and the pass can't call it twice. This is gap 2 in `docs/specs/pipes.md:282`. The example culls by frustum and face direction only, and says so.
 
 - **Hit, as a gap the example lives with.** Frustum and face direction keep 68% of the pages at the opening view (1,482 of 2,175) and 44% zoomed in (949). The far side of each hill is in that 68%; how much of it occlusion would drop is not measured.
+- **Review: partly right.** `DrawPipe` gives a pipe neither last frame's depth nor a second cull phase. But a render-graph pass of the pipe's own can read declared depth and keep its own history, so the door isn't shut. The 68% says nothing about what occlusion would save.
 
 ### 11. Transparent blocks
 
 **Expected.** Water and glass need the transparent pass, and draws from different pipes don't sort against each other. Gap 3 in `docs/specs/pipes.md:283`. The example has opaque blocks only.
 
 - **Not hit: not attempted.** The example has no water or glass, so it never met the sorting problem.
+- **Review: right, and exact about what.** A pipe can draw transparent blocks. What it can't do is interleave their sorted draws with transparent meshes from another pipe.
 
 ### 12. One submit per camera
 
@@ -120,6 +135,7 @@ Line numbers are as of that commit. Closed on the same day at build step 13: eve
 
 - **Hit, step 4.** `VoxelDrawGpu.prepare` submits one encoder per camera, as grass does.
 - **Not measured cleanly, step 12, and smaller than expected.** The sun casts one shadow map by default, in the bench and in the example, so a frame has two culls and two submits, not five. The bench's scene is GPU-bound: in a profile of `pipe` against `pipe-shadow` (`2026-12-08T02-24-58-427-voxels-probe-chrome-127d`) the self time in `submit` goes from 10 to 106 µs a frame, but that is the GPU holding the CPU back inside `submit`, not what a submit costs. Grass's 37 µs a submit stays the estimate, so about 75 µs a frame here. A pipe on four cascades would pay five, and the hook the TODO names would make it one.
+- **Review: the example's choice, not a WebGPU rule.** A pass can record compute on the frame's own encoder, `renderer.encoder.commandEncoder`, after finishing any open render pass and clearing `session.activeTarget` (`src/core/render-graph/RenderGraph.ts:1187` documents it). The read-back would then have to wait for the frame's submit before mapping. A helper could make that path easier. Nothing here isolated what a submit costs, so the 75 µs stays an estimate.
 
 ### 13. Pipes and their modes are fixed when the view is made
 
@@ -127,6 +143,7 @@ Line numbers are as of that commit. Closed on the same day at build step 13: eve
 
 - **Hit, step 12, and worse than expected.** Pushing into `_pipes` is enough for grass, whose pipe has no `id`. A pipe with an `id` also has to be in `_pipeById`, which the constructor fills once (`src/scene/View3D.ts:826`) and which is private (`src/scene/View3D.ts:730`). Without it every `VoxelVolume` warns "no pipe of this view has the id 'voxels'" and draws nothing, and the first bench run caught it. `bench/voxels.bench.ts` writes the map through a cast and deletes its entry in `destroy`. The example never met it: it makes its pipe before its view.
 - The engine could: an addPipe and a removePipe on the view, which fill both lists and re-read `modes`. That would also give the example a Shadows row in the pane.
+- **Review: two claims, and neither justified the private write.** There is no public way to add a pipe late. But benchy's stage passes a bench's `options` to the `View3D` it makes, so the bench can hand its pipe in at construction. And the engine asks for `modes` at pass time: a pipe can advertise `DEPTH` from the start and gate its shadow draws, caster count and bounds on a flag, which is a shadow toggle with no late registration.
 
 ## Nothing needed, as far as the design can tell
 
@@ -157,6 +174,22 @@ Each of these is a part of the pipe API the example leans on and expects to work
 
 - Workaround: `VoxelVolume` sets `renderPipeId` as the last line of its constructor, with a comment saying why.
 - The engine could: say on `renderPipeId` and `DrawPipe.attach` that `attach` can run inside the node's constructor. Deferring `attach` to the next scene update would remove the trap, at the cost of a node that isn't attached for a frame.
+- **Review: a real trap, already avoidable.** Set the id last, as the example does, or add the node to its parent after construction. Document the order beside `attach`; don't defer routing by a frame.
+
+### 15. A WebGPU shadow cascade's frustum is built from a 0-to-1 projection
+
+**New, from the review.** On WebGPU a cascade's projection maps depth to 0 to 1 (`src/core/render-passes/shadow/ShadowRenderPassBase.ts:232`). `_commitCascadeCamera` builds the cascade's frustum from it with `Frustum.setFromProjectionMatrix` (`src/core/render-passes/shadow/ShadowRenderPassBase.ts:275`), whose docs say the matrix must map depth to -1 to 1 (`src/math/misc/Frustum.ts:102`). The near plane comes out too far back: in the review's check, an orthographic cascade with near 1 and far 11 accepted a point behind the eye.
+
+- What it costs: shadow culls, the engine's and this pipe's, keep casters behind a cascade's near plane. Wasted work, never a missing shadow.
+- The engine could: extract the planes before remapping depth, or give the extractor the depth convention.
+- Workaround: none needed in the example.
+
+### 16. A pipe isn't told its WebGPU device changed
+
+**New, from the review.** Pixi replaces a lost WebGPU device on the same renderer and emits `contextChange` (`node_modules/pixi.js/lib/rendering/renderers/gpu/GpuDeviceSystem.mjs:33`). Its own buffers come back from their data. A pipe that made raw resources on the old device, as this one makes a compute pipeline, its layout, a read-back buffer and each camera's bind group, is not told: `DrawPipe` has `unload` for a view's teardown, but nothing for a device swap. The example's camera states noticed new buffers and built a bind group with the old device's layout, so the cull would have failed on the new device.
+
+- Workaround: `VoxelDrawGpu.upload` compares `renderer.gpu.device` with the one it made its resources on, once a frame, and drops them all when it changed: about 15 lines. The CPU pages stay, and pixi's buffers upload them again.
+- The engine could: give `DrawPipe` a device-change call, or document `renderer.runners.contextChange` for pipes that hold raw resources.
 
 ## Check first, as the build found it
 
@@ -167,7 +200,7 @@ The design's "Check first" list, answered as each step met it.
 - **Four storage buffers in the vertex stage.** No throw from `assertStageBindingBudget` on an M-series Mac (step 2).
 - **Several ranged `Buffer.update` calls in one frame.** Pixi's `GpuBufferSystem.updateBuffer` writes each call at once with `writeBuffer` (`node_modules/pixi.js/lib/rendering/renderers/gpu/buffer/GpuBufferSystem.mjs:33`), so ranges don't replace each other. Before the buffer has a GPU copy, the copy is made from the whole array.
 
-- **Which way faces wind in the shadow pass.** As in the forward passes: counter-clockwise is front, back faces culled (step 5). No flip, and the face-direction test needs no sign change for depth draws. A cascade's `CameraData.projection` has 0 at `elements[11]`, which is how the pipe tells an orthographic cascade from a perspective camera.
+- **Which way faces wind in the shadow pass.** On WebGPU as in the forward passes: counter-clockwise is front, back faces culled (step 5). On WebGL the shadow map's fronts are clockwise, which the build missed and the review caught (entry 8). The face-direction test needs no sign change for depth draws. A cascade's `CameraData.projection` has 0 at `elements[11]`, which is how the pipe tells an orthographic cascade from a perspective camera.
 - **A bench file can import the pipe from the example folder.** Yes (step 12). `bench/voxels.bench.ts` imports the pipe, the mesher and the terrain by paths ending in .ts, and benchy builds the example's own extensionless imports with it. The catch was entry 13.
 
 ## To reflect on after the build
@@ -181,7 +214,8 @@ Questions the numbers should settle, for the talk about what the engine changes:
 
 What the build found, step 13:
 
-- **Frame time: a tie.** On an M3 Max on WebGPU the same 63,886 quads cost 187.7 µs of GPU a frame through the pipe and 184.7 µs as 72 meshes, a shift of −1.6% (−1.8 to −1.4), neutral (DESIGN.md, "The bench"). The engine's mesh pipe is a strong baseline. The pipe wins on memory, 1.07 MB on the GPU against about 6.9 MB of mesh geometry and half the JS heap, and it edits a chunk for about 0.5 ms without touching a geometry. What a mesh per chunk pays to edit wasn't measured, and neither were phones or WebGL.
+- **Frame time: a tie.** On an M3 Max on WebGPU the same 63,886 quads cost 187.7 µs of GPU a frame through the pipe and 184.7 µs as 72 meshes, a shift of −1.6% (−1.8 to −1.4), neutral (DESIGN.md, "The bench"). The engine's mesh pipe is a strong baseline, though at 72 meshes, under the engine's 128, it culls on the CPU, and the review found the two arms didn't shade the same pixels; DESIGN.md has the rerun. The pipe wins on memory: the probe's peak GPU buffer bytes were 1,386,324 against 8,720,516, with textures equal. It edits a chunk for about 0.5 ms without touching a geometry. What a mesh per chunk pays to edit wasn't measured, and neither were phones or WebGL.
 - **A public store saves about a sixth of the backend split** (entry 4): about 135 of about 830 lines. The rest is the two culls and the two vertex stages, which stay two however the data is held.
-- **The workarounds that cost more than a few lines** are entry 4, entry 7, and entry 13 in the bench. Entry 14 cost no lines but a hunt, since nothing failed loudly. Those four, with entry 6's misused field, are the ones worth an engine change: a public pipe store, a stats or read-back call, an addPipe on the view, and either a deferred `attach` or a line on `renderPipeId` and `DrawPipe.attach`.
-- **What the build read in `src/` to get unstuck**, each a line the pipes guide could carry: the picker's normal rule (`src/events/EventBoundary3D.ts:491`, entry 6), the constructor order behind entry 14 (`src/scene/Container3D.ts:539`, `:561`), the shadow pass's winding (`src/core/gpu/ShadowRenderPassGpu.ts:20`, entry 8), how the material systems copy a pipe's bits (entry 3), the view's pipe map (`src/scene/View3D.ts:730`, entry 13), and pixi.js's `GpuBufferSystem.updateBuffer` and `BufferImageSource.update` for ranged uploads.
+- **The workarounds that cost more than a few lines** are entry 4, entry 7, and entry 13 in the bench. Entry 14 cost no lines but a hunt, since nothing failed loudly.
+- **After the review, the engine changes worth making**, in its order: hand a pipe the pass's default render state on `PipeDraw` (entry 8, the one workaround that shipped wrong), a typed, ranged data store for pipes that leaves paging and culling to them (entry 4), and a hit normal that doesn't need a triangle index (entry 6). Then the smaller ones: a line beside `attach` on constructor order (entry 14), the cascade frustum's depth range (entry 15), a device-change call (entry 16), and an opt-in read-back helper (entry 7). Entry 13 needs no engine change for the bench, and entry 3 none at all.
+- **What the build read in `src/` to get unstuck**, each a line the pipes guide could carry: the picker's normal rule (`src/events/EventBoundary3D.ts:491`, entry 6), the constructor order behind entry 14 (`src/scene/Container3D.ts:539`, `:561`), the shadow pass's winding (`src/core/gpu/ShadowRenderPassGpu.ts:20`, entry 8, and the WebGL pass the build should also have read, `src/core/gl/ShadowRenderPassGl.ts:26`), how the material systems copy a pipe's bits (entry 3), the view's pipe map (`src/scene/View3D.ts:730`, entry 13), and pixi.js's `GpuBufferSystem.updateBuffer` and `BufferImageSource.update` for ranged uploads.

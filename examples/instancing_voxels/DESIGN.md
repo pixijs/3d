@@ -211,9 +211,9 @@ Two bits per backend:
 - The vertex bit: the bindings, the face table, the vertex stage above.
 - The colour bit: two varyings, the tint and the position in block units, a line in the vertex `end` slot that writes them, and a line in the fragment `material` slot that multiplies `albedo` by the tint and by a small per-block brightness change. The brightness comes from hashing the floor of the block position, so a merged quad still shows each block.
 
-The forward passes compile with both bits. The shadow pass compiles with the vertex bit alone, since the engine doesn't filter a pipe's bits by the pass's level. The pipe keeps one shader per pass and drops them in `onShaderSettingsChanged`.
+The forward passes compile with both bits. The shadow pass compiles with the vertex bit alone. Review fix: the build picked the bits by `PipeDraw.mode`, thinking the engine doesn't filter a pipe's bits by the pass's level. It does filter `shapeBits`, so the pipe passes the colour bit there and the shadow pass drops it (ENGINE-LOG entry 3). The pipe keeps one shader per pass and drops them in `onShaderSettingsChanged`.
 
-The shadow pass draws with a `stateFor3D()` state of the pipe's own with depth writing on.
+The shadow pass draws with a `stateFor3D()` state of the pipe's own with depth writing on. Its fronts are clockwise on WebGL, where drawing into a texture flips y, as the engine's WebGL shadow pass sets them; the build first left them counter-clockwise on both, and the review caught it (ENGINE-LOG entry 8).
 
 ## Picking and editing
 

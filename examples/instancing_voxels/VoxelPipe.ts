@@ -9,7 +9,16 @@
  */
 
 import { Box, DrawModeBit, RenderPassBit, stateFor3D } from '@pixi/3d';
-import type { BaseMaterial3D, Camera3D, Container3D, DrawPipe, PipeDraw, RenderSession, ShaderBit } from '@pixi/3d';
+import type {
+  BaseMaterial3D,
+  Camera3D,
+  Container3D,
+  DrawPipe,
+  MaterialShaderInputs,
+  PipeDraw,
+  RenderSession,
+  ShaderBit,
+} from '@pixi/3d';
 import { Geometry, RendererType, UniformGroup } from 'pixi.js';
 import type { Shader, State, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
@@ -165,12 +174,14 @@ export class VoxelPipe implements DrawPipe {
     const depth = draw.mode === DrawModeBit.DEPTH;
     const material3d = session.renderer.material3d;
     const backend = this._backend!;
-    // The engine doesn't drop a pipe's bits by the pass's level, so the shadow pass compiles without the colour bit.
+    // The colour bit is a shape bit, which a pass with a level filters like the material's own: it has no level, so it
+    // counts as colour, and the shadow pass, which stops at cutout, leaves it out.
     const shader = (this._shaders[draw.passBit] ??= material3d.compileMaterialShader(
       this.material,
       draw.passBit,
       session,
-      depth ? backend.vertexBits : [...backend.vertexBits, voxelColorBit],
+      backend.vertexBits,
+      shapeInputs,
     ));
 
     material3d.bindMaterial(shader, this.material);
@@ -263,3 +274,4 @@ export class VoxelPipe implements DrawPipe {
 
 /** Refilled per volume by `renderableBounds` */
 const bounds = new Box();
+const shapeInputs: MaterialShaderInputs = { shapeBits: [voxelColorBit] };
