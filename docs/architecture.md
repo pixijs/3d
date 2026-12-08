@@ -84,7 +84,7 @@ Where each cross-file contract starts. Read on from the entry point a line names
   - On WebGL a group is only the object that holds a slot, and pixi matches slots to uniforms by name. It works out a program's binds from the first groups the program draws with, so every group bound at `PIPE_GROUP` has the slots `createMeshPipeBindGroupGl` lists.
 - **Culling.**
   - On WebGPU, `resolveCullProducer` (`src/core/cull.ts`) turns the `cull` option of a `View3D` or `BatchedMesh3D` into what each pass uses, and the mesh pipe writes a batch's survivors into its `CullResult`, held in `CullResults`. `'gpu'` runs a compute pass (`ComputeSystemGpu.dispatch`), `'cpu'` a JavaScript frustum test (`produceCpuCompaction`), and `'off'` only drops hidden instances.
-  - `MeshPipeGpu` keeps the results, with the bundle recorded from each, per `PipeDrawOptions.owner`: the forward pass, or the shadow cascade. Its `update` drops the results of batches that left, and frees an owner's once it has drawn nothing for 120 frames.
+  - `MeshPipeGpu` keeps the results, with the bundle recorded from each, per `PipeDrawOptions.passUid`: the forward pass's `uid`, or the shadow cascade's. Its `update` drops the results of batches that left, and frees a pass's once it has drawn nothing for 120 frames.
   - On WebGL, `Mesh3DBatcherGl` culls while it compacts its index texture, in JavaScript for both `'cpu'` and `'gpu'`.
 - **Pass membership.** Hiding a mesh keeps it in its passes.
 - **Membership edits.**

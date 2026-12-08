@@ -59,6 +59,8 @@ export type ShadowFilter = 'hard' | 'pcf' | 'pcf-high';
  * @internal
  */
 export interface CascadeSlot {
+  /** From the counter `ForwardRenderPass.uid` uses, so no pass and cascade share a `PipeDrawOptions.passUid` */
+  readonly uid: number;
   cameraData: CameraData;
   bias: number;
   normalBias: number;

@@ -1,4 +1,4 @@
-import { Point } from 'pixi.js';
+import { Point, uid } from 'pixi.js';
 import type { RenderTarget, TextureSource } from 'pixi.js';
 
 import { Matrix4 } from '../../../math/matrix/Matrix4';
@@ -105,7 +105,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
     mode: DrawModeBit.DEPTH,
     cameraData: null!,
     cullFrustum: null!,
-    owner: null!,
+    passUid: -1,
     sort: 'key',
     cache: true,
   };
@@ -250,6 +250,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
     const cascades = (this.getShadowGPUData(light).cascades ??= []);
 
     return (cascades[cascadeIndex] ??= {
+      uid: uid('passUid'),
       cameraData: new CameraData(),
       bias: 0,
       normalBias: 0,

@@ -41,7 +41,7 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu> {
 
   /**
    * Binds the shadow map before anything claims a bundle version, since binding a new map re-records
-   * every bundle. Each cascade is the draw's `owner`, so the mesh pipe keeps a cull per cascade
+   * every bundle. Each cascade's `uid` is the draw's `passUid`, so the mesh pipe keeps a cull per cascade
    */
   public override prepare(session: RenderSession): void {
     const { view3d, lights } = session;
@@ -61,7 +61,7 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu> {
         const slot = cascades?.[c];
         if (!slot || !slot.needsRender) continue;
 
-        draw.owner = slot;
+        draw.passUid = slot.uid;
         draw.cameraData = slot.cameraData;
         draw.cullFrustum = slot.cameraData.frustum;
 
@@ -106,7 +106,7 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu> {
         renderer.ubo.updateUniformGroup(cascade.cameraData.uniformGroup);
         cascade.cameraData.uniformGroup.buffer!.autoGarbageCollect = false;
 
-        draw.owner = cascade;
+        draw.passUid = cascade.uid;
         draw.cameraData = cascade.cameraData;
         draw.cullFrustum = cascade.cameraData.frustum;
 

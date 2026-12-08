@@ -111,7 +111,7 @@ What 4a decided, for the review:
 - Only `modes`, `hasDraws`, `draw`, `renderableCount` and `renderableBounds` are required. `update`, `prepare`, `invalidateDrawCaches`, `invalidateBundleCaches` and `unload` are optional, and `destroy` left the interface.
 - `renderableCount` and `renderableBounds` stay required and keep their pointer to #90.
 - `CameraData` shows `position`, `view`, `projection`, `viewProjection` and `bindGroup`. The rest stays internal. The docs list the block's first four fields, the ones a pipe reads; the six after them are for the engine's own shaders.
-- `PipeDrawOptions` hides cullResults and cullIndex, the mesh pipe's cull state, until gap 1. Step 9 of [mesh-pipe-state.md](mesh-pipe-state.md) replaced both with `PipeDrawOptions.owner`.
+- `PipeDrawOptions` hides cullResults and cullIndex, the mesh pipe's cull state, until gap 1. Step 9 of [mesh-pipe-state.md](mesh-pipe-state.md) replaced both with one field, now `PipeDrawOptions.passUid`.
 - A pipe draws with pixi's own `renderer.encoder` and its own shader. It can't use the engine's materials or lighting until 4b.
 - No guide yet. That is 4d.
 

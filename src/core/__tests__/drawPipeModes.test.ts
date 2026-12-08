@@ -94,20 +94,20 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       }
     });
 
-    it('names each shadow cascade as the owner of its draws, the same in prepare and draw', async () => {
+    it('gives each shadow cascade a passUid of its own, the same in prepare and draw', async () => {
       const app = await getApp<Renderer>({
-        id: `draw-pipe-owners-${preference}`,
+        id: `draw-pipe-pass-uids-${preference}`,
         appOptions: { preference, width: SIZE, height: SIZE },
       });
 
       try {
-        const prepared: object[] = [];
-        const drawn: object[] = [];
+        const prepared: number[] = [];
+        const drawn: number[] = [];
         const pipe: DrawPipe = {
           modes: DrawModeBit.DEPTH,
           hasDraws: () => false,
-          prepare: (draw) => prepared.push(draw.owner),
-          draw: (draw) => drawn.push(draw.owner),
+          prepare: (draw) => prepared.push(draw.passUid),
+          draw: (draw) => drawn.push(draw.passUid),
         };
         const view3d = new View3D({ width: SIZE, height: SIZE, shadowQuality: 'low', pipes: [pipe] });
         const sun = new DirectionalLight({ castShadow: true, shadow: { cascades: 2 } });
@@ -120,8 +120,8 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         app.render();
 
         const cascades = sun._gpuShadowData!.cascades!;
-        expect(prepared, 'each cascade is its own owner').toEqual([cascades[0], cascades[1]]);
-        expect(drawn, 'and draw sees the owner prepare saw').toEqual(prepared);
+        expect(prepared, 'each cascade is its own pass').toEqual([cascades[0].uid, cascades[1].uid]);
+        expect(drawn, 'and draw sees the passUid prepare saw').toEqual(prepared);
         expect(prepared[0]).not.toBe(prepared[1]);
 
         view3d.destroy({ children: true });

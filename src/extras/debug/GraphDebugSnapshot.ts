@@ -780,11 +780,11 @@ function captureBatchPass(
 
   const webGpu = pass.pipe.renderer.type === RendererType.WEBGPU;
   const culls = webGpu ? (view._meshPipe.backend as MeshPipeGpu | null) : null;
+  const forward = forwardConfig(pass);
   const result =
-    culls?.cullResultFor(pass, batch) ??
+    (forward && culls?.cullResultFor(forward.passUid, batch)) ??
     (culls && bit === RenderPassBit.SHADOW ? lastCulledShadowResult(culls, view.lights, batch) : undefined);
   const args = result ? result.indirectDrawData.drawCalls : passData.drawData.drawCalls;
-  const forward = forwardConfig(pass);
   let lastBundleDirtyId: number | null = null;
   let scheduledBundleDirtyId: number | null = null;
   let lastBundleCountsDirtyId: number | null = null;
@@ -865,7 +865,7 @@ function lastCulledShadowResult(
     const cascadeCount = cascadeCountFor(light);
     for (let c = 0; c < cascadeCount; c++) {
       const slot = cascades?.[c];
-      if (slot?.needsRender) last = culls.cullResultFor(slot, batch);
+      if (slot?.needsRender) last = culls.cullResultFor(slot.uid, batch);
     }
   }
   return last;
@@ -891,7 +891,7 @@ function shadowBundleWatermark(
     const cascadeCount = cascadeCountFor(light);
     for (let c = 0; c < cascadeCount; c++) {
       const slot = cascades?.[c];
-      const result = slot && culls.cullResultFor(slot, batch);
+      const result = slot && culls.cullResultFor(slot.uid, batch);
       if (!result) continue;
       if (!includeWaiting && !slot.needsRender && updateRateFor(light.shadow.update, c) === 0) {
         continue;
@@ -916,7 +916,7 @@ function shadowBundleCountsDirtyId(culls: MeshPipeGpu, lights: readonly Light[],
     const cascadeCount = cascadeCountFor(light);
     for (let c = 0; c < cascadeCount; c++) {
       const slot = cascades[c];
-      const result = slot && culls.cullResultFor(slot, batch);
+      const result = slot && culls.cullResultFor(slot.uid, batch);
       if (result?.direct) sum = (sum ?? 0) + result.lastBundleCountsDirtyId;
     }
   }

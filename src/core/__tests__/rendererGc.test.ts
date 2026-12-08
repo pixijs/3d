@@ -625,7 +625,6 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const forward = (app.renderer.renderPipes as unknown as Record<string, ForwardDrawProbe>).view3d._forwardDraw;
         expect(forward.cameraData).toBeNull();
         expect(forward.cullFrustum).toBeNull();
-        expect(forward.owner).toBeNull();
 
         const bind = (view3d._graph as unknown as BindOptionsProbe)._bindOptions;
         expect(bind.target).toBeNull();

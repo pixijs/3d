@@ -46,12 +46,12 @@ export interface PipeDrawOptions {
   /** What to cull against: the camera's {@link Camera3D#cullFrustum | cullFrustum}, or the cascade's own */
   cullFrustum: Frustum;
   /**
-   * What asks for the draw: a forward pass, or one shadow cascade
+   * A unique id for this pass, the same every frame, that you can cache work against
    *
-   * It is the same object from frame to frame, so a pipe can key what it keeps per pass by it, such
-   * as a recorded bundle. Two passes can draw from one camera, so `cameraData` can't tell them apart.
+   * Each shadow cascade counts as a pass of its own. Two passes can draw from one camera, so
+   * `cameraData` can't tell them apart.
    */
-  owner: object;
+  passUid: number;
   /** `'distance'` asks for back to front from the camera, as a blended pass needs; `'key'` leaves the order to the pipe */
   sort: 'key' | 'distance';
   /** Whether the pass redraws the same things most frames, so the pipe may keep draw work between them */
@@ -59,13 +59,12 @@ export interface PipeDrawOptions {
 }
 
 /**
- * Drops what `draw` holds of the frame, so a view pipe, which outlives its views, pins no camera or pass
+ * Drops what `draw` holds of the frame, so a view pipe, which outlives its views, pins no camera
  * @internal
  */
 export function releasePipeDrawOptions(draw: PipeDrawOptions): void {
   draw.cameraData = null!;
   draw.cullFrustum = null!;
-  draw.owner = null!;
 }
 
 /**

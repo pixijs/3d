@@ -2,7 +2,7 @@
 const IDLE_FRAMES = 120;
 
 /**
- * State a pipe keeps per key, such as per draw owner or per camera, freed once its key goes unused for 120 frames
+ * State a pipe keeps per key, such as per pass or per camera, freed once its key goes unused for 120 frames
  *
  * `DrawPipe` has no call that says a pass or a camera went away, so a pipe that keeps GPU state for one frees it this
  * way. `use` marks a key used, and `tick`, once a frame, frees what went unused. `get` reads without marking.

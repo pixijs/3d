@@ -7,8 +7,8 @@ import type { RenderSession } from './RenderSession';
 export interface RenderForwardDescriptor {
   readonly bit: number;
 
-  /** The pass: passes on one bit share each batch's draw list, so a pipe keys what it keeps per pass by this */
-  readonly owner: object;
+  /** The pass's `uid`: passes on one bit share each batch's draw list, so a pipe keys what it keeps per pass by this */
+  readonly passUid: number;
 
   /** `null` for the view's own camera */
   readonly camera: Camera3D | null;
@@ -38,7 +38,7 @@ export function fillForwardDraw(
   draw.passBit = desc.bit;
   draw.cameraData = getCameraData(camera);
   draw.cullFrustum = camera.cullFrustum;
-  draw.owner = desc.owner;
+  draw.passUid = desc.passUid;
   draw.sort = desc.sort;
   draw.cache = cachesDrawWork(desc);
 

@@ -1,3 +1,5 @@
+import { uid } from 'pixi.js';
+
 import { DrawModeBit } from '../DrawPipe';
 import type { PassBuilder } from '../render-graph/PassBuilder';
 import type { RenderForwardDescriptor } from './RenderForwardDescriptor';
@@ -44,6 +46,12 @@ export interface ForwardRenderPassOptions extends RenderPassOptions {
  * @advanced
  */
 export class ForwardRenderPass extends RenderPass {
+  /**
+   * Unique among passes and shadow cascades, assigned at construction; pipes receive it as
+   * {@link PipeDrawOptions#passUid | passUid}
+   */
+  public readonly uid: number = uid('passUid');
+
   /** Declarative draw description handed to the pipe every frame */
   protected readonly _forward: RenderForwardDescriptor;
 
@@ -51,7 +59,7 @@ export class ForwardRenderPass extends RenderPass {
     super(options);
     this._forward = {
       bit: this.bit,
-      owner: this,
+      passUid: this.uid,
       camera: this.camera,
       sort: options.sort,
       cache: options.cache,

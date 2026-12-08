@@ -6,12 +6,12 @@ import { CullResult } from './CullResult';
 
 /**
  * One pass's or one shadow cascade's pooled {@link CullResult}s, one per batch. The mesh pipe's WebGPU
- * half keeps one per draw `owner` and hands them back with {@link CullResults.release}, so no bundle
+ * half keeps one per `PipeDrawOptions.passUid` and hands them back with {@link CullResults.release}, so no bundle
  * outlives its survivor buffer.
  * @internal
  */
 export class CullResults {
-  /** The frame its owner last drew, which the backend's `IdleFreeMap` frees the results by */
+  /** The frame its pass last drew, which the backend's `IdleFreeMap` frees the results by */
   public usedFrame = 0;
 
   private readonly _byBatch: Record<number, CullResult | undefined> = Object.create(null);

@@ -57,7 +57,7 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl> {
         const slot = this._cascadeSlot(light, c);
         if (!slot.needsRender) continue;
 
-        draw.owner = slot;
+        draw.passUid = slot.uid;
         draw.cameraData = slot.cameraData;
         draw.cullFrustum = slot.cameraData.frustum;
 
@@ -93,7 +93,7 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl> {
 
         renderer.renderTarget.bind({ target: this.renderTarget, clear: true, layer: light._shadowDataIndex + c });
 
-        draw.owner = slot;
+        draw.passUid = slot.uid;
         draw.cameraData = slot.cameraData;
         draw.cullFrustum = slot.cameraData.frustum;
 

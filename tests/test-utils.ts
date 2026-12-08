@@ -9,6 +9,8 @@ import type { Mesh3DBatch } from '../src/core/batcher/Mesh3DBatch';
 import type { MeshPipeGpu } from '../src/core/gpu/MeshPipeGpu';
 import type { GlobalTextureBindings } from '../src/core/render-graph/TextureBinding';
 import type { CullResult } from '../src/core/render-passes/CullResult';
+import type { ForwardRenderPass } from '../src/core/render-passes/ForwardRenderPass';
+import type { CascadeSlot } from '../src/core/render-passes/shadow/shadowPassUtils';
 import { PostEffect } from '../src/post-processing/effects/PostEffect';
 import type { EffectFragment } from '../src/post-processing/effects/PostEffect';
 import type { EffectStage } from '../src/post-processing/Pass3D';
@@ -243,11 +245,14 @@ export function defineSceneTests(name: string, scene: TestScene): void {
 }
 
 /**
- * The WebGPU cull result the view's mesh pipe keeps for `owner` and `batch`. The owner is a forward
- * pass, or a shadow cascade: `light._gpuShadowData.cascades[c]`. `undefined` on WebGL, which keeps none
+ * The WebGPU cull result the view's mesh pipe keeps for `pass` and `batch`, by the pass's `uid`. The pass is a
+ * forward pass, or a shadow cascade: `light._gpuShadowData.cascades[c]`. `undefined` on WebGL, which keeps none
  */
-export function cullResultFor(view3d: View3D, owner: object | undefined, batch: Mesh3DBatch): CullResult | undefined {
-  return owner && (view3d._meshPipe.backend as MeshPipeGpu | null)?.cullResultFor?.(owner, batch);
+export function cullResultFor(view3d: View3D, pass: object | undefined, batch: Mesh3DBatch): CullResult | undefined {
+  const passUid = (pass as ForwardRenderPass | CascadeSlot | undefined)?.uid;
+  return passUid === undefined
+    ? undefined
+    : (view3d._meshPipe.backend as MeshPipeGpu | null)?.cullResultFor?.(passUid, batch);
 }
 
 /**

@@ -93,13 +93,13 @@ As built in step 3, the setter switches the node at once: the view calls the old
 PipeDrawOptions.cullResults and cullIndex go. One field replaces them:
 
 ```ts
-/** The pass or the shadow cascade that asks: the same object every frame */
-owner: object;
+/** The pass or the shadow cascade that asks: the same id every frame */
+passUid: number;
 ```
 
-`MeshPipeGpu` keeps a `Map` from owner to `CullResults`. Its `update` sweeps detached batches once a frame and frees an owner unused for 120 frames, as `GrassDrawGpu.ts:12` does. `cullFrustum` stays.
+`MeshPipeGpu` keeps a `Map` from `passUid` to `CullResults`. Its `update` sweeps detached batches once a frame and frees a pass unused for 120 frames, as `GrassDrawGpu.ts:12` does. `cullFrustum` stays.
 
-As built in step 9, a forward pass is its own owner and a shadow cascade's slot is the cascade's. Three things follow from the 120 frames. A cascade that redraws less often than that, such as one with `update: 0`, culls and records its bundle again when it next draws. A light that goes keeps its cascades' results for 120 frames, where before it gave them back at once. A view with nothing to draw runs no update, so its results wait for the next frame it draws or for the renderer's GC to unload it.
+Step 9 built the field as `owner: object`, the forward pass or the cascade's slot itself. Review then made it a number: the forward pass's `uid` or the cascade slot's, from one counter. Three things follow from the 120 frames. A cascade that redraws less often than that, such as one with `update: 0`, culls and records its bundle again when it next draws. A light that goes keeps its cascades' results for 120 frames, where before it gave them back at once. A view with nothing to draw runs no update, so its results wait for the next frame it draws or for the renderer's GC to unload it.
 
 ### Resources
 
@@ -123,7 +123,7 @@ A GeometryUser is the same, with an _onGeometryChanged() hook. The resource call
 
 - `Container3D.renderPipeId` and `Mesh3DOptions.renderPipeId`: new.
 - `DrawPipe.id`, `attach`, `detach`: new and optional. `isEmpty` was built in step 4 and taken out after review.
-- `PipeDrawOptions.owner`: new. PipeDrawOptions.cullResults and cullIndex go; both were `@internal`.
+- `PipeDrawOptions.passUid`: new. PipeDrawOptions.cullResults and cullIndex go; both were `@internal`.
 - **Breaking for pipe authors:** `MaterialShaderInputs.billboard` takes a bit, not a mode.
 - `View3D.meshes` goes. It is `@internal` today, so this breaks no user. `bench/attach.bench.ts:30` and four test files read it.
 - `View3D.cull` and the `cull` option stay. They already only forward to the mesh pipe (`View3D.ts:864`, `:1292-1302`).
@@ -166,7 +166,7 @@ After review the early return went, with `isEmpty` (the review's call, 7 Decembe
 - **A store grows and the mesh pipe misses it.** WebGPU reports a destroyed buffer, or pixels go stale. The `store-buffer-grow` scene, `shadowStoreGrowth.test.ts` and `bonePitGrowth.test.ts` catch it.
 - **A bit or plugin lands in another place.** The shader capture differs. Step 8 touches nothing else, so the diff names the cause.
 - **A cull result outlives its batch, or never returns to the pool.** WebGPU reports a bundle bound to a freed buffer, or the pool count is off. Step 9 runs the shadow suites that CI skips and adds a release test on the `rendererGc.test.ts` recipe.
-- **Two forward passes share a bit and a camera.** With cull state keyed by camera they would re-record each other's bundle every frame. `owner` avoids it. I have not checked whether a test scene does this.
+- **Two forward passes share a bit and a camera.** With cull state keyed by camera they would re-record each other's bundle every frame. `passUid` avoids it. I have not checked whether a test scene does this.
 
 I am unsure what a material that reads instance data does on a pipe without the reader after step 8. Step 8 adds a test that it still throws the named error.
 
@@ -174,7 +174,7 @@ I am unsure what a material that reads instance data does on a pipe without the 
 
 1. **Who is a material's user: the node, or the pipe?** Pick: the node. The list keeps its order and its cost. Pipes as users needs a map from material to meshes in every pipe.
 2. **A node whose id has no pipe.** Pick: draw nothing and warn once per id. A missing mesh with no message is hard to find, and attach is not per-frame code.
-3. **How a pipe keys its cull state.** Pick: a new `PipeDrawOptions.owner`. `cameraData` plus `passBit` adds no field but lets two passes share one bundle.
+3. **How a pipe keys its cull state.** Pick: a new `PipeDrawOptions.passUid`. `cameraData` plus `passBit` adds no field but lets two passes share one bundle.
 4. **When cull state is freed.** Pick: after 120 unused frames, as grass does. The other way is a release call on `DrawPipe`, one more member for every pipe.
 5. **The batcher's stamps on resources** (`_captureTick`, `_lastTextureDirtyId`, `_textureSetId`). Pick: leave them. `CODING_STANDARDS.md` prefers a stamp to a lookup, and moving them buys a map read per resource per build.
 6. **`MaterialShaderInputs.billboard` as a bit.** Pick: do it. The other way keeps the mode public and the material system keeps choosing a mesh bit.
