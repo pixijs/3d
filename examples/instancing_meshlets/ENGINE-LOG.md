@@ -13,9 +13,9 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 | #   | Topic                                           | Status   | Size of the wish                           |
 | --- | ----------------------------------------------- | -------- | ------------------------------------------ |
-| 1   | Many materials in one draw                      | expected | Medium: an option and two public accessors |
-| 2   | Hearing a material or geometry change           | expected | Small: make the user lists public          |
-| 3   | Hearing a node move, hide or swap its parts     | expected | Small to medium                            |
+| 1   | Many materials in one draw                      | met      | Medium: an option and two public accessors |
+| 2   | Hearing a material or geometry change           | met      | Small: make the user lists public          |
+| 3   | Hearing a node move, hide or swap its parts     | met      | Small to medium                            |
 | 4   | Freeing state per camera                        | expected | Tiny: export one class                     |
 | 5   | One submit per cull                             | expected | Medium: the compute hook after 4e          |
 | 6   | Occlusion culling                               | expected | Large: gap 2, already listed               |
@@ -30,10 +30,11 @@ What the meshlet example wished the engine had, what it worked around, and what 
 | 15  | Storage buffers and bind groups                 | fine     | Nothing needed, one note                   |
 | 16  | Shadows and the light's fit                     | expected | Nothing new: #90                           |
 | 17  | `init`, `unload` and buffer uploads             | expected | Nothing needed                             |
-| 18  | WebGL                                           | expected | Nothing needed                             |
+| 18  | WebGL                                           | fine     | Nothing needed                             |
 | 19  | A pipe's meshes as shadow receivers             | met      | Nothing new: the fit bug the kit names     |
 | 20  | Two doc lines that contradict pipes             | met      | Tiny: two doc lines                        |
 | 21  | A throw inside a pipe loses its stack           | met      | Tooling: one `console.error`               |
+| 22  | Freeing a pipe's buffers before its bind groups | met      | Nothing; a line in the guide               |
 
 ## Entries
 
@@ -43,6 +44,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** `compileMaterialShader` on WebGPU compiles the direct form: one material per draw, bound at group 3 (`src/core/gpu/shader/MaterialSystemGpu.ts:413`, and `:476` where `compileShader` defaults `form` to `'direct'`). The merged form exists and reads a row of `uMaterialStorage` by `vMaterialIndex`, but only the mesh pipe can ask for it (`src/core/gpu/MeshPipeGpu.ts:103`), and only the mesh pipe's vertex stage writes `vMaterialIndex`, from its own store (`src/core/gpu/bits/meshPipeVertexBitGpu.ts`). A material's row, `_materialIndex`, is internal (`src/materials/BaseMaterial3D.ts:607`). WebGL already gives a pipe the merged form, with the row in a plain uniform (`src/core/gl/shader/MaterialSystemGl.ts:192`).
 - **Workaround.** One indirect draw per material, each with its own range of the visible list and its own counter in the cull. Six materials are six draws per camera, and the cull does one extra read to find the range.
 - **Expected change.** Let a pipe ask `compileMaterialShader` for the merged form, with the rule that its vertex stage sets `vMaterialIndex`. Give it a public way to read a material's row, and say that `invalidateDrawCaches` is the signal that rows moved (`src/core/DrawPipe.ts:210` already covers a store that grew). Draws would then split by texture set, not by material. Measure the saving before building it: six draws against one is small here.
+- **Step 2: met, and cheap.** Six materials are six `drawIndirect` calls per camera, each with its own range of the visible list (`MeshletStore` groups the rows by material, `drawFirst` and `drawLength`). The store's grouping is 15 lines. Materials of one kind share one compiled `Shader`, so the six draws reuse one pipeline and `bindMaterial` swaps group 3 between them: the cost is six draw calls, not six pipelines.
 
 ### 2. Hearing a material or geometry change
 
@@ -50,6 +52,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** A material and a geometry tell their users, but the lists are internal: `_users` on `BaseMaterial3D` (`src/materials/BaseMaterial3D.ts:601`, the `MaterialUser` interface at `:439`) and on `Geometry3D` (`src/geometry/Geometry3D.ts:471`, `GeometryUser` at `:341`). `GrassPipe` joins the material's list because it lives in `src` (`src/extras/grass/GrassPipe.ts:344`). `docs/architecture.md` says it outright: a pipe from outside can't join the list.
 - **Workaround.** None that is honest. The example's materials don't change kind. The README says a change of kind needs a call to the pipe's `onShaderSettingsChanged`.
 - **Expected change.** Make the two user lists public at the `@advanced` tier, or give `DrawPipe` the two callbacks and have the view add the pipe as a user of what its nodes hold.
+- **Step 2: met.** The geometry or material a mesh holds is compared with the one its row was written for, every frame, in `MeshletStore.isStale` (4 lines). A swapped material moved one stone's 762 meshlets from one draw's range to another's with no event. What still goes unheard is a change _inside_ a material or geometry: a new `alphaMode`, or rewritten vertices.
 
 ### 3. Hearing a node move, hide or swap its parts
 
@@ -57,6 +60,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** The mesh pipe gets a queue: `attach` gives each mesh `_renderQueue` (`src/core/MeshPipe.ts:209`) and `Mesh3D._queueRenderableUpdate` fills it (`src/scene/Mesh3D.ts:470`). A mesh another pipe holds has no queue, so its setters tell nobody (`src/scene/Mesh3D.ts:393` and `:449` swap users only while the mesh pipe holds the mesh). The counter that says a world matrix was recomputed, `_worldTransformId`, is internal (`src/scene/Container3D.ts:517`). `docs/architecture.md` says a pipe from outside keeps what it needs itself.
 - **Workaround.** Each frame `update` walks every mesh: copies 16 floats of `worldTransform` and compares as it copies, reads `worldVisible`, and compares `material` and `geometry` with the ones it stored. At 529 meshes that is about 8,500 float copies a frame. Measure it; I expect tens of microseconds.
 - **Expected change.** Either a public counter per node that a pipe can compare, or the view handing a pipe the nodes that changed since last frame, as it hands the mesh pipe its queue. The second scales to 100,000 nodes and the first doesn't.
+- **Step 2: met.** The walk is in `MeshletStore.update`: 16 compares a mesh, plus `worldVisible`, and an upload only when a row changed. At 121 still stones nothing uploads after the first frame. The cost is measured in step 7.
 
 ### 4. Freeing state per camera
 
@@ -153,6 +157,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 - **Today.** No compute and no storage buffers. Grass keeps a second backend with a CPU cull and data textures.
 - **Expected.** Nothing needed from the engine. The design sends the stones to the mesh pipe on WebGL through `renderPipeId`, so there is no second backend to write. If the build finds that awkward, say why here.
+- **Step 2: fine.** Two lines in `index.ts`: the view's `pipes` is empty on WebGL, and each stone's `renderPipeId` starts as `'mesh'` there. The `drawn by` row is greyed out. The same scene draws on WebGL with no second backend.
 
 ## Found while building
 
@@ -172,3 +177,9 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 - **Seen in step 1.** The example frame catches an example's error and posts only `err.message` to the parent (`playground/src/scene-frame-entry.ts:98`), and logs nothing. A throw from pixi inside `draw` showed as a frozen loading screen; finding where it came from took a temporary `try` around `app.render()`.
 - **Change.** Tooling, not the engine: `console.error(err)` beside the `postMessage`. Small, and it would have saved the most time of anything in step 1.
+
+### 22. Freeing a pipe's buffers before its bind groups
+
+- **Seen in step 2.** Switching `drawn by` made pixi warn four times that a buffer "was destroyed while still bound to a shader". The store rebuilt and destroyed its buffers inside its `update`, before the pipe dropped the bind group over them.
+- **Workaround.** The store answers `isStale()` first; the pipe drops its bind group, then lets the store rebuild. Five lines.
+- **Change.** Nothing. pixi's warning did its job. It is one more ordering rule a pipe from outside learns by hitting it, and the grass pipe follows it without saying so (`src/extras/grass/GrassCullStateGpu.ts:88` destroys its bind group first). A line in the pipes guide would cover it.

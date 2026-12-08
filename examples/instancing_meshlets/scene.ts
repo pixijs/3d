@@ -8,10 +8,73 @@
 
 import { Geometry3D } from '@pixi/3d';
 
+import type { ClayColor } from '../shared/theme/palette';
+
 /** The four carvings, one geometry each */
 export const STONE_SHAPES = ['fluted', 'banded', 'twisted', 'knobbly'] as const;
 
 export type StoneShape = (typeof STONE_SHAPES)[number];
+
+/** The tall stone in the middle, then one colour a ring, outwards: six materials in all */
+export const STONE_COLORS: readonly ClayColor[] = ['pink', 'purple', 'sky', 'orange', 'lilac', 'paleSky'];
+
+/** Stones a ring, outwards; with the tall one in the middle, 121 stones */
+const RING_COUNTS = [8, 16, 24, 32, 40];
+/** The first ring's radius and the step out to each next one, in metres: room to walk between the stones */
+const FIRST_RING = 3;
+const RING_STEP = 2.2;
+/** How much bigger the middle stone stands than a ring stone */
+const CENTRE_SCALE = 1.7;
+
+/** Where one stone stands and how: everything a `Mesh3D` needs but its material */
+export interface StonePlacement {
+  shape: StoneShape;
+  /** Which of {@link STONE_COLORS}: 0 for the middle stone, the ring's number after that */
+  color: number;
+  x: number;
+  z: number;
+  /** Turn about y, in radians: each stone shows its broad face to the middle, give or take a little */
+  yaw: number;
+  /** Tilt away from upright, in radians, as old stones settle */
+  lean: number;
+  scale: number;
+}
+
+/** The tall stone in the middle and five rings round it, each stone placed from its number alone, so runs match */
+export function layOutRings(): StonePlacement[] {
+  const stones: StonePlacement[] = [{ shape: 'twisted', color: 0, x: 0, z: 0, yaw: 0.4, lean: 0, scale: CENTRE_SCALE }];
+
+  RING_COUNTS.forEach((count, ring) => {
+    const radius = FIRST_RING + ring * RING_STEP;
+    // Each ring starts half a step round from the last, so stones don't line up in spokes.
+    const offset = ring * 0.5 * ((Math.PI * 2) / count);
+
+    for (let i = 0; i < count; i++) {
+      const n = stones.length;
+      const angle = offset + (i / count) * Math.PI * 2;
+      const r = radius + (hash(n, 1) - 0.5) * 0.5;
+
+      stones.push({
+        shape: STONE_SHAPES[(i + ring) % STONE_SHAPES.length],
+        color: ring + 1,
+        x: Math.cos(angle) * r,
+        z: Math.sin(angle) * r,
+        yaw: Math.PI / 2 - angle + (hash(n, 2) - 0.5) * 0.6,
+        lean: (hash(n, 3) - 0.5) * 0.12,
+        scale: 0.8 + 0.35 * hash(n, 4),
+      });
+    }
+  });
+
+  return stones;
+}
+
+/** A number from 0 to 1 that looks random but is the same for the same stone and salt on every run */
+function hash(n: number, salt: number): number {
+  const x = Math.sin(n * 127.1 + salt * 311.7) * 43758.5453;
+
+  return x - Math.floor(x);
+}
 
 /** Segments around and up at full detail: 192 by 128 is about 49,000 triangles a stone */
 const AROUND = 192;
