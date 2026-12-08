@@ -10,10 +10,11 @@ import type { PipeDraw } from '@pixi/3d';
 import { BindGroup, BufferImageSource } from 'pixi.js';
 import type { Geometry, GlEncoderSystem, Shader, State, UniformGroup, WebGLRenderer } from 'pixi.js';
 
+import type { VolumeRecord, VolumeTable } from './VolumeTable';
 import { GL_TEXTURE_WIDTH, voxelBitGl } from './voxelBitGl';
 import { CHUNK_SIZE, MAX_VOLUMES, PAGE_QUADS, VOLUME_ROW_VEC4S, VOXEL_FACES } from './voxelFaces';
 import type { VoxelPages } from './VoxelPages';
-import type { VolumeRecord, VoxelBackend, VoxelCull } from './VoxelPipe';
+import type { VoxelBackend, VoxelCull } from './VoxelPipe';
 
 const ROW_FLOATS = VOLUME_ROW_VEC4S * 4;
 
@@ -65,19 +66,13 @@ export class VoxelDrawGl implements VoxelBackend {
   private _bindGroup: BindGroup | null = null;
   private _version = -1;
 
-  constructor(
-    renderer: WebGLRenderer,
-    uniforms: UniformGroup,
-    rows: Float32Array,
-    geometry: Geometry,
-    records: readonly VolumeRecord[],
-  ) {
+  constructor(renderer: WebGLRenderer, uniforms: UniformGroup, table: VolumeTable, geometry: Geometry) {
     this._renderer = renderer;
     this._uniforms = uniforms;
     this._geometry = geometry;
-    this._rows = rows;
-    this._records = records;
-    this._volumes = dataTexture(rows, MAX_VOLUMES * VOLUME_ROW_VEC4S, 'rgba32float');
+    this._rows = table.rows;
+    this._records = table.records;
+    this._volumes = dataTexture(table.rows, MAX_VOLUMES * VOLUME_ROW_VEC4S, 'rgba32float');
   }
 
   /** Uploads the dirty page ranges, or makes every texture again when the store grew */

@@ -268,6 +268,7 @@ index.ts             the lesson: the pipe, the view, the volumes, the frame loop
 VoxelVolume.ts       the scene node: voxels, edits, dirty chunks
 VoxelHitVolume.ts    the ray march the node is picked with
 VoxelPipe.ts         the DrawPipe: routing, update, shaders, passes
+VolumeTable.ts       the pipe's CPU side: volumes, their rows, their page lists, the meshing
 VoxelPages.ts        the page store: quads, headers, free pages, dirty ranges
 meshChunk.ts         one chunk's voxels to quads
 voxelFaces.ts        the face table, and the shader constants made from it

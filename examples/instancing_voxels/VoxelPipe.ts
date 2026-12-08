@@ -12,18 +12,13 @@ import type { BaseMaterial3D, Container3D, DrawPipe, PipeDraw, RenderSession, Sh
 import { Geometry, RendererType, UniformGroup } from 'pixi.js';
 import type { Shader, State, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
-import { ChunkMesh, meshChunk } from './meshChunk';
+import { VolumeTable } from './VolumeTable';
 import { voxelColorBit } from './voxelColorBit';
 import { VoxelDrawGl } from './VoxelDrawGl';
 import { VoxelDrawGpu } from './VoxelDrawGpu';
-import { CHUNK_SIZE, MAX_VOLUMES, VOLUME_ROW_VEC4S } from './voxelFaces';
-import { VoxelPages } from './VoxelPages';
+import type { VoxelPages } from './VoxelPages';
 import { VOXEL_PIPE_ID } from './VoxelVolume';
 import type { VoxelVolume } from './VoxelVolume';
-
-/** Pages the store starts with, a multiple of the WebGL textures' rows; it doubles when it runs out */
-const FIRST_CAPACITY = 2048;
-const ROW_FLOATS = VOLUME_ROW_VEC4S * 4;
 
 export interface VoxelPipeOptions {
   /** What every block draws with; the quads' colours tint it */
@@ -42,13 +37,6 @@ export interface VoxelCull {
   readonly eye: Float32Array;
 }
 
-/** A volume the pipe draws: its row in the volume table, and the first page of each chunk's list per face */
-export interface VolumeRecord {
-  readonly volume: VoxelVolume;
-  readonly row: number;
-  readonly heads: Int32Array;
-}
-
 /** What each backend does; `VoxelDrawGpu` and `VoxelDrawGl` */
 export interface VoxelBackend {
   /** The vertex stage, which every pass draws with */
@@ -56,7 +44,7 @@ export interface VoxelBackend {
   upload(pages: VoxelPages, rowCount: number): void;
   prepare?(draw: PipeDraw, cull: VoxelCull): void;
   draw(draw: PipeDraw, cull: VoxelCull, shader: Shader, state: State): void;
-  /** The pages the main camera's last known cull kept; on WebGPU a few frames old, read back from the GPU */
+  /** The pages the main camera's last known cull kept, -1 before the first; on WebGPU read back a few frames late */
   readonly drawnPages: number;
   /** Bytes the backend holds on the GPU */
   gpuBytes(): number;
@@ -68,12 +56,8 @@ export class VoxelPipe implements DrawPipe {
   public readonly modes: number = 0;
   public readonly material: BaseMaterial3D;
   public readonly castShadow: boolean;
-  public readonly pages = new VoxelPages(FIRST_CAPACITY);
-  /**
-   * Each volume's row: its matrix with the block size in it, so shaders work in blocks, then a chunk's bounding radius,
-   * the volume's visibility and half a chunk's side, in world units
-   */
-  public readonly rows = new Float32Array(MAX_VOLUMES * ROW_FLOATS);
+  /** The volumes, their rows, their pages and the meshing; everything the pipe keeps on the CPU */
+  public readonly table: VolumeTable;
 
   /** How much corner shading darkens the blocks, 0 to 1 */
   public cornerShading = 1;
@@ -81,14 +65,7 @@ export class VoxelPipe implements DrawPipe {
   public tintChunks = false;
   /** Keeps the main camera's last cull while it moves, so the dropped pages show as holes */
   public freezeCull = false;
-  /** The chunks this frame's update remeshed and the milliseconds it took: 0 unless a volume's blocks changed */
-  public remeshedChunks = 0;
-  public remeshMs = 0;
 
-  private readonly _palette = new Uint32Array(256);
-  private readonly _records: VolumeRecord[] = [];
-  private readonly _freeRows: number[] = [];
-  private readonly _mesh = new ChunkMesh();
   private readonly _uniforms = new UniformGroup({ uVoxelParams: { value: new Float32Array(4), type: 'vec4<f32>' } });
   /** One quad, four corners numbered 0 to 3, drawn once per instance */
   private readonly _geometry = new Geometry({
@@ -102,41 +79,20 @@ export class VoxelPipe implements DrawPipe {
   private _backend: VoxelBackend | null = null;
   private _shaders: Partial<Record<number, Shader>> = {};
   private _drawCalls = 0;
-  private _mergeFaces = true;
 
   constructor({ material, palette, castShadow = false }: VoxelPipeOptions) {
     this.material = material;
     this.castShadow = castShadow;
     this.modes = castShadow ? DrawModeBit.SHADED | DrawModeBit.DEPTH : DrawModeBit.SHADED;
-    palette.forEach((color, type) => (this._palette[type] = color));
-    for (let row = MAX_VOLUMES - 1; row >= 0; row--) this._freeRows.push(row);
+    this.table = new VolumeTable(palette);
     // A depth pass brings no state of its own to a pipe. Blocks are closed, so back faces stay culled.
     this._shadowState = stateFor3D();
     this._shadowState.depthMask = true;
   }
 
-  /** Chunks across every volume the pipe draws */
-  /** Whether alike faces merge into one quad; changing it meshes every volume again */
-  public get mergeFaces(): boolean {
-    return this._mergeFaces;
-  }
-  public set mergeFaces(value: boolean) {
-    if (value === this._mergeFaces) return;
-    this._mergeFaces = value;
-    for (const record of this._records) record.volume.markAllDirty();
-  }
-
-  /** The pages the main camera drew, a few frames late on WebGPU */
+  /** The pages the main camera drew, a few frames late on WebGPU; -1 until it's known */
   public get drawnPages(): number {
-    return this._backend?.drawnPages ?? 0;
-  }
-
-  public get chunkCount(): number {
-    let count = 0;
-
-    for (const record of this._records) count += record.volume.chunkCount;
-
-    return count;
+    return this._backend?.drawnPages ?? -1;
   }
 
   /** Bytes on the GPU: quads, page headers, volume rows and each camera's visible list */
@@ -146,57 +102,40 @@ export class VoxelPipe implements DrawPipe {
 
   /** The view calls it when a volume joins the scene, which can be before `init` */
   public attach(node: Container3D): void {
-    const volume = node as VoxelVolume;
-    const row = this._freeRows.pop();
-
-    if (row === undefined) throw new Error(`[VoxelPipe] A view draws at most ${MAX_VOLUMES} volumes.`);
-
-    this._records.push({ volume, row, heads: new Int32Array(volume.chunkCount * 6).fill(-1) });
-    volume.markAllDirty();
+    this.table.add(node as VoxelVolume);
   }
 
   /** The view calls it when a volume leaves the scene: its pages go back on the free stack */
   public detach(node: Container3D): void {
-    const index = this._records.findIndex((record) => record.volume === node);
-    const record = this._records[index];
-
-    this.pages.releaseVolume(record.heads);
-    this.rows.fill(0, record.row * ROW_FLOATS, (record.row + 1) * ROW_FLOATS);
-    this._freeRows.push(record.row);
-    this._records.splice(index, 1);
+    this.table.remove(node as VoxelVolume);
   }
 
   public init(renderer: WebGLRenderer | WebGPURenderer): void {
     this._backend =
       renderer.type === RendererType.WEBGPU
-        ? new VoxelDrawGpu(renderer as WebGPURenderer, this._uniforms, this.rows, this._geometry)
-        : new VoxelDrawGl(renderer as WebGLRenderer, this._uniforms, this.rows, this._geometry, this._records);
+        ? new VoxelDrawGpu(renderer as WebGPURenderer, this._uniforms, this.table.rows, this._geometry)
+        : new VoxelDrawGl(renderer as WebGLRenderer, this._uniforms, this.table, this._geometry);
   }
 
   /** Once a frame before any pass: write the rows, remesh what an edit touched, upload what changed */
   public update(): void {
-    let rowCount = 0;
+    const rowCount = this.table.writeRows();
 
-    for (const record of this._records) {
-      this._writeRow(record);
-      rowCount = Math.max(rowCount, record.row + 1);
-    }
-
-    this._remesh();
+    this.table.remesh();
 
     const params = this._uniforms.uniforms.uVoxelParams as Float32Array;
 
     params[0] = this.cornerShading;
     params[1] = this.tintChunks ? 1 : 0;
     this._uniforms.update();
-    this._backend!.upload(this.pages, rowCount);
-    this.pages.clearDirty();
+    this._backend!.upload(this.table.pages, rowCount);
+    this.table.pages.clearDirty();
     this._drawCalls = 0;
     if (!this.freezeCull) this._hasFrozen = false;
   }
 
   public hasDraws(passBit: number): boolean {
-    return this.pages.used > 0 && this._drawsIn(passBit);
+    return this.table.pages.used > 0 && this._drawsIn(passBit);
   }
 
   public prepare(draw: PipeDraw): void {
@@ -236,14 +175,14 @@ export class VoxelPipe implements DrawPipe {
 
   /** One caster per volume, for the shadow fit */
   public renderableCount(passBit: number): number {
-    return passBit === RenderPassBit.SHADOW ? this._records.length : 0;
+    return passBit === RenderPassBit.SHADOW ? this.table.records.length : 0;
   }
 
   /** Every volume's box in world space, for the shadow fit */
   public renderableBounds(passBit: number, out: Box): void {
     if (passBit !== RenderPassBit.SHADOW) return;
 
-    for (const { volume } of this._records) {
+    for (const { volume } of this.table.records) {
       if (!volume.worldVisible) continue;
       bounds.min.set(0, 0, 0);
       bounds.max.set(volume.sizeX * volume.blockSize, volume.sizeY * volume.blockSize, volume.sizeZ * volume.blockSize);
@@ -258,7 +197,7 @@ export class VoxelPipe implements DrawPipe {
     this._geometry.unload();
     this._uniforms.buffer?.unload();
     // The next init uploads every page into new GPU memory.
-    for (const record of this._records) record.volume.markAllDirty();
+    this.table.markAllDirty();
   }
 
   /** Frees everything; call it after the view is destroyed, which doesn't own its pipes */
@@ -270,46 +209,6 @@ export class VoxelPipe implements DrawPipe {
   /** The opaque pass, and the shadow pass with castShadow; never the transparent one */
   private _drawsIn(passBit: number): boolean {
     return passBit === RenderPassBit.OPAQUE || (this.castShadow && passBit === RenderPassBit.SHADOW);
-  }
-
-  /** Remeshes every chunk an edit queued, and times it */
-  private _remesh(): void {
-    const start = performance.now();
-    let chunks = 0;
-
-    for (const record of this._records) {
-      const volume = record.volume;
-
-      for (let i = 0; i < volume.dirtyCount; i++) {
-        const chunk = volume.dirtyChunks[i];
-        const x = chunk % volume.chunksX;
-        const z = Math.floor(chunk / volume.chunksX) % volume.chunksZ;
-        const y = Math.floor(chunk / (volume.chunksX * volume.chunksZ));
-
-        meshChunk(volume, x, y, z, this._palette, this._mesh, this._mergeFaces);
-        this.pages.writeChunk(record.heads, chunk, x, y, z, record.row, this._mesh);
-        chunks++;
-      }
-      volume.clearDirty();
-    }
-
-    this.remeshedChunks = chunks;
-    this.remeshMs = performance.now() - start;
-  }
-
-  /** The volume's world matrix with its block size in the first three columns, then its chunk radius, visibility and half extent */
-  private _writeRow({ volume, row }: VolumeRecord): void {
-    const m = volume.worldTransform.elements;
-    const out = this.rows;
-    const base = row * ROW_FLOATS;
-    const size = volume.blockSize;
-    let scale = 0;
-
-    for (let i = 0; i < 16; i++) out[base + i] = i < 12 ? m[i] * size : m[i];
-    for (let c = 0; c < 3; c++) scale = Math.max(scale, Math.hypot(m[c * 4], m[c * 4 + 1], m[c * 4 + 2]));
-    out[base + 16] = Math.sqrt(3) * (CHUNK_SIZE / 2) * size * scale;
-    out[base + 17] = volume.worldVisible ? 1 : 0;
-    out[base + 18] = (CHUNK_SIZE / 2) * size * scale;
   }
 
   /** The camera's planes and eye; with Freeze cull, the forward camera keeps the ones it had */

@@ -1,7 +1,14 @@
 /**
- * Voxels: an editable island of blocks drawn by a pipe of your own, with no mesh for any chunk
+ * Voxels: a `DrawPipe` of your own that draws an editable world of blocks, with no mesh for any chunk
  *
- * Controls: tap to dig or build, drag to orbit. URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
+ * Each `VoxelVolume` is one scene node holding a box of blocks, and its `renderPipeId` routes it to `VoxelPipe`. The
+ * pipe meshes chunks into 8-byte quads in shared pages, and draws every page a camera can see in one draw: a compute
+ * cull and an indirect draw on WebGPU, a CPU cull and an instanced draw on WebGL. The clay material's lighting,
+ * shadows and fog come through `compileMaterialShader`. The idea to leave with: an edit remeshes only the chunks it
+ * touched, and moving a volume costs one matrix.
+ *
+ * Controls: tap to dig or build, drag to orbit; the pane picks the brush, adds clouds and shows what the pipe costs.
+ * URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
  */
 
 import { View3D } from '@pixi/3d';
@@ -26,6 +33,8 @@ import { VoxelVolume } from './VoxelVolume';
 
 /** A block's side in metres: near blocks read as blocks from the opening camera */
 const BLOCK_SIZE = 0.125;
+/** Metres a second the clouds drift: slow enough to watch the Remesh row stay at 0 while they move */
+const CLOUD_SPEED = 0.5;
 
 const theme = themeFromUrl();
 const loading = new LoadingScreen({ theme, label: 'Voxels' });
@@ -53,6 +62,7 @@ const stage = new ThemeStage(view3d, { theme, fog: { near: 24, far: 70 } });
 
 app.stage.addChild(view3d);
 
+// 8 × 2 × 8 chunks of 32³ blocks in one node. Joining the scene routes it to the pipe, which meshes every chunk once.
 const island = new VoxelVolume({
   label: 'island',
   chunks: { x: 8, y: 2, z: 8 },
@@ -62,6 +72,7 @@ const island = new VoxelVolume({
   parent: view3d.root,
 });
 
+// Blocks have no triangles to pick, so the volume walks the pointer's ray block by block.
 island.hitVolume = new VoxelHitVolume(island);
 fillIsland(island);
 
@@ -116,7 +127,7 @@ app.ticker.add((ticker) => {
 
   // Moving a volume writes its matrix and nothing else: no chunk is meshed again.
   for (const cloud of clouds) {
-    cloud.position.x += dt * 0.5;
+    cloud.position.x += dt * CLOUD_SPEED;
     if (cloud.position.x > CLOUD_WRAP.at) cloud.position.x -= CLOUD_WRAP.by;
   }
   stage.update(dt);

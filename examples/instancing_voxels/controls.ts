@@ -115,7 +115,7 @@ export function createControls({ pane, voxels, island, clouds }: ControlsOptions
     .on('change', (e) => clouds.set(e.value));
   scene.addBinding(voxels, 'cornerShading', { label: 'Corner shading', min: 0, max: 1 });
   // Off, every face is a quad of its own: watch Quads and Pages below.
-  scene.addBinding(voxels, 'mergeFaces', { label: 'Merge faces' });
+  scene.addBinding(voxels.table, 'mergeFaces', { label: 'Merge faces' });
 
   const culling = pane.addFolder({ title: 'Culling' });
 
@@ -143,13 +143,18 @@ export function createControls({ pane, voxels, island, clouds }: ControlsOptions
   return {
     cursor,
     update() {
-      numbers.chunks = voxels.chunkCount;
-      numbers.quads = voxels.pages.quadCount;
-      numbers.pages = voxels.pages.used;
-      numbers.drawn = `${Math.round((100 * voxels.drawnPages) / Math.max(1, voxels.pages.used))}% of pages`;
+      const { table } = voxels;
+
+      numbers.chunks = table.chunkCount;
+      numbers.quads = table.pages.quadCount;
+      numbers.pages = table.pages.used;
+      numbers.drawn =
+        voxels.drawnPages < 0
+          ? '–'
+          : `${Math.round((100 * voxels.drawnPages) / Math.max(1, table.pages.used))}% of pages`;
       numbers.gpuMemory = megabytes(voxels.gpuBytes);
-      if (voxels.remeshedChunks > 0) {
-        numbers.remesh = `${voxels.remeshedChunks} chunks, ${voxels.remeshMs.toFixed(1)} ms`;
+      if (table.remeshedChunks > 0) {
+        numbers.remesh = `${table.remeshedChunks} chunks, ${table.remeshMs.toFixed(1)} ms`;
         hold = REMESH_HOLD;
       } else if (hold > 0 && --hold === 0) numbers.remesh = '0 chunks';
       numbers.draws = voxels.drawCallCount();

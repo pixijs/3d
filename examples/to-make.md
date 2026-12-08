@@ -442,6 +442,15 @@ Scene: a clay swarm. Pane: count, visible share.
 opaque and shadow passes. Scene: a lilac meadow under the floating logo. Pane: wind strength and direction, sway,
 draw distance, blade count.
 
+### instancing_voxels: Voxels
+
+A `DrawPipe` of your own that draws an editable world of blocks: `VoxelVolume` nodes routed by `renderPipeId`, chunks
+meshed into 8-byte quads in shared pages, culled per camera (a compute pass and `drawIndirect` on WebGPU, the CPU on
+WebGL) and drawn with one draw per camera, lit and shadowed through `compileMaterialShader`, and picked through an
+`IHitVolume3D`. Scene: an island of lilac hills and pink trees under drifting block clouds and the logo. Show: a wire
+box round the blocks a tap would change. Pane: tool, brush radius, block, clouds, corner shading, merge faces, freeze
+cull, tint chunks, and the pipe's numbers.
+
 ### instancing_instance-data: Per-instance data
 
 `instanceData` fields read by a shader bit, so thousands of items animate without rewriting matrices. Scene: a clay

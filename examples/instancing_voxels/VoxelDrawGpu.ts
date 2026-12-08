@@ -39,7 +39,8 @@ const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
 
 export class VoxelDrawGpu implements VoxelBackend {
   public readonly vertexBits = [voxelBitGpu];
-  public drawnPages = 0;
+  /** -1 until the first read-back lands */
+  public drawnPages = -1;
 
   private readonly _renderer: WebGPURenderer;
   private readonly _uniforms: UniformGroup;
