@@ -10,13 +10,15 @@ import { Application } from 'pixi.js';
 
 import { rendererPreference } from '../../playground/src/getPreference';
 import { createClayMaterial } from '../shared/theme/clay';
+import { fitPortrait } from '../shared/theme/fitPortrait';
 import { LoadingScreen } from '../shared/theme/LoadingScreen';
 import { loadPixiLogo } from '../shared/theme/logo';
-import { CLAY, THEMES, themeFromUrl } from '../shared/theme/palette';
+import { THEMES, themeFromUrl } from '../shared/theme/palette';
 import { ThemePane } from '../shared/theme/ThemePane';
 import { ThemeStage } from '../shared/theme/ThemeStage';
 import { createControls } from './controls';
-import { BLOCK, fillCloud, fillIsland } from './terrain';
+import { blockPalette, CAMERA, CLOUD_WRAP, cloudPosition, LOGO_POSITION } from './scene';
+import { fillCloud, fillIsland } from './terrain';
 import { createVisuals } from './visuals';
 import { VoxelHitVolume } from './VoxelHitVolume';
 import { VoxelPipe } from './VoxelPipe';
@@ -40,17 +42,12 @@ await app.init({
 });
 loading.progress(0.2);
 
-const palette: number[] = [];
-
-palette[BLOCK.sand] = CLAY.orange;
-palette[BLOCK.grass] = CLAY.lilac;
-palette[BLOCK.soil] = CLAY.purple;
-palette[BLOCK.stone] = CLAY.paleSky;
-palette[BLOCK.snow] = CLAY.white;
-palette[BLOCK.leaves] = CLAY.pink;
-palette[BLOCK.cloud] = CLAY.white;
-
-const voxels = new VoxelPipe({ material: createClayMaterial({ color: 'white' }), palette, castShadow: true });
+// One pipe draws every volume. White clay, so the palette's colours, baked into each quad, are the colours you see.
+const voxels = new VoxelPipe({
+  material: createClayMaterial({ color: 'white' }),
+  palette: blockPalette(),
+  castShadow: true,
+});
 const view3d = new View3D({ autoResize: true, pipes: [voxels] });
 const stage = new ThemeStage(view3d, { theme, fog: { near: 24, far: 70 } });
 
@@ -70,13 +67,24 @@ fillIsland(island);
 
 const logo = await loading.load(() => loadPixiLogo({ width: 3.4, castShadow: true }));
 
-logo.root.position.set(0, 8, 6);
+logo.root.position.copyFrom(LOGO_POSITION);
 view3d.root.addChild(logo.root);
 
-view3d.camera.fov = 40;
-view3d.camera.position.set(0, 16, 30);
+view3d.camera.fov = CAMERA.fov;
+view3d.camera.position.copyFrom(CAMERA.position);
 
-const orbit = new OrbitCamera({ view: view3d, target: { x: 0, y: 3, z: 0 }, enableDamping: true });
+const orbit = new OrbitCamera({
+  view: view3d,
+  target: CAMERA.target,
+  enableDamping: true,
+  enablePan: false,
+  minDistance: 8,
+  maxDistance: 60,
+  // Stays above the sea.
+  maxPolarAngle: Math.PI * 0.46,
+});
+
+fitPortrait({ renderer: app.renderer, orbit, stage, minAspect: 1.25 });
 
 const clouds: VoxelVolume[] = [];
 
@@ -87,7 +95,7 @@ function setClouds(count: number): void {
     const cloud = new VoxelVolume({
       chunks: { x: 2, y: 1, z: 1 },
       blockSize: BLOCK_SIZE,
-      position: { x: -30 + ((i * 23) % 56), y: 8 + (i % 3) * 0.6, z: -16 + ((i * 5) % 12) },
+      position: cloudPosition(i),
       parent: view3d.root,
     });
 
@@ -109,7 +117,7 @@ app.ticker.add((ticker) => {
   // Moving a volume writes its matrix and nothing else: no chunk is meshed again.
   for (const cloud of clouds) {
     cloud.position.x += dt * 0.5;
-    if (cloud.position.x > 28) cloud.position.x -= 64;
+    if (cloud.position.x > CLOUD_WRAP.at) cloud.position.x -= CLOUD_WRAP.by;
   }
   stage.update(dt);
   controls.update();

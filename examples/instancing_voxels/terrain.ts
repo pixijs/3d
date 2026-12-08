@@ -19,8 +19,8 @@ const TURF_DEPTH = 1;
 const SOIL_DEPTH = 5;
 /** Heights in blocks where sand gives way to turf, and turf to stone and then snow */
 const SAND_LINE = 4;
-const STONE_LINE = 38;
-const SNOW_LINE = 47;
+const STONE_LINE = 32;
+const SNOW_LINE = 38;
 
 function hash(x: number, z: number, seed: number): number {
   let h = Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(seed, 2147483647);
@@ -126,25 +126,26 @@ export function fillIsland(volume: VoxelVolume): void {
   volume.markAllDirty();
 }
 
-/** Fills a volume with a cloud: a few overlapping balls along its middle */
+/** Fills a volume with a cloud: overlapping balls along its middle, cut flat underneath */
 export function fillCloud(volume: VoxelVolume, seed: number): void {
-  const midY = volume.sizeY / 2;
+  const base = 6;
   const midZ = volume.sizeZ / 2;
-  const puffs = 5;
+  const puffs = 7;
 
   volume.voxels.fill(0);
   for (let i = 0; i < puffs; i++) {
     const t = (i + 0.5) / puffs;
-    const radius = 4 + 5 * Math.sin(t * Math.PI) * (0.7 + 0.3 * hash(i, seed, 3));
+    const radius = 3 + 6 * Math.sin(t * Math.PI) * (0.6 + 0.4 * hash(i, seed, 3));
 
     volume.fillSphere(
-      4 + t * (volume.sizeX - 8),
-      midY - 4 + radius * 0.5,
-      midZ + (hash(i, seed, 4) - 0.5) * 6,
+      6 + t * (volume.sizeX - 12),
+      base + radius * 0.25,
+      midZ + (hash(i, seed, 4) - 0.5) * 10,
       radius,
       BLOCK.cloud,
     );
   }
-
+  // Every layer under the base goes, which leaves the flat bottom clouds have.
+  volume.voxels.fill(0, 0, base * volume.sizeZ * volume.sizeX);
   volume.markAllDirty();
 }

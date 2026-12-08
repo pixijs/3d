@@ -17,7 +17,7 @@ What the frame shows:
 - An island of clay-coloured blocks, 32 m square and up to 8 m tall, that runs off into the fog. Blocks are 12.5 cm, so the near ones are about 15 pixels across at 720p.
 - The PixiJS logo floating over it. It is the one `Mesh3D`. Its shadow falls on the blocks and the hills hide it, which shows the pipe sharing the view's depth buffer and shadow maps with the meshes.
 - Two small white clouds of blocks that drift. Each is a second scene node on the same pipe. They show that moving a node costs one matrix and no new mesh.
-- A wire box on the block under the pointer. A tap digs or builds there.
+- A wire box round the blocks a tap would change, under the pointer. A tap digs or builds there.
 
 ## The plan in short
 
@@ -221,7 +221,7 @@ On a hit it fills `out.point` and `out.distance`, sets `out.normal` to the face 
 
 A tap edits and a drag orbits, so there is no mode switch and touch works:
 
-- `pointermove` on the volume moves the wire box to the block under the pointer.
+- `pointermove` on the volume moves the wire box to the blocks the brush would change round the block under the pointer.
 - `pointerup` within 5 pixels of its `pointerdown` applies the brush: dig removes a sphere of blocks centred on the hit block, build adds one centred on the block in front of the hit face.
 - Nothing stops propagation, so `OrbitCamera` sees every drag.
 
@@ -281,7 +281,7 @@ voxelColorBit.ts     the tint, both languages
 terrain.ts           fills the island and the clouds
 scene.ts             the logo and the stage's placement
 controls.ts          the pane and the pointer
-visuals.ts           the wire box on the block under the pointer
+visuals.ts           the wire box round the blocks a tap would change
 README.md, reference.png
 ```
 

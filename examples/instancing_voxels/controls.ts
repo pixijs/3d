@@ -16,16 +16,16 @@ const TAP_SLOP = 5;
 /** Frames the remesh row holds an edit's numbers before it reads 0 again, so the eye can catch them */
 const REMESH_HOLD = 60;
 
-/** The block under the pointer, which `visuals.ts` frames */
+/** Where a tap would land, which `visuals.ts` frames */
 export interface Cursor {
   /** Whether the pointer is over a block */
   active: boolean;
-  /** The block, in blocks from the volume's corner */
+  /** The block the brush is centred on, in blocks from the volume's corner: the hit one, or for build the one in front */
   x: number;
   y: number;
   z: number;
-  /** The face direction the pointer is on, 0 to 5 */
-  face: number;
+  /** The brush's radius in blocks */
+  radius: number;
 }
 
 export interface ControlsOptions {
@@ -52,10 +52,10 @@ function megabytes(bytes: number): string {
 
 export function createControls({ pane, voxels, island, clouds }: ControlsOptions): { cursor: Cursor; update(): void } {
   const brush = { tool: 'dig', radius: 3, block: BLOCK.leaves as number };
-  const cursor: Cursor = { active: false, x: 0, y: 0, z: 0, face: 2 };
+  const cursor: Cursor = { active: false, x: 0, y: 0, z: 0, radius: brush.radius };
   const press = { x: 0, y: 0, down: false };
 
-  /** Reads the block under the pointer from the hit: the hit volume puts the face it entered by in `triangleIndex` */
+  /** Aims the brush from the hit: the hit volume puts the face it entered by in `triangleIndex` */
   function follow(e: Pointer3DEvent): void {
     const hit = e.hit3D;
 
@@ -64,24 +64,20 @@ export function createControls({ pane, voxels, island, clouds }: ControlsOptions
 
     const { axis, sign } = VOXEL_FACES[hit.triangleIndex];
     const size = island.blockSize;
-    // Half a block back from the face, so the floor lands inside the block that was hit.
-    const back = [axis === 0 ? sign * 0.5 : 0, axis === 1 ? sign * 0.5 : 0, axis === 2 ? sign * 0.5 : 0];
+    // Half a block back from the face lands inside the hit block; build steps one block out through the face instead.
+    const along = brush.tool === 'build' ? sign * 0.5 : -sign * 0.5;
 
-    cursor.x = Math.floor(hit.localPoint.x / size - back[0]);
-    cursor.y = Math.floor(hit.localPoint.y / size - back[1]);
-    cursor.z = Math.floor(hit.localPoint.z / size - back[2]);
-    cursor.face = hit.triangleIndex;
+    cursor.x = Math.floor(hit.localPoint.x / size + (axis === 0 ? along : 0));
+    cursor.y = Math.floor(hit.localPoint.y / size + (axis === 1 ? along : 0));
+    cursor.z = Math.floor(hit.localPoint.z / size + (axis === 2 ? along : 0));
+    cursor.radius = brush.radius;
   }
 
-  /** Dig takes a ball out round the block; build adds one round the block in front of the face */
+  /** Dig takes a ball out round the hit block; build adds one round the block in front of the face */
   function applyBrush(): void {
-    const { axis, sign } = VOXEL_FACES[cursor.face];
-    const out = brush.tool === 'build' ? sign : 0;
-    const x = cursor.x + (axis === 0 ? out : 0) + 0.5;
-    const y = cursor.y + (axis === 1 ? out : 0) + 0.5;
-    const z = cursor.z + (axis === 2 ? out : 0) + 0.5;
+    const block = brush.tool === 'build' ? brush.block : 0;
 
-    island.fillSphere(x, y, z, brush.radius, brush.tool === 'build' ? brush.block : 0);
+    island.fillSphere(cursor.x + 0.5, cursor.y + 0.5, cursor.z + 0.5, brush.radius, block);
   }
 
   island.eventMode = 'static';
