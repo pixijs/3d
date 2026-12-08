@@ -82,7 +82,7 @@ The pipe reads `node.worldTransform` and `node.worldVisible` in `update`, which 
 | Chunk          | 32 blocks        | A local coordinate fits 5 bits. At 12.5 cm a chunk is 4 m, the size of a grass patch |
 | Block size     | 0.125 m          | Near blocks read as blocks at the opening camera                                     |
 | Island         | 8 × 2 × 8 chunks | 256 × 64 × 256 blocks, 4.2 MB of voxels on the CPU, 128 chunks                       |
-| Quads per page | 32               | A start value. Step 9 measures 16, 32 and 64                                         |
+| Quads per page | 32               | Step 9 measured 16, 32 and 64, and kept 32                                           |
 | Volumes        | up to 64         | One row each in a fixed table                                                        |
 
 ### A quad, 8 bytes
@@ -113,11 +113,11 @@ Colour is per quad, baked at mesh time from the pipe's palette of block types. T
 | 0    | 16 to 25 | chunk z                                 |
 | 0    | 26 to 28 | face direction, 0 to 5                  |
 | 1    | 0 to 7   | volume row                              |
-| 1    | 8 to 13  | quads in use, 0 to 32; 0 is a free page |
+| 1    | 8 to 15  | quads in use, 0 to 32; 0 is a free page |
 
 ### A volume row, 80 bytes
 
-Five `vec4`s: the four columns of the node's world matrix with the block size multiplied in, so shaders work in block units, then the radius of a chunk's bounding sphere in world units and a visible flag.
+Five `vec4`s: the four columns of the node's world matrix with the block size multiplied in, so shaders work in block units, then the radius of a chunk's bounding sphere in world units, a visible flag, and half a chunk's side in world units for the face-direction test.
 
 ### The face table
 
@@ -146,14 +146,14 @@ meshChunk fills one scratch result per call. For each face direction and each sl
 
 Each face gets corner shading from the three blocks that touch each corner in the layer in front: both sides solid gives 0, otherwise 3 minus the count of solid ones. The diagonal flips when corners 0 and 2 are darker than 1 and 3.
 
-The build starts with one quad per face. Step 9 adds greedy merging: two faces merge when they have the same colour and both have all four corners at the same shade. Faces with a shade gradient stay 1 × 1, so interpolation stays correct.
+The build starts with one quad per face. Step 9 adds greedy merging: two faces merge when they have the same colour and the same corner shading, and a face grows only along an axis its shading doesn't change along, so interpolation stays correct. A face shaded differently along both axes stays 1 × 1. The first rule tried, all four corners alike, cut only 16% of the quads; see "Results".
 
 Writing a chunk's result into pages: for each face direction, reuse the pages the chunk already has, take more from the free stack, or give back the extra. Each page written joins the dirty ranges.
 
 An edit, end to end:
 
 1. fillSphere writes voxels and marks one to eight chunks dirty.
-2. The next `update` remeshes every dirty chunk. There is no per-frame budget to start with. Step 6 measures a chunk's remesh, and a budget is added only if a big brush drops frames.
+2. The next `update` remeshes every dirty chunk. There is no per-frame budget: a chunk takes about 0.4 to 0.6 ms, and the biggest brush, radius 8, touches about 4 chunks, so a tap costs a frame about 2 ms.
 3. The pipe uploads the dirty ranges: `Buffer.update` with a size and an offset on WebGPU, `BufferImageSource.update` with a texel range on WebGL. Both are public pixi calls.
 
 Meshing in a worker is out of scope.
@@ -163,7 +163,7 @@ Meshing in a worker is out of scope.
 The unit is a page. The test uses its chunk's bounds and its face direction, from the header.
 
 1. Frustum. The chunk's centre goes through the volume's matrix, and the sphere is tested against the six planes of `draw.cullFrustum`.
-2. Face direction. A page whose faces all point away from the camera is dropped: cull when `dot(normal, eye - centre) < -radius`. From outside the island this alone drops about half the pages, before any vertex runs.
+2. Face direction. A page whose faces all point away from the camera is dropped: cull when `dot(normal, eye - centre) < -h`, with `h` half a chunk's side, the furthest any face of the chunk sits from its centre along its normal. With the frustum test it leaves 68% of the pages at the opening view, 44% zoomed in.
 
 The eye is a `vec4`. For a perspective camera it is the position with w 1. For an orthographic one, such as a directional light's cascade, it is the direction towards the camera with w 0, and the test becomes `dot(normal, direction) < 0`. The pipe reads which from `draw.cameraData`'s projection.
 
@@ -234,9 +234,9 @@ Terrain comes from a seeded value noise in the example, a few octaves with a fal
 Pane rows, in controls.ts:
 
 - Tool: dig or build. Brush radius, 1 to 8 blocks. Block: the colour to build with.
-- Culling folder: Freeze cull keeps the main camera's last cull while you orbit, so the dropped pages show as holes. Tint chunks colours each chunk.
 - Scene folder: Clouds, 0 to 6, which adds and removes volume nodes. Corner shading, 0 to 1. Merge faces, on by default, to compare quads and pages with one quad per face.
-- Numbers folder, read-only: chunks, quads, share of quads drawn, GPU memory, last remesh in milliseconds, draw calls.
+- Culling folder: Freeze cull keeps the main camera's last cull while you orbit, so the dropped pages show as holes. Tint chunks colours each chunk.
+- Numbers folder, read-only: chunks, quads, pages, the share of pages the main camera drew, GPU memory, the last remesh in chunks and milliseconds, and the pipe's draw calls.
 - A button that rebuilds the island.
 
 It opens on the light theme.
@@ -257,7 +257,7 @@ What the example claims, and how each claim gets a number. The build fills in "R
 
 The last row is the honest one. The engine's mesh pipe already batches and culls on the GPU, so a `Mesh3D` per chunk is not a weak baseline here. If the bench says the mesh pipe keeps up, that is a finding for the engine log, not a failure of the example.
 
-Per frame on WebGPU, with shadows on four cascades: five culls, each two small buffer writes and one submit, and five indirect draws. None of it grows with the chunk count on the CPU.
+Per frame on WebGPU, with the key light's one shadow map: two culls, each two small buffer writes and one submit, and two indirect draws. Four cascades would make it five of each. None of it grows with the chunk count on the CPU.
 
 ## Files
 
@@ -280,7 +280,7 @@ voxelBitGpu.ts       the WGSL vertex bit
 voxelBitGl.ts        the GLSL vertex bit
 voxelColorBit.ts     the tint, both languages
 terrain.ts           fills the island and the clouds
-scene.ts             the logo and the stage's placement
+scene.ts             the palette, the camera, and where the logo and clouds stand
 controls.ts          the pane and the pointer
 visuals.ts           the wire box round the blocks a tap would change
 README.md, reference.png
@@ -331,7 +331,7 @@ Things this design assumes from reading, in the order the build meets them:
 
 ## Results
 
-For the build to fill in: quads and pages before and after merging, one chunk's remesh time, bytes on the GPU, the bench verdicts with their session ids, and the machine.
+Filled in by the build: quads and pages before and after merging, one chunk's remesh time, bytes on the GPU, the bench verdicts with their session ids, and the machine.
 
 ### Merging (step 9)
 
@@ -346,7 +346,7 @@ On an M-series Mac in Chrome, WebGPU and WebGL alike. Two merge rules, each meas
 
 The first rule, as the design pictured it, joined only faces with all four corners shaded alike, and cut quads by 16%. Almost every face on this terrain sits on a one-block terrace, so its shading changes across it. The rule that shipped lets a face grow along any axis its shading doesn't change along, which joins the shaded strip at the foot of each step into one long quad: 28% fewer quads and 26% fewer pages, for 40% more remesh time (0.36 to 0.50 ms a chunk). Page fill stays at 92 to 94%. Merged and unmerged frames differ in 135 of 2.88 million pixels (76 on WebGL), single pixels on the seams where a merged quad meets smaller ones.
 
-Frame time, rendered and waited on with `onSubmittedWorkDone`, 2560 × 1440: 1.77 ms unmerged and 1.66 ms merged in one run, so about 6%. Runs of the same setting after a reload spread from 1.66 to 1.89 ms, so that is a hint, not a verdict; the bench in step 12 measures it properly.
+Frame time, rendered and waited on with `onSubmittedWorkDone`, 2560 × 1440: 1.77 ms unmerged and 1.66 ms merged in one run, so about 6%. Runs of the same setting after a reload spread from 1.66 to 1.89 ms, so that is a hint, not a verdict. The bench in step 12 measures the merged island only.
 
 Page size, merged, with two clouds (63,886 quads):
 

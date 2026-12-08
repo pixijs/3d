@@ -4,7 +4,26 @@ What this example wished the engine had, what it worked around, and what it expe
 
 Started on 8 December 2026 at the design stage, against `269e5a66`. Every entry is marked **expected** until the build meets it. The build task changes each mark to **hit**, **not hit** or **closed**, adds what happened, and appends anything new under "Found while building". It changes nothing under `src/`.
 
-Line numbers are as of that commit.
+Line numbers are as of that commit. Closed on the same day at build step 13: every entry is marked, and nothing under `src/` changed.
+
+## At a glance
+
+| #   | Entry                                               | Mark              | What it cost the example                                                     |
+| --- | --------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------- |
+| 1   | A pipe can't hear its material change               | not hit           | nothing; the theme changes uniforms only                                     |
+| 2   | A pipe's colour has to come from a vertex attribute | hit, step 2       | a colour bit of its own, 37 lines                                            |
+| 3   | A pipe's bits aren't filtered by the pass's level   | hit, step 5       | two lines, and a read of the material systems                                |
+| 4   | The data store a pipe needs is internal             | hit, steps 2 to 6 | about 135 lines of store, of an 830-line backend split                       |
+| 5   | Per-camera state has no release call                | hit, step 4       | an idle-free map, about 12 lines                                             |
+| 6   | A hit volume needs a triangle index for its normal  | hit, step 6       | one line, a misused field, found by reading the picker                       |
+| 7   | Nothing counts what a GPU-culled pipe drew          | hit, step 10      | about 25 lines of raw WebGPU read-back, and the `COPY_SRC` trap              |
+| 8   | The shadow pass leaves the render state to the pipe | hit, step 5       | a `stateFor3D()`; right first time, after reading the shadow pass            |
+| 9   | A node's change counter is internal                 | hit, step 7       | nothing measurable: 80 bytes a volume a frame                                |
+| 10  | Occlusion culling                                   | hit, lived with   | 68% of pages drawn at the opening view                                       |
+| 11  | Transparent blocks                                  | not hit           | not attempted                                                                |
+| 12  | One submit per camera                               | hit, step 4       | two submits a frame with one shadow map; not measurable in a GPU-bound bench |
+| 13  | Pipes are fixed when the view is made               | hit, step 12      | the bench writes the view's private `_pipeById`                              |
+| 14  | A node can be attached inside its own constructor   | new, step 2       | no lines, but a silent failure: nothing drew and nothing logged              |
 
 ## Wishes, each with a workaround
 
@@ -107,7 +126,7 @@ Line numbers are as of that commit.
 **Expected.** A view takes pipes only through its `pipes` option (`src/scene/View3D.ts:426`), and reads `modes` once. So the example can't offer a pane row for shadows on the pipe, and its bench has to push into `_pipes` as grass's does (`docs/specs/pipes-TODO.md:299`). Not a problem for the example itself.
 
 - **Hit, step 12, and worse than expected.** Pushing into `_pipes` is enough for grass, whose pipe has no `id`. A pipe with an `id` also has to be in `_pipeById`, which the constructor fills once (`src/scene/View3D.ts:826`) and which is private (`src/scene/View3D.ts:730`). Without it every `VoxelVolume` warns "no pipe of this view has the id 'voxels'" and draws nothing, and the first bench run caught it. `bench/voxels.bench.ts` writes the map through a cast and deletes its entry in `destroy`. The example never met it: it makes its pipe before its view.
-- The engine could: `view.addPipe(pipe)` and `removePipe`, which fill both lists and re-read `modes`. That would also give the example a Shadows row in the pane.
+- The engine could: an addPipe and a removePipe on the view, which fill both lists and re-read `modes`. That would also give the example a Shadows row in the pane.
 
 ## Nothing needed, as far as the design can tell
 
@@ -149,7 +168,7 @@ The design's "Check first" list, answered as each step met it.
 - **Several ranged `Buffer.update` calls in one frame.** Pixi's `GpuBufferSystem.updateBuffer` writes each call at once with `writeBuffer` (`node_modules/pixi.js/lib/rendering/renderers/gpu/buffer/GpuBufferSystem.mjs:33`), so ranges don't replace each other. Before the buffer has a GPU copy, the copy is made from the whole array.
 
 - **Which way faces wind in the shadow pass.** As in the forward passes: counter-clockwise is front, back faces culled (step 5). No flip, and the face-direction test needs no sign change for depth draws. A cascade's `CameraData.projection` has 0 at `elements[11]`, which is how the pipe tells an orthographic cascade from a perspective camera.
-- **A bench file can import the pipe from the example folder.** Yes (step 12). `bench/voxels.bench.ts` imports the pipe, the mesher and the terrain with `.ts` paths, and benchy builds the example's own extensionless imports with it. The catch was entry 13.
+- **A bench file can import the pipe from the example folder.** Yes (step 12). `bench/voxels.bench.ts` imports the pipe, the mesher and the terrain by paths ending in .ts, and benchy builds the example's own extensionless imports with it. The catch was entry 13.
 
 ## To reflect on after the build
 
@@ -159,3 +178,10 @@ Questions the numbers should settle, for the talk about what the engine changes:
 - How much of the example is backend split that a public store (entry 4) would remove? Count the lines in the WebGPU and WebGL files.
 - Did any workaround cost more than a few lines? Those are the entries worth an engine change.
 - What did the build have to read in `src/` to get unstuck? Each is a gap in the guide.
+
+What the build found, step 13:
+
+- **Frame time: a tie.** On an M3 Max on WebGPU the same 63,886 quads cost 187.7 µs of GPU a frame through the pipe and 184.7 µs as 72 meshes, a shift of −1.6% (−1.8 to −1.4), neutral (DESIGN.md, "The bench"). The engine's mesh pipe is a strong baseline. The pipe wins on memory, 1.07 MB on the GPU against about 6.9 MB of mesh geometry and half the JS heap, and it edits a chunk for about 0.5 ms without touching a geometry. What a mesh per chunk pays to edit wasn't measured, and neither were phones or WebGL.
+- **A public store saves about a sixth of the backend split** (entry 4): about 135 of about 830 lines. The rest is the two culls and the two vertex stages, which stay two however the data is held.
+- **The workarounds that cost more than a few lines** are entry 4, entry 7, and entry 13 in the bench. Entry 14 cost no lines but a hunt, since nothing failed loudly. Those four, with entry 6's misused field, are the ones worth an engine change: a public pipe store, a stats or read-back call, an addPipe on the view, and either a deferred `attach` or a line on `renderPipeId` and `DrawPipe.attach`.
+- **What the build read in `src/` to get unstuck**, each a line the pipes guide could carry: the picker's normal rule (`src/events/EventBoundary3D.ts:491`, entry 6), the constructor order behind entry 14 (`src/scene/Container3D.ts:539`, `:561`), the shadow pass's winding (`src/core/gpu/ShadowRenderPassGpu.ts:20`, entry 8), how the material systems copy a pipe's bits (entry 3), the view's pipe map (`src/scene/View3D.ts:730`, entry 13), and pixi.js's `GpuBufferSystem.updateBuffer` and `BufferImageSource.update` for ranged uploads.
