@@ -4,13 +4,13 @@ A draw pipe of your own that takes over drawing for the nodes you hand it. Eleve
 million triangles at full detail, are ordinary `Mesh3D`s whose `renderPipeId` is `'meshlets'`, so the view gives them
 to `MeshletPipe` instead of its own mesh pipe. Each stone shape comes at four levels of detail, and the pipe cuts every
 level into meshlets, patches of 64 triangles, once. Every frame, for each camera, the view's and the key light's shadow
-map, the pipe picks each stone's level from its size on screen and culls the level's patches on the GPU. It draws what
-survived with one indirect draw per material, through the material's own shader: the stones are lit, shadowed and
-fogged like any mesh. A patch whose every triangle faces away from the eye is dropped too, which a cull of whole meshes
-can't do. Switch `drawn by` to meshes and the same nodes go back to the engine's mesh pipe, with the same levels picked
+map, the pipe picks each stone's level from its size on screen and culls the level's patches on the GPU. It writes
+what survived into an index buffer and draws it with one indexed draw per material, as a mesh draws, through the
+material's own shader: the stones are lit, shadowed and fogged like any mesh. A patch whose every triangle faces away
+from the eye, or in the shadow map from the sun, is dropped too, which a cull of whole meshes can't do. Switch `drawn by` to meshes and the same nodes go back to the engine's mesh pipe, with the same levels picked
 in JavaScript; the picture doesn't change.
 
-![Eleven rings of carved standing stones in orange, purple and sky blue on the light checker floor around a tall pink stone, seen from above and in front, with their shadows falling forward and the far rings fading into the haze; the pane in the top right shows drawn by meshlets, show materials, detail 40, a cull folder with freeze cull off and cone cull on, and a drawn folder with 7 draw calls and dashes for the meshlet and triangle counts, which come back from the GPU a few frames later](reference.png)
+![Eleven rings of carved standing stones in orange, purple and sky blue on the light checker floor around a tall pink stone, seen from above and in front, with their shadows falling forward and the far rings fading into the haze; the pane in the top right shows drawn by meshlets, show materials, detail 40, a draw folder with indexed draw on and corner vertices off, a cull folder with freeze cull off, cone cull and shadow cone on and triangle cull off, and a drawn folder with 14 draw calls and dashes for the meshlet and triangle counts, which come back from the GPU a few frames later](reference.png)
 
 ## API
 
@@ -39,8 +39,9 @@ in JavaScript; the picture doesn't change.
   `Geometry` with one unread attribute, a `Shader`, and `GpuEncoderSystem`'s `drawIndirect`, which draws indexed when
   the geometry has an index buffer; the cull itself is a compute pass of three dispatches on the `WebGPURenderer`'s
   device, five with `indexed`, the third sized by the second and the fifth by the fourth with
-  `dispatchWorkgroupsIndirect`. `WebGLRenderer` is the other type `init` can be given. `Application` and
-  `RendererType`.
+  `dispatchWorkgroupsIndirect`. A material's `State`, its `culling` and `clockwiseFrontFace`, says whether a pass
+  shows front faces only, which `triangleCull` needs. `WebGLRenderer` is the other type `init` can be given.
+  `Application` and `RendererType`.
 - `OrbitCamera` from `@pixi/3d/extras`: drag to orbit.
 
 ## Controls
@@ -48,9 +49,16 @@ in JavaScript; the picture doesn't change.
 - Drag to orbit.
 - Pane: `drawn by` moves every stone between the meshlet pipe and the mesh pipe; `show` gives each meshlet its own
   colour under its stone's, which shows the coarser levels' bigger patches; `detail` is the radius on screen, in
-  pixels, under which a stone drops a level, and 0 draws every stone at full detail; in the `cull` folder, `freeze cull` pins the cull to what the camera sees now, so orbit
-  away to see what it kept, and `cone cull` turns the facing test off and on; the `drawn` folder counts the meshlets
-  and triangles the cull kept, of all in the scene at full detail, and the pipe's draw calls a frame.
+  pixels, under which a stone drops a level, and 0 draws every stone at full detail.
+- The `draw` folder: `indexed draw` draws from the index buffer the cull fills, or with it off an instance per
+  meshlet. On, each material draws twice, the second time for what didn't fit the buffer, which at the example's
+  detail is nothing. `corner vertices` gives the instance draw each corner's own copy of its vertex. Neither changes
+  the picture, only the frame time (Measured, below).
+- The `cull` folder: `freeze cull` pins the cull to what the camera sees now, so orbit away to see what it kept;
+  `cone cull` turns the facing test off and on; `shadow cone` runs it in the shadow map too; `triangle cull` drops each
+  triangle that faces away before it reaches the index buffer.
+- The `drawn` folder counts the meshlets and triangles the cull kept, of all in the scene at full detail, and the
+  pipe's draw calls a frame. The triangles are the kept meshlets' own, before `triangle cull`.
 - On WebGL the view has no meshlet pipe: the stones are drawn as meshes and the meshlet rows are greyed out.
 
 ## Measured
@@ -82,10 +90,12 @@ they are read as ratios, each taken within a block, where both arms run side by 
 
 ### Workarounds
 
-What the pipe can do about the gap today, each a property of `MeshletPipe`, off by default, and an arm of
-`bench/meshlet-draws.bench.ts` against the meshlet path above and the mesh path. Same machine and settings, the median
-of four blocks. Every block shared the machine with other GPU work, so the ratios, each taken within a block, are the
-numbers to read.
+What the pipe can do about the gap today, each a property of `MeshletPipe` and an arm of
+`bench/meshlet-draws.bench.ts` against the meshlet path above and the mesh path. `indexed` and `shadowCone` together
+are the example's default; `cornerVertices` and `triangleCull` are off. Same machine and settings, the median of four
+blocks, from session `2026-12-08T10-00-23-519-meshlet-draws-chrome-f17a`. The machine was busy, but the canary, a fixed
+draw timed between blocks, held within 7% of its quiet time, so the ratios, each taken within a block, are the numbers
+to read.
 
 | View                     | Meshes  | Meshlets | Indexed  | Indexed ÷ meshlets | Indexed ÷ meshes |
 | ------------------------ | ------- | -------- | -------- | ------------------ | ---------------- |
@@ -103,14 +113,14 @@ numbers to read.
 
 Every arm at the opening view, levels, in the same session:
 
-| Arm                      | Frame    | ÷ meshlets   | ÷ meshes     |
-| ------------------------ | -------- | ------------ | ------------ |
-| Meshes                   | 5.70 ms  |              |              |
-| Meshlets                 | 11.46 ms |              | 1.91 to 2.21 |
-| `indexed`                | 7.59 ms  | 0.64 to 0.70 | 1.32 to 1.45 |
-| `shadowCone`             | 11.03 ms | 0.95 to 0.96 | 1.83 to 2.11 |
-| `indexed` + `shadowCone` | 7.08 ms  | 0.59 to 0.66 | 1.18 to 1.41 |
-| `cornerVertices`         | 11.58 ms | 0.98 to 1.03 | 1.97 to 2.17 |
+| Arm                                   | Frame    | ÷ meshlets   | ÷ meshes     |
+| ------------------------------------- | -------- | ------------ | ------------ |
+| Meshes                                | 5.70 ms  |              |              |
+| Meshlets                              | 11.46 ms |              | 1.91 to 2.21 |
+| `indexed`                             | 7.59 ms  | 0.64 to 0.70 | 1.32 to 1.45 |
+| `shadowCone`                          | 11.03 ms | 0.95 to 0.96 | 1.83 to 2.11 |
+| `indexed` + `shadowCone`, the default | 7.08 ms  | 0.59 to 0.66 | 1.18 to 1.41 |
+| `cornerVertices`                      | 11.58 ms | 0.98 to 1.03 | 1.97 to 2.17 |
 
 - `shadowCone`: the facing test in the shadow maps too, along a sun's direction, since its map is orthographic and has
   no eye. It drops only what the shadow pass's back-face cull would, so the picture doesn't change, but before the
@@ -121,11 +131,13 @@ Every arm at the opening view, levels, in the same session:
   entry 27).
 - `triangleCull`: with `indexed`, the expand tests each triangle's facing, against the eye or along a sun's direction,
   and leaves out of the index buffer what faces away, as the rasterizer would drop it: fewer indices to write, fewer
-  vertices to shade. It applies only where every draw of the pass shows front faces only. Its gain isn't settled. In
-  the one session that measured it as built, it took the indexed frame to 0.85 to 0.88 at the opening view, but the
-  same session put the shadow cone on top of it at 0.99 to 1.04, the shadow cone on the indexed draw alone at 1.11 to
-  1.17, against 0.90 to 0.97 before, and the canary drifted to three times its quiet reading by the last block.
-  `benchy bench/meshlet-draws.bench.ts --blocks 4 --quick` on a quiet machine settles it.
+  vertices to shade. It applies only where every draw of the pass shows front faces only. Off, because no steady
+  session has measured it. The first put it at 0.85 to 0.88 of the indexed frame, but also put the shadow cone at 1.11
+  to 1.17 against 0.90 to 0.97 before, while its canary drifted to three times its quiet time. The second
+  (`2026-12-08T11-07-58-382-meshlet-draws-chrome-7366`) had its canary at 1.3 to 3 times its quiet time throughout, and
+  put the indexed draw at 0.64 to 0.97 of the meshlet path, a ratio two steadier sessions put at 0.62 to 0.71. Noise
+  that size hides a gain of a tenth. `benchy bench/meshlet-draws.bench.ts --blocks 4 --quick` on a quiet machine
+  settles it.
 - The triangle cull's first expand read each material's run start, which sits among the atomics it adds to, in every
   thread. That took the indexed frame from 0.65 to 1.14 of the meshlet frame, the indexed path's whole gain and more;
   one thread a meshlet reads it now, and the indexed frame is back at 0.62 to 0.71.

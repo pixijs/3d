@@ -4,7 +4,8 @@
  *
  * Each frame the view calls `update` once, then `prepare` and `draw` for each pass: the forward pass and each shadow
  * map. `prepare` picks each mesh's level and culls its meshlets against the pass's camera in a compute pass, and
- * `draw` draws what survived with one indirect draw per material. WebGPU only: the view takes this pipe only there.
+ * `draw` draws what survived with one indexed draw per material, from the index buffer the cull fills. WebGPU only:
+ * the view takes this pipe only there.
  * At most 16,384 meshes and 262,144 meshlets over every geometry and level.
  */
 
@@ -41,7 +42,7 @@ export class MeshletPipe implements DrawPipe {
    * Runs the facing test in shadow maps too, along the sun's direction for a sun's map. It drops only what the
    * rasterizer would, as the shadow map draws front faces only, but before the vertex stage
    */
-  public shadowCone = false;
+  public shadowCone = true;
   /**
    * With `indexed`, leaves out of the index buffer each triangle that faces away from the camera, or the sun, as the
    * rasterizer would drop it: fewer indices to write and read, and fewer triangles to set up. A camera whose draws
@@ -75,7 +76,7 @@ export class MeshletPipe implements DrawPipe {
   );
   private readonly _cull = new MeshletCull();
   private _renderer: WebGPURenderer | null = null;
-  private _indexed = false;
+  private _indexed = true;
   private _showMeshlets = false;
   private _cornerVertices = false;
 
@@ -109,8 +110,8 @@ export class MeshletPipe implements DrawPipe {
 
   /**
    * Draws each material's meshlets as one indexed draw, as a mesh draws, from an index buffer the cull fills per
-   * camera, rather than an instance per meshlet. The buffer costs 768 bytes for each meshlet the camera could see,
-   * up to 256 MiB; what doesn't fit draws the old way. The colours of `showMeshlets` draw the old way too
+   * camera, rather than an instance per meshlet. On by default. The buffer costs 768 bytes for each meshlet the camera
+   * could see, up to 256 MiB; what doesn't fit draws the old way. The colours of `showMeshlets` draw the old way too
    */
   public get indexed(): boolean {
     return this._indexed;

@@ -1,6 +1,7 @@
 /**
  * `meshlets`: the meshlet example's 529 carved stones, drawn by its `MeshletPipe` or by the engine's mesh pipe, on the
- * scene `meshletScene.ts` builds. Each pair is meshlets against meshes on one view.
+ * scene `meshletScene.ts` builds. Each pair is meshlets against meshes on one view. The meshlet arms draw an instance
+ * per meshlet, the pipe's draw before its index buffer and shadow cone became the example's default.
  *
  * The plain pair is the example's opening view; `whole` stands back until every ring is on screen. `full` sets
  * `detail` to 0, so every stone draws at its finest: the scene before levels. Otherwise both paths drop a level under

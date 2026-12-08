@@ -1,6 +1,6 @@
 /**
  * Meshlets: a draw pipe of your own that draws ordinary `Mesh3D`s as meshlets, small patches of 64 triangles each,
- * culled on the GPU and drawn with one indirect draw per material
+ * culled on the GPU and drawn with one indexed draw per material, from an index buffer the GPU fills
  *
  * The view takes a `MeshletPipe` in `pipes`, and every stone whose `renderPipeId` is `'meshlets'` goes to it instead of
  * the engine's mesh pipe. The stones stay plain nodes with a geometry, a material and a transform; only who draws them
@@ -8,8 +8,9 @@
  * against the camera on the GPU, dropping the ones that face away, which a mesh pipe that culls whole meshes can't do.
  * For the mesh pipe, the lesson picks the same levels in JavaScript and swaps each stone's geometry.
  *
- * Controls: drag to orbit. The pane switches the pipe, colours each meshlet, sets the level of detail, pins the cull
- * and turns the facing test off. URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
+ * Controls: drag to orbit. The pane switches the pipe, colours each meshlet, sets the level of detail, switches how the
+ * meshlet pipe draws, pins the cull and turns its tests off and on. URL flags: `?theme=light|dark`,
+ * `?renderer=webgl|webgpu`.
  */
 
 import { Mesh3D, View3D } from '@pixi/3d';

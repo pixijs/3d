@@ -1,5 +1,6 @@
 /**
- * The pane: which pipe draws the stones and how, the level of detail, the cull's two switches, and what the cull kept
+ * The pane: which pipe draws the stones and how, the level of detail, how the meshlet pipe draws, the cull's switches,
+ * and what the cull kept
  *
  * The rows that move stones between pipes or pin the cull call an action from `index.ts`, so every engine call the
  * lesson teaches stays there. The counts come from the meshlet pipe, read back from the GPU a few frames late.
@@ -53,10 +54,17 @@ export function createControls({ pane, meshlets, drawnBy, webgpu, actions }: Con
   // Both pipes read it: the meshlet cull on the GPU, and the lesson's pick for the mesh path.
   pane.addBinding(meshlets, 'detail', { min: 0, max: 160, step: 1 });
 
+  const draw = pane.addFolder({ title: 'draw' });
+
+  draw.addBinding(meshlets, 'indexed', { label: 'indexed draw', disabled: !webgpu });
+  draw.addBinding(meshlets, 'cornerVertices', { label: 'corner vertices', disabled: !webgpu });
+
   const cull = pane.addFolder({ title: 'cull' });
 
   cull.addBinding(rows, 'freezeCull', { label: 'freeze cull' }).on('change', ({ value }) => actions.freezeCull(value));
   cull.addBinding(meshlets, 'coneCull', { label: 'cone cull', disabled: !webgpu });
+  cull.addBinding(meshlets, 'shadowCone', { label: 'shadow cone', disabled: !webgpu });
+  cull.addBinding(meshlets, 'triangleCull', { label: 'triangle cull', disabled: !webgpu });
 
   const counts = pane.addFolder({ title: 'drawn' });
 
