@@ -20,17 +20,20 @@ What the meshlet example wished the engine had, what it worked around, and what 
 | 5   | One submit per cull                             | expected | Medium: the compute hook after 4e          |
 | 6   | Occlusion culling                               | expected | Large: gap 2, already listed               |
 | 7   | Whether a material shader reads its material    | expected | Tiny                                       |
-| 8   | A draw with no vertex attributes                | expected | Unknown until step 1                       |
+| 8   | A draw with no vertex attributes                | met      | None in the engine; a pixi id bug          |
 | 9   | Colouring by meshlet inside the material shader | expected | Small, or nothing                          |
 | 10  | The compute bind group boilerplate              | expected | Small helper, or the compute system        |
 | 11  | Drawn counts for the pane                       | expected | Small: already an idea in the pipes to-do  |
 | 12  | The pass check written twice                    | expected | Known rough edge                           |
-| 13  | Routing by `renderPipeId`                       | expected | Nothing needed                             |
+| 13  | Routing by `renderPipeId`                       | fine     | Nothing needed                             |
 | 14  | Camera, frustum and cull key in `PipeDraw`      | expected | Nothing needed                             |
-| 15  | Storage buffers and bind groups                 | expected | Nothing needed, one note                   |
+| 15  | Storage buffers and bind groups                 | fine     | Nothing needed, one note                   |
 | 16  | Shadows and the light's fit                     | expected | Nothing new: #90                           |
 | 17  | `init`, `unload` and buffer uploads             | expected | Nothing needed                             |
 | 18  | WebGL                                           | expected | Nothing needed                             |
+| 19  | A pipe's meshes as shadow receivers             | met      | Nothing new: the fit bug the kit names     |
+| 20  | Two doc lines that contradict pipes             | met      | Tiny: two doc lines                        |
+| 21  | A throw inside a pipe loses its stack           | met      | Tooling: one `console.error`               |
 
 ## Entries
 
@@ -89,6 +92,9 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Today.** Unknown. Every vertex stage in the engine declares at least `aPosition`, and the compiler builds the vertex input struct from the bits' attributes. An empty struct is not valid WGSL. pixi's `drawIndirect` picks the indexed call from `geometry.indexBuffer`, so a geometry with none should take the non-indexed path.
 - **Workaround.** If it fails, a 192-entry `uint32` corner attribute, read where the design reads `vertex_index`.
 - **Expected change.** None if it works. If the compiler emits an empty struct, it should leave the struct out.
+- **Step 1: met, but in pixi, not the engine.** The engine is fine: with no attributes, `wgslAttributesPlugin` emits no struct at all (`src/core/gpu/codegen/wgslAttributesPlugin.ts:62`), `compileMaterialShader` with no `MaterialShaderInputs` adds no attribute bit, and the shader compiled first time. The draw then threw `Cannot read properties of undefined (reading 'buffer')` inside pixi's `GpuEncoderSystem.setGeometry`. The cause is pixi's `createIdFromString` (`node_modules/pixi.js/lib/rendering/renderers/shared/utils/createIdFromString.mjs:4`): it keeps one table of strings for every id group but counts each group separately. A geometry with no attributes and a program with no attributes both key on the empty string, so they get the same id, and that id was already the first real geometry's and the first real program's. The pair's cache key, `1 << 16 | 1`, hit the cached vertex layout of a fullscreen draw, which binds `aPosition` (seen live in `renderer.pipeline._bindingNamesCache`).
+- **Workaround in the example.** The draw's geometry carries one `uint32` attribute the shader never reads, so its layout string is its own. Seven lines with the comment (the empty geometry in [MeshletPipe.ts](MeshletPipe.ts)). No vertex buffer is bound for it, since the program reads none.
+- **Change.** A pixi fix: key its table of strings by group as well as string. Until then, any pipe that pulls vertices from storage hits this, so `DrawPipe`'s guide could say "give the geometry one attribute". Nothing in `src/` needs to change.
 
 ### 9. Colouring by meshlet inside the material shader
 
@@ -120,6 +126,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Wanted.** Scene nodes of the pipe's own, and a way to send the same nodes to the mesh pipe.
 - **Today.** It is all there: `DrawPipe.id`, `attach` and `detach` (`src/core/DrawPipe.ts:118`), the option on `Mesh3D` (`src/scene/Mesh3D.ts:132`), and the setter that moves a node at once (`src/scene/Container3D.ts:561`). `attach` can come before `init`, and the doc says so.
 - **Expected.** Nothing needed. Two things to confirm in the build: a node arrives typed `Container3D`, so the pipe narrows it with `instanceof`; and a mesh the pipe holds still answers pointer events and bounds queries.
+- **Step 1: fine.** `attach` came before `init`, as documented, and `node instanceof Mesh3D` was all the narrowing needed. The mesh's `worldTransform` and `worldVisible` are kept up to date by the view whatever pipe holds it.
 
 ### 14. Camera, frustum and cull key in `PipeDraw`
 
@@ -130,6 +137,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 - **Today.** The draw's vertex stage reads four storage buffers of 8 (`docs/specs/pipes.md`, the table of storage buffers per stage). A pipe gets one bind group, `pipe`, since the other three are taken.
 - **Expected.** Nothing needed. One note: per-camera data and static data share that one group, so each camera's group repeats the static buffers, as grass's does.
+- **Step 1: fine.** Four storage buffers in `pipe`, each tagged `visibility: 'vertex'`, compiled and bound with a plain pixi `BindGroup` keyed by name. The mesh row is a struct, declared through the bit's `structs` and read as a storage array of that struct, which worked first time.
 
 ### 16. Shadows and the light's fit
 
@@ -148,4 +156,19 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 ## Found while building
 
-Nothing yet. The build task adds entries from 19.
+### 19. A pipe's meshes as shadow receivers
+
+- **Seen in step 1.** A stone drawn by the pipe, under a caster drawn by the mesh pipe, showed no shadow. The theme stage fits the key light's shadow box to the casters it knows (`renderableBounds` on each pipe), and a receiver outside that box reads as lit: the engine bug `examples/shared/theme/README.md` describes under `ThemeStage.ts`. A pipe that casts nothing adds nothing to the box, so its meshes are outside it.
+- **Workaround.** For the check, a fixed `stage.key.shadow.bounds` over both stones: the shadow then lands on the meshlet stone, at the same place and softness as on a mesh. From step 4 the pipe's stones cast and fill `renderableBounds`, which covers them.
+- **Change.** Nothing new for pipes: it is the fit bug the theme kit already works around. It shows sooner here because the stones receive before they cast.
+
+### 20. Two doc lines that say the opposite of what a pipe does
+
+- `ShaderBit.bindings` (`src/core/shader/ShaderBit.ts:337`) says "Don't add bindings of your own to `global`, `camera` or `pipe`". A pipe from outside does exactly that: its bits declare its storage in `pipe` and it binds group 2 itself (`src/__docs__/concepts/pipes.md`, "Material shader"; `src/extras/grass/grassBits.ts:107`). The rule is right for a material's bits; it should say so.
+- `DrawPipe`'s class doc (`src/core/DrawPipe.ts:81`) says "Only `modes`, `hasDraws`, `draw` and the two `renderable` methods are required", but the interface marks `renderableCount` and `renderableBounds` optional, and `docs/architecture.md` says only `modes`, `hasDraws` and `draw` are.
+- **Change.** Two one-line doc fixes.
+
+### 21. A throw inside a pipe loses its stack in the playground
+
+- **Seen in step 1.** The example frame catches an example's error and posts only `err.message` to the parent (`playground/src/scene-frame-entry.ts:98`), and logs nothing. A throw from pixi inside `draw` showed as a frozen loading screen; finding where it came from took a temporary `try` around `app.render()`.
+- **Change.** Tooling, not the engine: `console.error(err)` beside the `postMessage`. Small, and it would have saved the most time of anything in step 1.
