@@ -1,6 +1,6 @@
 # Pipes: to do
 
-**Status, 7 December 2026.** Steps 1 to 4b are on branch `pixijs-pipes-bind-groups`, as the table below says. This copy is on branch `gpu-driven-grass-pipe`, in the worktree `pixijs-grass-pipe-8709d7fb`, local only: nothing is pushed and no PR is open. On top of `5c522032` it holds Mat's review diff, the batching move into the mesh pipe, the grass pipe and its distance thinning, the guide, Mat's GridPipe example, the shader-settings hook that replaced PipeShaderCache, five fixes from Astra's audit, and 4e's guide section and example, one commit each. Mat reviews them commit by commit. Their benchmarks wait for a quiet machine, at the end. Next: Mat's read of 4c to 4e, and his answer on [mesh-pipe-state.md](mesh-pipe-state.md), the design for "the mesh pipe owns its state" (Astra's items 4 to 7, and culling). No code for it starts before he says go. Dennis's PRs wait until after 4c. What is not closed is under "Open".
+**Status, 7 December 2026.** Steps 1 to 4b are on branch `pixijs-pipes-bind-groups`, as the table below says. This copy is on branch `gpu-driven-grass-pipe`, in the worktree `pixijs-grass-pipe-8709d7fb`, local only: nothing is pushed and no PR is open. On top of `5c522032` it holds the review diff, the batching move into the mesh pipe, the grass pipe and its distance thinning, the guide, the GridPipe example, the shader-settings hook that replaced PipeShaderCache, five fixes from the audit, and 4e's guide section and example, one commit each. They are reviewed commit by commit. Their benchmarks wait for a quiet machine, at the end. Next: a read of 4c to 4e, and an answer on [mesh-pipe-state.md](mesh-pipe-state.md), the design for "the mesh pipe owns its state" (the audit's items 4 to 7, and culling). No code for it starts before that answer. PRs #50 to #54 wait until after 4c. What is not closed is under "Open".
 
 Read this file first at the start of a step. Update it in the same commit as each change. A tick means done and committed on this branch.
 
@@ -17,16 +17,16 @@ The steps of [pipes.md](pipes.md). Each step is one PR, compared with its pinned
 | 4a     | `ad724303`, `c26e2a14`                  | `d1339561`    |
 | 4b     | `ec9949f5`, `5c522032`                  | `c26e2a14`    |
 
-`c1836c86`, between step 1's two commits, only adds the `b256-shadows` and `b64-shadows` bench variants. Neither gives a clean reading on WebGPU. Mat keeps it for now, as of 3 December.
+`c1836c86`, between step 1's two commits, only adds the `b256-shadows` and `b64-shadows` bench variants. Neither gives a clean reading on WebGPU. It stays for now, as of 3 December.
 
-The capture harness for the shader, draw and pixel comparisons is in the folder .pipes-proof at the root of Mat's worktree `refactor-pipe-bind-groups-45a227ff`: its patch, its tools, its README and the captures of steps 1 to 4b. This worktree's .pipes-proof holds the captures of 4c and the batching move only. Git does not track either. The main checkout's .git/info/exclude lists it, so it is on this machine only. 4b and 4c use it to show the mesh pipe unchanged.
+The capture harness for the shader, draw and pixel comparisons is in the folder .pipes-proof at the root of the `refactor-pipe-bind-groups` worktree: its patch, its tools, its README and the captures of steps 1 to 4b. This worktree's .pipes-proof holds the captures of 4c and the batching move only. Git does not track either. The main checkout's .git/info/exclude lists it, so it is on this machine only. 4b and 4c use it to show the mesh pipe unchanged.
 
 ## Open
 
 1. **Step 3's WebGPU reading is loose.** `transparency blend` against `4e42c9b3` could not tell in two runs on a busy machine: -1.17% (from -6.7% to +4.4%) at 8 blocks, and +0.66% (from -3.3% to +5.9%) at 16. WebGL2 `b1024-shadows` passed: -0.63% (from -33% to +0.5%), neutral. It needs one rerun on a quiet machine.
 2. **Step 2's WebGL2 reading is loose.** Three runs on a busy machine: 16 blocks said neutral (+1.5%, from -1.9% to +6.7%), 8 blocks could not tell, and 12 blocks said slower (+10.7%, at 25% resolution). The gate wants no "slower" and no "could not tell", so it needs one rerun on a quiet machine.
 3. **4a's WebGL2 reading is loose.** `b1024-shadows` against `d1339561` could not tell: +0.41% (from -9.9% to +9.7%), on a busy machine. WebGPU passed. Both readings predate the review changes of 4 December. It needs one rerun of both on a quiet machine.
-4. **The WebGPU perf gate can't run as written.** `b1024-shadows` takes about 530 ms of GPU time a frame on WebGPU, on the parent too, and the bench aborts. Steps 1 and 2 measured `transparency blend` there, which Mat agreed for step 2. `pipes.md` still names `b1024-shadows` on both backends. The Chrome indirect-draw fix is not approved and not done.
+4. **The WebGPU perf gate can't run as written.** `b1024-shadows` takes about 530 ms of GPU time a frame on WebGPU, on the parent too, and the bench aborts. Steps 1 and 2 measured `transparency blend` there, as agreed for step 2. `pipes.md` still names `b1024-shadows` on both backends. The Chrome indirect-draw fix is not approved and not done.
 5. **CI has not run on any step.** Nothing is pushed. The spec wants one PR per step, and all three sit in order on this one branch. When step 1 becomes a PR, `a43c0a4a` squashes into `c81096cb`.
 
 ## Before
@@ -48,7 +48,7 @@ The capture harness for the shader, draw and pixel comparisons is in the folder 
 - [x] Add `'pipe'` to the mesh templates in `engineTemplateCopy.ts`, `portalBit.test.ts`, `passLevel.test.ts` and `BatchedMesh3D.instanceData.test.ts`. `portalBit.test.ts` needed none
 - [x] Point the slot checks at the pipe group in `globalUniformBlockGl.test.ts`, `shadowCascadeBonePitRebind.test.ts`, `shadowMapSlotGl.test.ts` and `BatchedMesh3D.instanceData.test.ts`
 - [x] New tests: eight storage buffers compile and a ninth throws, no storage in sky and effect shaders, missing `'pipe'` throws, pipe group released
-- [x] Review the step's shader diff once and accept it. Mat approved step 1 on 3 December with the diff summarised: the stores move from group 0 to group 2, the material group moves from 2 to 3, and sky and effect shaders lose the store declarations
+- [x] Review the step's shader diff once and accept it. Step 1 was approved on 3 December with the diff summarised: the stores move from group 0 to group 2, the material group moves from 2 to 3, and sky and effect shaders lose the store declarations
 
 ## Step 2: draw pipes (`chore:`)
 
@@ -95,7 +95,7 @@ Each part is one PR. In every scene without grass, the mesh pipe's pixels, shade
 
 ### 4a: a pipe from outside
 
-No visual change, so it passes the gate of steps 1 to 3. Mat reviewed it on 4 December and said to commit it without the example. It is two commits: a pipe from outside, then the camera's bind group.
+No visual change, so it passes the gate of steps 1 to 3. It was reviewed on 4 December, with word to commit it without the example. It is two commits: a pipe from outside, then the camera's bind group.
 
 - [x] Make `DrawPipe` public, with the types its methods take: `PipeDraw`, `DrawModeBit` and `CameraData`
 - [x] Let code outside the engine give a view its pipes: the `pipes` option of `View3D`
@@ -106,8 +106,8 @@ No visual change, so it passes the gate of steps 1 to 3. Mat reviewed it on 4 De
 
 What 4a decided, for the review:
 
-- Pipes are fixed at construction, as `graph` is: `new View3D({ pipes })`, with no setter and no public list. Mat agreed this in review on 4 December. A pipe with nothing to draw says so through `hasDraws`, and it reads its view from `session.view3d`.
-- The view keeps one list, `view3d._pipes`: its mesh pipe first, then the option's pipes. Mat asked for one list in the same review. `View3D._ensureInitialized` puts the mesh pipe first and `View3D.unload` takes it out. `View3D.unload` calls `unload` on a pipe from the option and keeps it, and destroys only the mesh pipe.
+- Pipes are fixed at construction, as `graph` is: `new View3D({ pipes })`, with no setter and no public list. This was agreed in review on 4 December. A pipe with nothing to draw says so through `hasDraws`, and it reads its view from `session.view3d`.
+- The view keeps one list, `view3d._pipes`: its mesh pipe first, then the option's pipes. The same review asked for one list. `View3D._ensureInitialized` puts the mesh pipe first and `View3D.unload` takes it out. `View3D.unload` calls `unload` on a pipe from the option and keeps it, and destroys only the mesh pipe.
 - Only `modes`, `hasDraws`, `draw`, `renderableCount` and `renderableBounds` are required. `update`, `prepare`, `invalidateDrawCaches`, `invalidateBundleCaches` and `unload` are optional, and `destroy` left the interface.
 - `renderableCount` and `renderableBounds` stay required and keep their pointer to #90.
 - `CameraData` shows `position`, `view`, `projection`, `viewProjection` and `bindGroup`. The rest stays internal. The docs list the block's first four fields, the ones a pipe reads; the six after them are for the engine's own shaders.
@@ -115,7 +115,7 @@ What 4a decided, for the review:
 - A pipe draws with pixi's own `renderer.encoder` and its own shader. It can't use the engine's materials or lighting until 4b.
 - No guide yet. That is 4d.
 
-The example, shaders_custom-pipe under examples, is written and not committed. Mat said twice on 4 December to commit without it, for 4a and for 4b's first piece. It compiles its shader with that piece, so it reads the camera from the engine's own block and copies no matrix. It goes in its own commit on Mat's go. Its pipe draws a grid of lines under a clay cube, which hides the lines behind it. It is the first use of 4a from outside `src`, and `npm run test:example-shots -- shaders_custom-pipe` passes on WebGPU and WebGL.
+The example, shaders_custom-pipe under examples, is written and not committed. The review said twice on 4 December to commit without it, for 4a and for 4b's first piece. It compiles its shader with that piece, so it reads the camera from the engine's own block and copies no matrix. It goes in its own commit on the reviewer's go. Its pipe draws a grid of lines under a clay cube, which hides the lines behind it. It is the first use of 4a from outside `src`, and `npm run test:example-shots -- shaders_custom-pipe` passes on WebGPU and WebGL.
 
 Rough edges the example showed. 4a's second commit fixed the first two, and the rest are open:
 
@@ -139,17 +139,17 @@ Gate for 4a, against `d1339561`:
 
 ### 4b: split the engine template
 
-4b started on 4 December, after Mat passed 4a. Keep the gate of steps 1 to 3 if it can hold: every mesh shader source matches its parent byte for byte.
+4b started on 4 December, after 4a passed review. Keep the gate of steps 1 to 3 if it can hold: every mesh shader source matches its parent byte for byte.
 
-- [x] First piece, in the order Mat set on 4 December: a pipe compiles a template of its own through the engine's compiler, with `cameraBit` and the global bit included, so its shader reads the camera's block and declares none of it
-- [x] Split the engine template into a pipe's vertex half and a shared fragment half. Mat agreed option A on 3 December: a `{{vertexSource}}` hole in the template, filled by a mesh vertex bit, one per backend. The skinning and morph bits require it. See "The split, as committed" below
-- [x] Give a pipe the call that compiles its vertex bit with a material, on the shared fragment half. Built on 4 December as `renderer.material3d.compileMaterialShader`, read by Mat, and committed on 7 December as `a0c083bf` on `gpu-driven-grass-pipe`. See "The compile call" below
+- [x] First piece, in the order set in review on 4 December: a pipe compiles a template of its own through the engine's compiler, with `cameraBit` and the global bit included, so its shader reads the camera's block and declares none of it
+- [x] Split the engine template into a pipe's vertex half and a shared fragment half. Option A was agreed on 3 December: a `{{vertexSource}}` hole in the template, filled by a mesh vertex bit, one per backend. The skinning and morph bits require it. See "The split, as committed" below
+- [x] Give a pipe the call that compiles its vertex bit with a material, on the shared fragment half. Built on 4 December as `renderer.material3d.compileMaterialShader`, reviewed, and committed on 7 December as `a0c083bf` on `gpu-driven-grass-pipe`. See "The compile call" below
 - [x] `anisotropyBit` and `tangentNormalMappingBit` read `aTangent.w` from the mesh's vertex input, not from a local. Decide what a second pipe's vertex half supplies there. Picked with the compile call and committed with it: nothing. A pipe's shader takes the forms that need no vertex tangent
 - [x] Say what colour space a pipe's fragment code writes, with and without a `'beforeToneMapping'` effect. See the rough edges under 4a. Picked with the compile call and committed with it: see "The compile call" below
 
 4b's first piece, as committed:
 
-- The renderer's material system is public, tagged `@advanced`: `MaterialSystemGpu` and `MaterialSystemGl`, both reached as `renderer.material3d`. Mat asked for this on 4 December, in place of a free function. A pipe calls `session.renderer.material3d.compileViewShader(bits, template)`, the method the sky and the fullscreen effects already use. Nothing new compiles.
+- The renderer's material system is public, tagged `@advanced`: `MaterialSystemGpu` and `MaterialSystemGl`, both reached as `renderer.material3d`. The review asked for this on 4 December, in place of a free function. A pipe calls `session.renderer.material3d.compileViewShader(bits, template)`, the method the sky and the fullscreen effects already use. Nothing new compiles.
 - `compileViewShader` is the only public member. `batcher`, the shader cache, `computeBatchKey`, `compileShader`, ensurePassShader, `ensureMergedShader`, `compileIsolatedShader`, the constructor and `destroy` are `@internal`: the first six take or hold the mesh draw path's own types, no code outside the engine has a use for `compileIsolatedShader` yet, and pixi calls the last two. The docs live on `MaterialSystemGpu`, and `MaterialSystemGl` links to them.
 - The compiler always adds `cameraBit` and the global bit, as it does for the sky and the effects. A pipe has no switch for either. A pipe that wants neither still has a plain pixi shader, as 4a allows.
 - The pipe binds its groups itself before each draw: `session.globalBindGroup` at 0, its pass's `CameraData.bindGroup` at 1, then its own. The template lists `global` and `camera` first, and `assertBindGroups` names the fix when it doesn't.
@@ -167,11 +167,11 @@ Gate for 4b's first piece, against `c26e2a14`:
 - Pixels: match. 572 of 586 images are the same in every run, and 13 flicker on the parent. Three glTF scenes on WebGPU differed in the full run: `gltf-compare-anisotropy` made an image ten earlier captures also make, and `gltf-car-concept` and `gltf-iridescence-metallic-spheres` each made an earlier tree's image in three reruns of three
 - Perf: not run. No code that runs changed, and the machine was busy
 
-Open in this piece, for Mat:
+Open in this piece, for review:
 
 - Whether a pipe should be able to leave the global group out, to get its texture slots back. Not built. `compileIsolatedShader` is the compile with neither engine group, and it could go public the day a pipe needs it.
 
-The split, as committed on 4 December, after Mat reviewed its diff. His go set four things: the split alone, with no compile call for a pipe yet; `requires` stays on the skinning and morph bits; `instanceFetchBitGl` stays as it is; the instance-data check reads the hole's code. The plan page is 4b-template-split.html in the folder .pipes-proof:
+The split, as committed on 4 December, after its diff was reviewed. The go set four things: the split alone, with no compile call for a pipe yet; `requires` stays on the skinning and morph bits; `instanceFetchBitGl` stays as it is; the instance-data check reads the hole's code. The plan page is 4b-template-split.html in the folder .pipes-proof:
 
 - The WGSL vertex entry point left the template in `MaterialSystemGpu.ts` for `meshPipeVertexBitGpu`, cut out as it is. The template keeps its declarations, the `{{vertexSource}}` hole and the fragment entry point. The GLSL vertex `main` left the vertex template in `MaterialSystemGl.ts` the same way, for `meshPipeVertexBitGl`, and its hole is `{{source}}`. Each bit's text, put back in its hole, gives the old template byte for byte.
 - A bit fills the hole from its `vertex.source`, by the rule every slot follows. `fillTemplateSlots` already fills slots inside a slot's code on the next pass, so no compiler code changed.
@@ -190,14 +190,14 @@ Gate for the split, against `ec9949f5`:
 - Pixels: match. 571 of 586 images are the same in every run of both trees, and 14 flicker on the parent. Three glTF scenes on WebGPU differed in the full run, and each made an earlier tree's image when run again: `gltf-chronograph-watch` and `gltf-carbon-frame-bike` in three reruns of three, `gltf-iridescence-metallic-spheres` in two of three
 - Perf: not run. The shaders and the draws are the same bytes. The new work is at shader compile only: one more bit in the list and one more pass of slot filling
 
-The compile call, built on 4 December, read by Mat, and committed on 7 December as `a0c083bf`, the first commit of `gpu-driven-grass-pipe`. Commit `7424e049` later took out its cache: the pipe keeps its shader and calls `bindMaterial`. Mat set its first change, that the pipe supplies its own bits, and asked for one public method, the rename and the error wording. The open points were left to pick, and the picks are listed.
+The compile call, built on 4 December, reviewed, and committed on 7 December as `a0c083bf`, the first commit of `gpu-driven-grass-pipe`. Commit `7424e049` later took out its cache: the pipe keeps its shader and calls `bindMaterial`. The review set its first change, that the pipe supplies its own bits, and asked for one public method, the rename and the error wording. The open points were left to pick, and the picks are listed.
 
 - The pipe supplies its bits. `compileShader` on each material system takes the pipe's bits as its first argument and lists them first. It no longer adds the mesh pipe's two bits itself and no longer looks at the template for the hole. The mesh draw path passes `meshPipeBitsGpu` or `meshPipeBitsGl`: the stores bit, then the vertex bit. The pipe bits' names lead the shader cache key, and each is checked by `assertBitIdentity`, as every bit in a key is.
 - `compileShader` takes the material and no mesh. See "The mesh pipe picks what a mesh needs" below for what replaced the mesh and the batch.
 - A template with a vertex stage of its own has no hole, so it takes no pipe's vertex source. The two slot plugins drop a bit's `vertex.source` for such a template before they look for unused slots, so no warning fires. `assertInstanceSlots` counts a bit's `vertex.source` only when the template has the hole. The one hole check `compileShader` had became these three small ones. The third is a change to that check beyond its wording: without it the mesh path's vertex bit, now always passed, would hide a custom template's missing slot.
 - The rename. The mesh pipe's vertex bits are `meshPipeVertexBitGpu` and `meshPipeVertexBitGl`, in files of those names, beside `meshPipeBitGpu` and `meshPipeBitGl` for its stores. Their `name` fields are `'meshPipeVertex'` and `'meshPipeVertexGl'`. The old names, meshVertex and meshVertexGl, already followed the convention: the WebGPU bit takes the plain name and its WebGL twin adds `Gl`, as `'meshPipe'` and `'meshPipeGl'` do. So only the stem changed.
 - `assertInstanceSlots` says the shader has no slot "in its template or its pipe's vertex bit".
-- Mat's call on 4 December: no flag on a bit that says it supplies instance data.
+- The call on 4 December: no flag on a bit that says it supplies instance data.
 
 The public method, on both material systems:
 
@@ -208,7 +208,7 @@ renderer.material3d.compileMaterialShader(material, passBit, session, bits, inpu
 - A pipe calls it before each draw, with the same `bits` array and the same `inputs` object. Its bits hold its vertex stage as a `vertex.source`, its attributes and its own values in the `pipe` group. The shader comes back with the material bound at `MATERIAL_GROUP`. The pipe sets groups 0 to 2, as with `compileViewShader`, and draws at once.
 - It compiles on the first call for a material and a pass, and again when the material's descriptor or the view's shader version changes. Those are the two things a mesh's shader goes stale on. A different `bits` array or `inputs` object compiles again too. PipeShaderCache keeps the shader per material and pass. A call that finds it does one lookup and five comparisons, then binds the material. (7 December: the cache is gone. The pipe keeps its shader, drops it on `onShaderSettingsChanged`, and calls `bindMaterial` before each draw.)
 - The first call registers the material with the view's material store and uploads its row, since no mesh may draw it.
-- On WebGPU the shader is the direct form: the material's own bind group, with its row as a uniform. On WebGL it is the merged form, the only one there. A bit of the engine's, `materialRowBitGl`, takes the place of the mesh's fetch and reads the row from a plain uniform, `uMaterialRow`. The method binds the program and sets it, as `Mesh3DBatcherGl` sets `uInstanceBase`. So the pipe's author plumbs no row on either backend.
+- On WebGPU the shader is the direct form: the material's own bind group, with its row as a uniform. On WebGL it is the merged form. A bit of the engine's, `materialRowBitGl`, takes the place of the mesh's fetch and reads the row from a plain uniform, `uMaterialRow`. The method binds the program and sets it, as `Mesh3DBatcherGl` sets `uInstanceBase`. So the pipe's author plumbs no row on either backend.
 - `session` is an argument because the method needs the view, and the WebGL system holds no renderer.
 
 Picks, the simplest that fit:
@@ -232,7 +232,7 @@ Gate for the compile call, against `5c522032`, on the uncommitted tree:
 - Perf: not run. The mesh shaders and the draws are the same bytes, and the new work for a mesh is at shader compile only
 - Not tested: a pipe that draws a material in the shadow pass or the transparent pass. The call runs the same code for them, and nothing draws through it there yet. 4c's grass does
 
-The mesh pipe picks what a mesh needs, in the working tree since 4 December, on top of the compile call. Not committed. Mat asked for it on 4 December: what is mesh-related belongs in the mesh pipe, not in the material system.
+The mesh pipe picks what a mesh needs, in the working tree since 4 December, on top of the compile call. Not committed. The review asked for it on 4 December: what is mesh-related belongs in the mesh pipe, not in the material system.
 
 - `compileShader` on each material system takes no mesh and no batch. Its arguments are the pipe's bits, the descriptor, the material, the pipe's trailing bits, the instance data layout and the form (the GLSL options on WebGL).
 - The mesh pipe picks the position, morph and skinning bits for one mesh, in `meshPipeTrailingBitsGpu` and `meshPipeTrailingBitsGl`, beside `meshPipeBitsGpu` and `meshPipeBitsGl`. They are a second list because they must stay last. In the pipe's first list the position bit's line would move ahead of the normal and UV lines in the vertex input slot, and the attribute order would change, so no mesh shader would keep its bytes. Skinning would also run before a material's own vertex bits. With the second list every mesh shader is the same text.
@@ -240,7 +240,7 @@ The mesh pipe picks what a mesh needs, in the working tree since 4 December, on 
 - `compileMaterialShader` takes it as an optional fifth argument, so a pipe from outside names its attributes the same way. The engine's bits then declare and read them, and the pipe's vertex stage leaves those locals alone. With none the shader is what it was before the argument, but for one thing: it reads a normal map only when `inputs.uv` is set, as a mesh's shader reads one only when its geometry has UVs. PipeShaderCache compares the object, as it compares the `bits` array.
 - On WebGL `_passShaderDescriptor` also takes the bit that tells the vertex stage its material row. The mesh draw path passes `instanceFetchMaterialBitGl` and `compileMaterialShader` passes `materialRowBitGl`. It stays in the same place in the list.
 - The shader cache key changed in text only: the two morph bits join it by their names, and each trailing bit goes through `assertBitIdentity`.
-- Not moved: ensurePassShader, `ensureMergedShader`, `computeBatchKey` and the `batcher` are still on each material system. They are the mesh draw path's own, so by the same rule they belong with the mesh pipe. They are per renderer and the mesh pipe is per view, so they need a home first, and the scene update, a pass's dirty hook, the batcher and five test files call them. That is a step of its own, with its own gate. Mat agreed it on 5 December as the step after the grass: see "After the grass: batching moves into the mesh pipe".
+- Not moved: ensurePassShader, `ensureMergedShader`, `computeBatchKey` and the `batcher` are still on each material system. They are the mesh draw path's own, so by the same rule they belong with the mesh pipe. They are per renderer and the mesh pipe is per view, so they need a home first, and the scene update, a pass's dirty hook, the batcher and five test files call them. That is a step of its own, with its own gate. It was agreed on 5 December as the step after the grass: see "After the grass: batching moves into the mesh pipe".
 
 Gate for the move, on the uncommitted tree, against the compile call's tree and against `5c522032`:
 
@@ -254,7 +254,7 @@ Gate for the move, on the uncommitted tree, against the compile call's tree and 
 
 Outside the no-change gate, since it adds something to draw.
 
-The plan is the page 4c-grass-pipe.html in the folder .pipes-proof. On 5 December Mat said to build it with the page's pick for each of its nine open calls. It is built in the worktree `pixijs-grass-pipe-8709d7fb`, on `5c522032` with the review diff above applied and not committed, and nothing of it is committed either. The boxes stay open until Mat's review.
+The plan is the page 4c-grass-pipe.html in the folder .pipes-proof. On 5 December the word was to build it with the page's pick for each of its nine open calls. It is built in the worktree `pixijs-grass-pipe-8709d7fb`, on `5c522032` with the review diff above applied and not committed, and nothing of it is committed either. The boxes stay open until review.
 
 - [ ] GrassPipe, GPU-driven with indirect draws
 - [ ] Gap 1, cull state per pipe
@@ -298,7 +298,7 @@ Found while building it:
 - A straight-alpha `BufferImageSource` draws differently on the two backends under a PBR material: WebGL premultiplies it on upload and WebGPU doesn't, and the material divides by alpha, so its cut edges came out up to twice as bright on WebGPU. The grass textures are written premultiplied, and the materials guide now says to do the same
 - A bench's stage makes its view, and a view takes pipes only at construction, so the bench pushes the pipe into `view._pipes`. Adding pipes after construction goes into step 2 of the batching move below, with `init`
 
-Picks for the open points, recorded on 5 December, which Mat may override:
+Picks for the open points, recorded on 5 December, which review may override:
 
 - The separate submit stays until 4e. It is grass's main CPU cost on WebGPU, one a camera and cascade, and a compute hook that records into the frame's own encoder would save it
 - Adding pipes after construction goes into step 2 of the batching move below, with `init`
@@ -306,7 +306,7 @@ Picks for the open points, recorded on 5 December, which Mat may override:
 - The example's grass stays lilac, from the palette
 - 4d: grass's shadow pass keeps its own depth state with culling off. The guide should say a pipe brings its own state for a depth pass
 
-Distance thinning, added on 5 December on Mat's word ("distance thinning - yes please"), in the same worktree and not committed:
+Distance thinning, added on 5 December on the reviewer's word, in the same worktree and not committed:
 
 - [ ] Distance thinning, on both backends
 
@@ -334,7 +334,7 @@ Perf, the portals comparison again (`.temp/grass-compare/grass-compare.bench.ts`
 
 ### After the grass: batching moves into the mesh pipe
 
-Planned on 5 December. Mat said to build it the same day, in the grass worktree on top of the review diff and the grass, each step gated on its own and nothing committed. Both steps are built, with the lint rule below. The boxes stay open until Mat's review.
+Planned on 5 December. The word was to build it the same day, in the grass worktree on top of the review diff and the grass, each step gated on its own and nothing committed. Both steps are built, with the lint rule below. The boxes stay open until review.
 
 Goal: batching is the mesh pipe's data. `View3D` and the material system stop holding it.
 
@@ -383,11 +383,11 @@ Step 2, built on 5 December, as written here but for the notes after the list:
 
 What step 2 did beyond the list, and its gate:
 
-- The neutral part is `MeshPipe`, in `src/core/MeshPipe.ts`. It is MeshPipeBase.ts renamed, since nothing subclasses it now, and `@internal` as that was, so no public name changes. The rename is the one choice here Mat may want back. The other half is the `MeshPipeBackend` interface, which `MeshPipeGpu` and `MeshPipeGl` implement: `bindGroup`, `computeBatchKey`, ensurePassShader, `update`, `prepare`, `draw` and `destroy`. `MeshPipe.init` asks `renderer.renderPipes.view3d.createMeshPipe` for it, which now takes the neutral part
+- The neutral part is `MeshPipe`, in `src/core/MeshPipe.ts`. It is MeshPipeBase.ts renamed, since nothing subclasses it now, and `@internal` as that was, so no public name changes. The rename is the one choice here review may want back. The other half is the `MeshPipeBackend` interface, which `MeshPipeGpu` and `MeshPipeGl` implement: `bindGroup`, `computeBatchKey`, ensurePassShader, `update`, `prepare`, `draw` and `destroy`. `MeshPipe.init` asks `renderer.renderPipes.view3d.createMeshPipe` for it, which now takes the neutral part
 - The moved fields lose the view's prefix: `MeshPipe.sceneBatch`, `batches`, `batchesDirtyId`, `meshSlots`, `skinnedMeshes` and `morphedMeshes`. The view reaches them through `view3d._meshPipe`, now `readonly` and made in its field. The view keeps `meshes`, the dense list its shader invalidation walks, the update queue and the bone pit; the mesh pipe reads the last two through the view
 - `MeshPipe.attach` and `detach` take a `Mesh3D` or a `BatchedMesh3D`. `View3D._attach` and `_detach` call them, and add and remove a mesh in `meshes` themselves
 - The early return in both `execute` methods asks `MeshPipe.isEmpty`, no mesh slot and no user batch, when the mesh pipe is the view's only pipe: the test it made before, moved. Not `hasDraws`, as the list says. The draw lists fill in `update`, after the early return, so `hasDraws` would answer no on a view's first frame with meshes, as step 2 of the pipe plan found
-- `View3D._ensureInitialized` runs `init` every frame on each pipe that has one and hasn't had it since the last `unload`, which clears that set. So a pipe pushed onto `_pipes` gets `init` on the next render. Nothing public adds a pipe after construction: that would change the public API, which this step's gate holds. `view._pipes.push`, as the grass bench does, is the way for now. A public way to add one is open for Mat
+- `View3D._ensureInitialized` runs `init` every frame on each pipe that has one and hasn't had it since the last `unload`, which clears that set. So a pipe pushed onto `_pipes` gets `init` on the next render. Nothing public adds a pipe after construction: that would change the public API, which this step's gate holds. `view._pipes.push`, as the grass bench does, is the way for now. A public way to add one is open for review
 - The one-view check is a module `WeakMap` from pipe to view. `init` throws when another view that isn't destroyed already ran it, and `View3D.destroy` drops its own entries. A view that is only unloaded still holds its pipes
 - `View3D.destroy` destroys the mesh pipe after pixi's own `destroy`, since that calls `View3D.unload` a second time before it sets `destroyed`. The first capture destroyed it before, and 569 tests failed
 - `GrassPipe.init` makes its WebGPU or WebGL part, and `update` no longer does that on its first frame. `GrassPipe.unload` is `@ignore` now, as its other pipe methods are: called directly, it would leave the grass with nothing to draw until the view's next `unload`. Its test unloads through the view
@@ -397,13 +397,13 @@ What step 2 did beyond the list, and its gate:
 - Tests: about 45 test files read the moved fields through `view3d._meshPipe`, a rename and nothing else, and the cull-results and debugger tests fake a mesh pipe in place of a view. Two new tests in `src/scene/__tests__/view3DPipes.test.ts`, on both backends: a pipe pushed after the first render gets `init` before its `update`, and again after an `unload`; and a pipe with `init` throws in a second view while the first lives, but not once it is destroyed, where a pipe without `init` draws in two views
 - Gate, against step 1's capture `.pipes-proof/b1-a`, captured as `.pipes-proof/b2-b`: shader sources 5330 of 5330 pairs identical over the same 3711 keys, and draws 3711 of 3711 identical in collapsed mode, noisy list left out. The two new tests add 4 keys to each and are the only failures of either compare. Pixels: 578 identical and 5 different outside the noisy list. Retaken twice: `gltf-buggy` on WebGL and `gltf-specular-test` on WebGPU were byte-identical to `b1-a` both times, `gltf-anisotropy-rotation-test` on WebGPU byte-identical to `s4c-a` both times, and `gltf-commercial-refrigerator` on WebGPU flipped between `s4c-a`'s image and another between the two retakes. `gltf-anisotropy-strength-test` on WebGPU differed from `b1-a` in all three runs, but its two retakes are byte-identical to three of the parent captures of `5c522032` in the review worktree, and that image has 10 different outputs across 47 captures of unchanged code. `npm test` passed, all five stages, 3715 tests: step 1's 3711 and the 4 new. Its first run hung on `materialClone.render.test.ts`, with 11 tests failing one each in unrelated files, all of which passed in the capture on the same code minutes before; it was stopped and run again. The grass tests passed, 14 of 14
 
-Lint, added with step 2 on Mat's word of 5 December, beside the split above: in engine code, a file outside a `gl` or `gpu` folder imports from one with `import type` only. `src/init.ts` loads the backends by dynamic import and has its own rule, and the backends' own entry files are inside their folders. `src/extras` is exempt, as a user's pipe is: an extra may import both of its own backend parts, as `GrassPipe` imports `GrassDrawGpu` and `GrassDrawGl`. `oxlint.config.ts` already held this for `core/gl` and `core/gpu`, extras included. It now matches a `gl` or `gpu` folder at any depth and leaves `src/extras` out. It flagged nothing. Probe files confirmed it flags a value import of a backend file from `src/scene` and from a `gl` folder nested under `src/materials`, and passes a type-only import and the same value import from `src/extras`.
+Lint, added with step 2 on the reviewer's word of 5 December, beside the split above: in engine code, a file outside a `gl` or `gpu` folder imports from one with `import type` only. `src/init.ts` loads the backends by dynamic import and has its own rule, and the backends' own entry files are inside their folders. `src/extras` is exempt, as a user's pipe is: an extra may import both of its own backend parts, as `GrassPipe` imports `GrassDrawGpu` and `GrassDrawGl`. `oxlint.config.ts` already held this for `core/gl` and `core/gpu`, extras included. It now matches a `gl` or `gpu` folder at any depth and leaves `src/extras` out. It flagged nothing. Probe files confirmed it flags a value import of a backend file from `src/scene` and from a `gl` folder nested under `src/materials`, and passes a type-only import and the same value import from `src/extras`.
 
 What grass's other backend costs, measured with esbuild, minified, pixi.js and the engine left external: both parts 16,007 bytes (5,562 gzipped). A WebGL app carries the WebGPU part, `GrassDrawGpu`, `GrassCullStateGpu` and the WGSL, for 4,962 bytes (1,566 gzipped); a WebGPU app carries the WebGL part for 1,635 bytes (514 gzipped). The parts import from pixi.js only `Buffer`, `BufferUsage`, `BindGroup`, `BufferImageSource` and `Texture`, which both renderers share, and renderer and encoder types as types. With pixi.js bundled in, the WebGPU part adds no pixi module to the WebGL part alone, and the WebGL part none to the WebGPU part. Any import from pixi.js's main entry brings both of pixi's renderers, about 730 modules, as one import of `definedProps` alone does, so neither grass part brings a renderer of its own.
 
-Picks recorded on 5 December, which Mat may override: where `_passShaderDescriptor` lives and the size of step 1. `init` and the split of the mesh pipe are Mat's, of 5 December. That `init` runs again after an `unload`, and that its check always runs, come from the code and are open for him.
+Picks recorded on 5 December, which review may override: where `_passShaderDescriptor` lives and the size of step 1. `init` and the split of the mesh pipe were agreed on 5 December. That `init` runs again after an `unload`, and that its check always runs, come from the code and are open for him.
 
-Decisions, agreed with Mat on 5 December:
+Decisions, agreed on 5 December:
 
 - `BatchedMesh3D` works only with the default mesh pipe. Materials still customise how it draws.
 - The batch machinery is exported as a helper that other pipes can use.
@@ -411,14 +411,14 @@ Decisions, agreed with Mat on 5 December:
 
 ### 4d: a guide for pipe authors
 
-Written on 7 December as `src/__docs__/concepts/pipes.md`, with grass as the worked example, and committed for Mat's read. The boxes stay open until then.
+Written on 7 December as `src/__docs__/concepts/pipes.md`, with grass as the worked example, and committed for review. The boxes stay open until then.
 
 - [ ] A guide in `src/__docs__/concepts` on pipes, bits and the render graph, with grass as the worked example
 - [ ] Point it at the benchy skill for the pixel check and the perf check
 
 ### 4e: a minimal compute hook
 
-No public change is needed. A pipe already runs its own compute pass on pixi's device, in `update` for work done once a frame and in `prepare` for work per camera, as grass culls. On 7 December the guide got a section on it, "A compute pass of your own": submit straight away, keep one output buffer per camera, and call a changed pixi `Buffer`'s `update()` before submitting, which uploads it at once. The example is `examples/shaders_compute-pipe`, also 7 December: a swarm that a compute pass in `update` moves, and the CPU on WebGL. The box stays open until Mat's read.
+No public change is needed. A pipe already runs its own compute pass on pixi's device, in `update` for work done once a frame and in `prepare` for work per camera, as grass culls. On 7 December the guide got a section on it, "A compute pass of your own": submit straight away, keep one output buffer per camera, and call a changed pixi `Buffer`'s `update()` before submitting, which uploads it at once. The example is `examples/shaders_compute-pipe`, also 7 December: a swarm that a compute pass in `update` moves, and the CPU on WebGL. The box stays open until review.
 
 - [ ] A pipe can run its own compute pass each frame, before the render submit, with the smallest public change. If a pipe can already do that safely with the device today, 4e is only a doc and an example
 
@@ -430,9 +430,9 @@ No public change is needed. A pipe already runs its own compute pass on pixi's d
 
 ## After 4c
 
-Dennis's PRs wait until 4c is done, then move onto the refactor. No step above waits for them.
+PRs #50 to #54 wait until 4c is done, then move onto the refactor. No step above waits for them.
 
-- [ ] Mat reviews #50 to #54
+- [ ] Review #50 to #54
 - [ ] Port #50 onto the mesh pipe: its previous-store buffer and WebGL texture in the `pipe` group, its previous-rows switch in the mesh pipe's `update`
 - [ ] Port #51 on top of #50
 - [ ] Rebase #52, #53 and #54
@@ -462,7 +462,7 @@ Follow-ups this spec adds:
 
 ## After the refactor: measure agent fit with creation-evals
 
-Mat wants the pipe API flexible and great for agents. Once the refactor lands, measure what helps agents rather than guess.
+The pipe API should be flexible and great for agents. Once the refactor lands, measure what helps agents rather than guess.
 
 Ideas to test:
 
@@ -479,9 +479,9 @@ Method:
 - Pack pixi3d as it is, then again with one idea applied
 - Compare the pass rate, the cost per success, src_lines and page errors
 
-Docs, asked for by Mat on 7 December ("let's definitely make sure we write those docs"):
+Docs, asked for on 7 December:
 
-- [ ] The guide page `src/__docs__/concepts/pipes.md`, a child of "How a frame renders": the three steps in a table, one example each, and how every pipe picks its passes. Committed, waiting for Mat's read. Its five snippets compile under `npm run test:docs`
+- [ ] The guide page `src/__docs__/concepts/pipes.md`, a child of "How a frame renders": the three steps in a table, one example each, and how every pipe picks its passes. Committed, waiting for review. Its five snippets compile under `npm run test:docs`
 
 Task set: one pipe per step, so agents show they can use all three. Each task prompt says what to draw and never names the step; the run records which step the agent picked, and the expected one is beside each task:
 
@@ -491,9 +491,9 @@ Task set: one pipe per step, so agents show they can use all three. Each task pr
 - [ ] Every task also checks the pass rule: the pipe draws nothing in a pass it doesn't belong to, such as the transparent pass, and a pass that only this pipe would fill doesn't run once its `hasDraws` answers false
 - Scored on the pass rate (no page errors, every check above met, on WebGPU and WebGL) and correctness per check, with the cost per success and src_lines beside them. Run it on the API as it is first, then with each idea above, one at a time
 
-The custom-pipe example. Proposed (Matbot), open with Mat:
+The custom-pipe example. Proposed, open for review:
 
 - GridPipe stays on its own shader
 - It sets its bind groups directly on the shader
 - No worldPositionBit until several pipes need it
-- Once Mat agrees, the example's README gets one line: "unlit → own shader; part of the scene → material + your vertex bit". Not added yet
+- Once agreed, the example's README gets one line: "unlit → own shader; part of the scene → material + your vertex bit". Not added yet

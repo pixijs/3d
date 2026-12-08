@@ -240,11 +240,11 @@ Each step is one PR, compared with its pinned parent commit. The same PR updates
 3. Modes, as `chore:`. Section 3. It brings `DrawPipe.modes` and the rule that skips a pipe.
 4. A second pipe, in five parts, 4a to 4e, each its own PR. See "Step 4: a second pipe" below. 4a is held to the no-change proof, 4b keeps it if it can, and the parts from 4c on are outside it.
 
-No step waits for Dennis's PRs. They move onto the refactor after 4c.
+No step waits for PRs #50 to #54. They move onto the refactor after 4c.
 
-## After 4c: Dennis's PRs
+## After 4c: PRs #50 to #54
 
-The refactor lands first, up to 4c. #50 to #54 move onto it afterwards, once Mat has reviewed them. 4b splits the engine template before they move, so a line one of them adds to the template's vertex stage goes into the mesh's vertex bit by then. All five branch from `8dab2a21`, ten commits behind `main`, and conflict with `main` already.
+The refactor lands first, up to 4c. #50 to #54 move onto it afterwards, once they are reviewed. 4b splits the engine template before they move, so a line one of them adds to the template's vertex stage goes into the mesh's vertex bit by then. All five branch from `8dab2a21`, ten commits behind `main`, and conflict with `main` already.
 
 | PR  | What                        | What it needs on the refactor                                                                                                         |
 | --- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -260,7 +260,7 @@ Order:
 2. Port #51 on top of #50. Previous bones are a second range in the bone pit and previous weights a second half of each morph slot.
 3. Rebase #52, #53 and #54. #54 adds a mesh index to the vertex locals of section 3.
 
-The cost to Dennis's branches is that #50 and #51 become a port by hand, not a rebase, since the files that hold their wiring have moved, while #52, #53 and #54 keep the small conflicts they have today.
+The cost to those branches is that #50 and #51 become a port by hand, not a rebase, since the files that hold their wiring have moved, while #52, #53 and #54 keep the small conflicts they have today.
 
 After #50 the worst mesh shader holds 7 of 8 vertex storage buffers, which the budget test from step 1 guards.
 

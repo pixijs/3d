@@ -84,7 +84,7 @@ A node whose id has no pipe stays in the tree. Transforms, picking and raycasts 
 
 The update queue stays on the view and becomes one list per pipe id, the way `_childrenToUpdate` is one list per depth. A node holds its list from attach, so a push costs what it costs now. `didRenderableUpdate` and the queue call move down to `Container3D`, as `_queueRenderableUpdate`. Each pipe drains its own list, and skips a node it no longer holds.
 
-After review, the mesh pipe owns the queue instead (Mat's decision A, 7 December). Only `Mesh3D` pushes and only the mesh pipe drains, so a queue on the view for another pipe filled with meshes no one drained. `MeshPipe.renderablesToUpdate` is the queue, `attach` gives a mesh it, and `_renderQueue`, `didRenderableUpdate` and `_queueRenderableUpdate` are back on `Mesh3D`.
+After review, the mesh pipe owns the queue instead (decision A, 7 December). Only `Mesh3D` pushes and only the mesh pipe drains, so a queue on the view for another pipe filled with meshes no one drained. `MeshPipe.renderablesToUpdate` is the queue, `attach` gives a mesh it, and `_renderQueue`, `didRenderableUpdate` and `_queueRenderableUpdate` are back on `Mesh3D`.
 
 As built in step 3, the setter switches the node at once: the view calls the old pipe's `detach` and the new pipe's `attach`, as removing and adding the node would. An earlier draft had the setter raise a flag and the view walk the lists before the next update. That missed a node whose old id named no pipe, since it sits in no list, and it cost a check every frame. Switching at once costs nothing on a frame with no switch.
 
@@ -132,7 +132,7 @@ A GeometryUser is the same, with an _onGeometryChanged() hook. The resource call
 
 ## Steps
 
-Each is one commit, captured against its parent with the render-equivalence harness. The harness lives in Mat's `refactor-pipe-bind-groups` worktree, in `.pipes-proof`: harness.patch, the tools folder and a README that says how to apply it. This worktree's `.pipes-proof` holds old captures only.
+Each is one commit, captured against its parent with the render-equivalence harness. The harness lives in the `refactor-pipe-bind-groups` worktree, in `.pipes-proof`: harness.patch, the tools folder and a README that says how to apply it. This worktree's `.pipes-proof` holds old captures only.
 
 1. `MeshPipe` takes `meshes`, the bone pit and the two watermarks. Bone pit growth rebuilds mesh draws only.
 2. Routing: `renderPipeId`, `DrawPipe.id`, `attach`, `detach`, _pipeById. The `instanceof` tests and the root unlink go.
@@ -156,7 +156,7 @@ The early return runs before `updateView3DScene`. It has to: `validateCamera` th
 
 A pipe has two levels. Its storage list changes on attach. Its per-pass lists fill in `update`. `isEmpty` asks the storage list, so it is right on the first frame. The view returns early when every pipe has `isEmpty` and answers true. Only `MeshPipe` has it, so the test equals today's. A pipe without it, such as grass, always draws.
 
-After review the early return went, with `isEmpty` (Mat's call, 7 December: less code). A view with no meshes runs its frame. Its background draws if it has one, and nothing else does. A hidden camera now throws on an empty view as it does on a full one. The mesh pipe keeps a private check of its own lists, so it still makes its backend only once it holds a mesh. No test needed the early return.
+After review the early return went, with `isEmpty` (the review's call, 7 December: less code). A view with no meshes runs its frame. Its background draws if it has one, and nothing else does. A hidden camera now throws on an empty view as it does on a full one. The mesh pipe keeps a private check of its own lists, so it still makes its backend only once it holds a mesh. No test needed the early return.
 
 ## Risks
 
@@ -170,7 +170,7 @@ After review the early return went, with `isEmpty` (Mat's call, 7 December: less
 
 I am unsure what a material that reads instance data does on a pipe without the reader after step 8. Step 8 adds a test that it still throws the named error.
 
-## Open questions for Mat
+## Open questions
 
 1. **Who is a material's user: the node, or the pipe?** Pick: the node. The list keeps its order and its cost. Pipes as users needs a map from material to meshes in every pipe.
 2. **A node whose id has no pipe.** Pick: draw nothing and warn once per id. A missing mesh with no message is hard to find, and attach is not per-frame code.
