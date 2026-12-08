@@ -47,7 +47,7 @@ export class MeshletPipe implements DrawPipe {
 
   /** The meshes, their geometries and their materials, as the GPU reads them */
   public readonly store: MeshletStore;
-  /** Drops meshlets whose every triangle faces away from the eye; shadow maps draw both faces and never do */
+  /** Drops meshlets whose every triangle faces away from the eye; shadow maps leave the facing to the rasterizer */
   public coneCull = true;
   /**
    * A mesh's radius on screen, in pixels, under which it drops to its next level; each level after takes over at
@@ -67,8 +67,8 @@ export class MeshletPipe implements DrawPipe {
     [RenderPassBit.OPAQUE]: new Map(),
     [RenderPassBit.SHADOW]: new Map(),
   };
-  /** Both faces into the shadow map, as grass does, since a shadow cull skips the facing test */
-  private readonly _shadowState = Object.assign(stateFor3D(), { culling: false, depthMask: true });
+  /** Front faces only, as the engine's shadow pass draws a mesh; it keeps that state to itself (ENGINE-LOG.md, entry 26) */
+  private readonly _shadowState = stateFor3D();
   /** Draws a shadow map takes: 1 when no material's shadow shader reads its material, else one each; 0 until known */
   private _shadowDraws = 0;
   private readonly _states = new IdleFreeMap<CameraData, MeshletCullState>(

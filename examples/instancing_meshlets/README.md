@@ -31,7 +31,7 @@ in JavaScript; the picture doesn't change.
   pipe's own vertex stage, a `ShaderBit` that reads every vertex from storage buffers by `vertex_index` and
   `instance_index`. A second bit colours each meshlet: a pipe's bits run before the material's, which multiplies
   `albedo` by its base colour.
-- `stateFor3D`: the shadow map's depth state, drawing both faces.
+- `stateFor3D`: the shadow map's state, front faces only, as the engine's shadow pass draws a mesh.
 - `Camera3D` `cullFrustum`: `freeze cull` assigns a copy of the camera's `frustum`, and both pipes cull against it.
   `fov`, with `DEG_TO_RAD`, sizes a stone on screen.
 - `Box`: the casters' bounds. `Container3D` is what `attach` is typed to take.
@@ -50,6 +50,32 @@ in JavaScript; the picture doesn't change.
   and triangles the cull kept, of all in the scene at full detail, and the pipe's draw calls a frame.
 - On WebGL the view has no meshlet pipe: the stones are drawn as meshes and the meshlet rows are greyed out.
 
+## Measured
+
+`bench/meshlets.bench.ts` on an M3 Max in Chrome, WebGPU, 1920 × 1080 with 4× MSAA, GPU time a frame. The times are from
+a quiet machine, before the shadow fix below. `levels` is `detail` 60, the example's 40 scaled to 1080 pixels, and
+`finest` is `detail` 0. Later runs shared the machine with other work, which stretched every time 1.7 to 2.3 times, so
+they are read as ratios, each taken within a block, where both arms run side by side.
+
+| View                 | Meshlets | Meshes  | Meshlets ÷ meshes, later runs |
+| -------------------- | -------- | ------- | ----------------------------- |
+| Opening view, levels | 9.29 ms  | 4.19 ms | 1.87 to 2.19                  |
+| Opening view, finest | 14.06 ms | 6.31 ms | 1.83 to 2.15                  |
+| Whole scene, levels  | 2.08 ms  | 1.09 ms | 1.74 to 2.18                  |
+| Whole scene, finest  | 16.63 ms | 6.45 ms | 2.24 to 2.44                  |
+
+- The meshlet path draws fewer triangles and still takes about twice as long. At the opening view it draws 87,989
+  meshlets, 5.6 million triangles, and the mesh path 7.8 million. Each triangle costs the meshlet draw about twice as
+  much, and 2.5 times in the shadow map, which draws depth only.
+- The gap isn't the cull, which takes 0.08 ms, or the vertex reuse an index buffer gives: the mesh path with its index
+  buffer expanded away is within 8% of the indexed one, either way. The facing test saves 12% of the meshlet frame. What's left is
+  the vertex stage, which reads each corner through the visible list, the corner list and the vertices in turn, since
+  WebGPU has no mesh shaders (`ENGINE-LOG.md`, entry 27).
+- Levels take about a third off both paths: the finest draw is 1.3 to 1.7 times the levelled one on each, in every run.
+- Both faces in the shadow map, as the pipe drew them before step 7, cost 13% of the meshlet frame.
+- The meshlet path would break even drawing about half the mesh path's triangles, and it draws 72%. Occlusion culling,
+  which a pipe can't do today (`ENGINE-LOG.md`, entry 6), is what would close that.
+
 ## Files
 
 - `index.ts`: the lesson. The pipe, the view that takes it, the stones and their `renderPipeId`, the mesh path's level
@@ -66,6 +92,7 @@ in JavaScript; the picture doesn't change.
 - `MeshletCullState.ts`: one camera's buffers, its work list among them, and bind groups.
 - `meshletBits.ts`: the vertex stage, and the bit that colours each meshlet.
 - `IdleFreeMap.ts`: frees a camera's cull when the camera stops drawing.
+- `levelPick.ts`: the mesh path's level pick, the cull's formula in JavaScript.
 - `scene.ts`: the four stone shapes at four levels each, and the rings.
 - `controls.ts`: the pane. `visuals.ts`: the pinned camera's frustum.
 - `ENGINE-LOG.md`: what the example wished the engine had, and what was fine.

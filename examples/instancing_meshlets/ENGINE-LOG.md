@@ -4,40 +4,42 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 ## How to keep it
 
-- Every entry so far is **expected**: I read the code and did not run it. The build changes each status to **met** (the gap is real, and here is what it cost), **not met** (I was wrong) or **fine** (nothing needed).
+- Each entry started as **expected**: I read the code and did not run it. The build changed each status to **met** (the gap is real, and here is what it cost), **not met** (I was wrong) or **fine** (nothing needed). After step 7 none is left expected.
 - Add an entry the moment something is missing, awkward or surprisingly easy. A measured cost beats an opinion: lines of workaround, microseconds, draw calls.
 - An entry says what the example wanted, what the engine has today with a file reference, what the example does about it, and the change I'd expect. "Nothing needed" is a good entry.
 - The example uses the public API only. Where an internal is the only way, the line carries an `unused-internal-disable` comment naming the gap (`CODING_STANDARDS.md`, "Imports and exports"), and the entry here says so.
 
 ## Summary
 
-| #   | Topic                                           | Status   | Size of the wish                            |
-| --- | ----------------------------------------------- | -------- | ------------------------------------------- |
-| 1   | Many materials in one draw                      | met      | Medium: an option and two public accessors  |
-| 2   | Hearing a material or geometry change           | met      | Small: make the user lists public           |
-| 3   | Hearing a node move, hide or swap its parts     | met      | Small to medium                             |
-| 4   | Freeing state per camera                        | met      | Tiny: export one class                      |
-| 5   | One submit per cull                             | met      | Medium: the compute hook after 4e           |
-| 6   | Occlusion culling                               | met      | Large: gap 2, already listed                |
-| 7   | Whether a material shader reads its material    | met      | Tiny                                        |
-| 8   | A draw with no vertex attributes                | met      | None in the engine; a pixi id bug           |
-| 9   | Colouring by meshlet inside the material shader | fine     | Nothing; a line on bit order                |
-| 10  | The compute bind group boilerplate              | met      | Small helper, or the compute system         |
-| 11  | Drawn counts for the pane                       | met      | Small: already an idea in the pipes to-do   |
-| 12  | The pass check written twice                    | met      | Known rough edge                            |
-| 13  | Routing by `renderPipeId`                       | fine     | Nothing needed                              |
-| 14  | Camera, frustum and cull key in `PipeDraw`      | fine     | Nothing needed; a frozen frustum has no eye |
-| 15  | Storage buffers and bind groups                 | fine     | Nothing needed, one note                    |
-| 16  | Shadows and the light's fit                     | met      | Small: the 256 cap counts a pipe's one box  |
-| 17  | `init`, `unload` and buffer uploads             | expected | Nothing needed                              |
-| 18  | WebGL                                           | fine     | Nothing needed                              |
-| 19  | A pipe's meshes as shadow receivers             | met      | Nothing new: the fit bug the kit names      |
-| 20  | Two doc lines that contradict pipes             | met      | Tiny: two doc lines                         |
-| 21  | A throw inside a pipe loses its stack           | met      | Tooling: one `console.error`                |
-| 22  | Freeing a pipe's buffers before its bind groups | met      | Nothing; a line in the guide                |
-| 23  | The `Mesh3D` fields a pipe carries itself       | met      | Nothing; a list in the guide                |
-| 24  | Adding a pipe to a view that already exists     | met      | Small: an add and a remove on the view      |
-| 25  | Levels for the mesh pipe                        | fine     | Nothing to work; cost in step 7             |
+| #   | Topic                                           | Status | Size of the wish                               |
+| --- | ----------------------------------------------- | ------ | ---------------------------------------------- |
+| 1   | Many materials in one draw                      | met    | Medium: an option and two public accessors     |
+| 2   | Hearing a material or geometry change           | met    | Small: make the user lists public              |
+| 3   | Hearing a node move, hide or swap its parts     | met    | Small to medium                                |
+| 4   | Freeing state per camera                        | met    | Tiny: export one class                         |
+| 5   | One submit per cull                             | met    | Medium: the compute hook after 4e              |
+| 6   | Occlusion culling                               | met    | Large: gap 2; the meshlet path needs it to win |
+| 7   | Whether a material shader reads its material    | met    | Tiny                                           |
+| 8   | A draw with no vertex attributes                | met    | None in the engine; a pixi id bug              |
+| 9   | Colouring by meshlet inside the material shader | fine   | Nothing; a line on bit order                   |
+| 10  | The compute bind group boilerplate              | met    | Small helper, or the compute system            |
+| 11  | Drawn counts for the pane                       | met    | Small: already an idea in the pipes to-do      |
+| 12  | The pass check written twice                    | met    | Known rough edge                               |
+| 13  | Routing by `renderPipeId`                       | fine   | Nothing needed                                 |
+| 14  | Camera, frustum and cull key in `PipeDraw`      | fine   | Nothing needed; a frozen frustum has no eye    |
+| 15  | Storage buffers and bind groups                 | fine   | Nothing needed, one note                       |
+| 16  | Shadows and the light's fit                     | met    | Small: the 256 cap counts a pipe's one box     |
+| 17  | `init`, `unload` and buffer uploads             | fine   | Nothing needed                                 |
+| 18  | WebGL                                           | fine   | Nothing needed                                 |
+| 19  | A pipe's meshes as shadow receivers             | met    | Nothing new: the fit bug the kit names         |
+| 20  | Two doc lines that contradict pipes             | met    | Tiny: two doc lines                            |
+| 21  | A throw inside a pipe loses its stack           | met    | Tooling: one `console.error`                   |
+| 22  | Freeing a pipe's buffers before its bind groups | met    | Nothing; a line in the guide                   |
+| 23  | The `Mesh3D` fields a pipe carries itself       | met    | Nothing; a list in the guide                   |
+| 24  | Adding a pipe to a view that already exists     | met    | Small, for apps: no add after construction     |
+| 25  | Levels for the mesh pipe                        | fine   | Nothing; 47 µs a frame for 529 stones          |
+| 26  | The shadow pass's state                         | met    | Tiny: hand the pass's state to `PipeDraw`      |
+| 27  | What a triangle costs the meshlet draw          | met    | None in the engine; WebGPU has no mesh shaders |
 
 ## Entries
 
@@ -64,6 +66,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Workaround.** Each frame `update` walks every mesh: copies 16 floats of `worldTransform` and compares as it copies, reads `worldVisible`, and compares `material` and `geometry` with the ones it stored. At 529 meshes that is about 8,500 float copies a frame. Measure it; I expect tens of microseconds.
 - **Expected change.** Either a public counter per node that a pipe can compare, or the view handing a pipe the nodes that changed since last frame, as it hands the mesh pipe its queue. The second scales to 100,000 nodes and the first doesn't.
 - **Step 2: met.** The walk is in `MeshletStore.update`: 16 compares a mesh, plus `worldVisible`, and an upload only when a row changed. At 121 still stones nothing uploads after the first frame. The cost is measured in step 7.
+- **Step 7: measured.** At 529 stones the walk takes 50 µs a frame and `isStale` 9 µs (`benchy profile`, 960 frames on a loaded machine, so a lead rather than a verdict). That is about 0.1 µs a stone: nothing here, and 10 ms a frame at 100,000 stones, where the change list would matter.
 
 ### 4. Freeing state per camera
 
@@ -81,6 +84,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Expected change.** The compute hook the to-do lists as a follow-up to 4e: a pipe records into an encoder the engine submits once, before the frame's draws.
 - **Step 3: met.** One encoder and one `queue.submit` per camera, after two `writeBuffer` calls (`MeshletCull.run`). With one camera that is one submit a frame; step 4 adds a cull per cascade. The cost is measured in step 7.
 - **Step 4.** The theme's key light draws one shadow map, not cascades, so a frame is two culls and two submits: the view's camera and the map.
+- **Step 7: measured, in part.** The second encoder and the cull's `writeBuffer` calls cost 12 µs a frame over the mesh path. The submits themselves can't be priced here: the frame is GPU-bound, and the CPU waits inside `submit`, 9.9 ms a frame, where the mesh path waits for the canvas texture instead.
 
 ### 6. Occlusion culling
 
@@ -89,6 +93,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 - **Workaround.** None. Not built.
 - **Expected change.** As the spec says. This entry only adds weight to it: without occlusion culling and without an index buffer, a meshlet draw shades 3 vertices per triangle against about 0.6 for an indexed mesh, so it has to cull four fifths of the triangles to break even on vertex work. The build's numbers will say how far the frustum and facing tests get.
 - **Step 3: met, with numbers.** From the default camera the frustum keeps 76,310 of 92,202 meshlets, and the facing test brings that to 58,452: 37% culled, against the 80% the vertex work needs to break even. The facing test drops only 23% of what the frustum keeps, because a carved stone's meshlets bend through wide cones. Without occlusion the meshlet path shades about three times the mesh path's vertices here; step 7 says what that costs in frame time.
+- **Step 7: met, and it decides the comparison.** At the opening view the meshlet path draws 87,989 meshlets, 5.63 million triangles, and the mesh path the 301 stones whose spheres touch the frustum, 7.82 million. Testing each meshlet against the frustum drops 12% more than testing each stone, and the facing test drops 18% of what is left. At about twice the cost a triangle (entry 27), the meshlet path breaks even drawing 44 to 55% of the mesh path's triangles, and it draws 72%. So occlusion culling would have to drop a quarter to two fifths of what the frustum and facing tests keep, and the shadow map, which no camera occludes, needs a cut of its own. Neither more triangles nor more stones closes the gap: from 5.6 to 25.8 million triangles the ratio stays between 1.7 and 2.6, because both paths cost per triangle drawn.
 
 ### 7. Whether a material shader reads its material
 
@@ -172,6 +177,7 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 - **Today.** `init` runs on the first render and after each unload, and `unload` is its counterpart (`src/core/DrawPipe.ts:140`, `:230`). A pixi `Buffer`'s `update()` uploads at once when the buffer has a GPU copy, so a compute pass submitted after it reads the new data.
 - **Expected.** Nothing needed. The view doesn't own the pipe, so the example never destroys it, as examples have no teardown.
+- **Step 7: fine.** `view3d.unload()` and the next render bring the pipe back: `init` runs again, the store rebuilds, the shaders compile again, and the picture matches the one before to the pixel. Changing `detail` after the unload moved the count from 87,989 to 162,349 meshlets and back, so the cull ran again rather than showing an old read-back, and `show: meshlets` compiled its shaders. No warnings.
 
 ### 18. WebGL
 
@@ -212,12 +218,27 @@ What the meshlet example wished the engine had, what it worked around, and what 
 
 ### 24. Adding a pipe to a view that already exists
 
-- **Seen in step 6, writing the bench.** benchy's stage makes the `View3D` before the bench's `create` runs, and a view takes its pipes only at construction (`src/scene/View3D.ts:826`). Grass's bench pushes its pipe into `_pipes`, which is `@internal` but public (`:727`). A pipe with an `id` also needs the id map the constructor fills, and that is `private` (`_pipeById`, `:730`): without it, every stone with `renderPipeId: 'meshlets'` warns that no pipe has that id and draws nothing.
-- **Workaround.** In `bench/meshlets.bench.ts`, a cast to reach `_pipeById`, and both lists set and cleared by hand: 5 lines.
-- **Change.** A public way to add a pipe to a view and take it out again, such as an add and a remove method on `View3D`, which would also let an app add a pipe later, as an extra it loads on demand. Small.
+- **Wanted.** To add a pipe to a view that already exists, and take it out again.
+- **Today.** A view takes its pipes only at construction (`src/scene/View3D.ts:826`). `_pipes` is `@internal` (`:727`), and the id map that routes each node's `renderPipeId` is `private` (`_pipeById`, `:730`), so a pipe pushed into `_pipes` alone draws nothing for nodes with its id, and warns.
+- **Step 6: fine for the example and its bench.** The example builds its view with the pipe. The bench first reached the private map, but benchy's `options` are code, so `bench/meshlets.bench.ts` now passes one pipe in `options.pipes` and each run's view takes it at construction, with no internals.
+- **The gap is for apps.** An app that loads a pipe later, as an extra it fetches on demand, has no public way to hand it to its view. **Change:** an add and a remove for pipes on `View3D`. Small.
 
 ### 25. Levels for the mesh pipe
 
 - **Seen in step 6.** The engine picks no level of detail; `examples/instancing_lod` teaches swapping `Mesh3D.geometry` from application code. The mesh path does that with the meshlet cull's formula: `LevelPick` in `levelPick.ts`, 60 lines with the docs, measuring each stone's world sphere once and setting 529 geometries a frame, which the setter skips when nothing changed (`src/scene/Mesh3D.ts:394`). The meshlet pipe keeps each stone at its finest geometry and picks on the GPU, so its stones still pick and ray-test at full detail.
 - **Seen.** At the opening view and `detail` 40, the cull kept 87,989 meshlets, 5.6 million triangles, against 162,349 and 10.4 million at `detail` 0. The two paths' pictures match: the WebGL shot, which draws meshes with the JavaScript pick, is 0.10% off the WebGPU reference.
 - **Change.** Nothing needed to make it work. What the pick costs a frame is step 7's to measure.
+- **Step 7: fine.** The pick takes 47 µs a frame for 529 stones (`levelPick.ts:39` in the profile), about what the meshlet store's walk takes (entry 3). So the design's guess that the stone count favours the meshlet path doesn't hold at this size: both pay about 0.1 µs a stone. Levels take a third off both paths' GPU time.
+
+### 26. The shadow pass's state
+
+- **Seen in step 7.** The pipe drew both faces into the shadow map, a line copied from grass (`src/extras/grass/GrassPipe.ts:320`), whose blades are cards seen from both sides. The engine's shadow pass draws a mesh's front faces only. It builds that state in its constructor (`src/core/gpu/ShadowRenderPassGpu.ts:20`) and keeps it as the pass's `descriptor` (`src/core/render-passes/RenderPass.ts:176`). A pipe passes a `state` with each draw and sees nothing of the pass's: `PipeDraw` carries the pass as `owner`, typed `object` (`src/core/DrawPipe.ts:54`).
+- **Cost.** Both faces cost 13% of the meshlet frame at the opening view, 2.3 ms on a loaded machine (`meshlets-bothfaces` against `meshlets`, four blocks from 0.95 to 1.35). The picture is the same.
+- **Workaround.** `stateFor3D()` alone matches the pass, since a pixi `State` writes depth by default. One line, once you know.
+- **Change.** Tiny: hand the pass's `state` to the pipe in `PipeDraw`, or say in the pipes guide that a depth draw takes `stateFor3D()` unless its geometry is two-sided.
+
+### 27. What a triangle costs the meshlet draw
+
+- **Seen in step 7.** The meshlet path draws fewer triangles than the mesh path and still takes about twice the GPU time. Per triangle drawn with no shadow map, the meshlet draw costs 1.8 to 2.3 times what the mesh pipe's does (1.26 against 0.69 ns, and 1.02 against 0.45, in two loaded runs). In the shadow map, which draws depth only, it costs about 2.5 times. The bench rules out three suspects. The cull takes 0.08 ms. An index buffer's vertex reuse is worth nothing measurable: the mesh path with its index buffer expanded away, three vertices a triangle, takes 0.97 to 1.08 times the indexed one's time (`meshes-full-unindexed`, three runs). The facing test saves 12% of the frame rather than costing. That leaves the vertex stage. Each of a meshlet's 192 corners reads the visible list, then the corner list, then the vertex, from storage buffers, and each read waits on the one before (`meshletBits.ts`). I haven't profiled the shader, so that is the suspect left standing, not a measurement.
+- **Today.** WebGPU has no mesh shaders, where a workgroup reads a meshlet once and emits its unique vertices with local indices. It also has no draw that takes an index range per instance. So a meshlet draw can't hand the GPU an index buffer per meshlet, and it pulls its vertices by hand. Neither is the engine's to give.
+- **Change.** Nothing in the engine. Two changes in the example could narrow the gap; I built neither. The cull could write the visible meshlets' corners into one index buffer, so the draw is indexed and the GPU fetches each vertex itself, at 12 bytes a drawn triangle per camera. The shadow passes could test each meshlet's cone against the light's direction, since today they draw every meshlet the light sees.
