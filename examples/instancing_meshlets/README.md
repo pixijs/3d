@@ -71,9 +71,10 @@ they are read as ratios, each taken within a block, where both arms run side by 
   meshlets, 5.6 million triangles, and the mesh path 7.8 million. Each triangle costs the meshlet draw about twice as
   much, and 2.5 times in the shadow map, which draws depth only.
 - The gap isn't the cull, which takes 0.08 ms, or the vertex reuse an index buffer gives: the mesh path with its index
-  buffer expanded away is within 8% of the indexed one, either way. The facing test saves 12% of the meshlet frame. What's left is
-  the vertex stage, which reads each corner through the visible list, the corner list and the vertices in turn, since
-  WebGPU has no mesh shaders (`ENGINE-LOG.md`, entry 27).
+  buffer expanded away is within 8% of the indexed one, either way. The facing test saves 12% of the meshlet frame.
+  What's left is the draw itself, an instance per meshlet that pulls its corners' vertices from storage, since WebGPU
+  has no mesh shaders. The workarounds below point at the instance per meshlet rather than the reads (`ENGINE-LOG.md`,
+  entry 27).
 - Levels take about a third off both paths: the finest draw is 1.3 to 1.7 times the levelled one on each, in every run.
 - Both faces in the shadow map, as the pipe drew them before step 7, cost 13% of the meshlet frame.
 - The meshlet path would break even drawing about half the mesh path's triangles, and it draws 72%. Occlusion culling,
@@ -95,7 +96,7 @@ numbers to read.
 
 - `indexed`: the cull writes the visible meshlets' corners into one index buffer per camera, and each material draws
   them as one indexed draw, as a mesh draws. It takes about a third off the frame. Without the shadow map it is within
-  6% of the mesh path, so the vertex stage's three chained reads were the gap. What's left is the shadow map, where the
+  6% of the mesh path, so drawing an instance per meshlet was most of the gap. What's left is the shadow map, where the
   pipe draws every meshlet the light sees. The buffer is 256 MiB a camera, the most pixi's device allows; at `detail` 0
   the sun sees more than that holds, and the rest draws the old way (`ENGINE-LOG.md`, entry 28).
 - `meshlets-full` crashed Chrome in the first block, so its row is the other three.
@@ -109,10 +110,15 @@ Every arm at the opening view, levels, in the same session:
 | `indexed`                | 7.59 ms  | 0.64 to 0.70 | 1.32 to 1.45 |
 | `shadowCone`             | 11.03 ms | 0.95 to 0.96 | 1.83 to 2.11 |
 | `indexed` + `shadowCone` | 7.08 ms  | 0.59 to 0.66 | 1.18 to 1.41 |
+| `cornerVertices`         | 11.58 ms | 0.98 to 1.03 | 1.97 to 2.17 |
 
 - `shadowCone`: the facing test in the shadow maps too, along a sun's direction, since its map is orthographic and has
   no eye. It drops only what the shadow pass's back-face cull would, so the picture doesn't change, but before the
   vertex stage: 4% off the frame, and 6% off the indexed one (`ENGINE-LOG.md`, entry 29).
+- `cornerVertices`: each meshlet's corners get their own copies of their vertices, 3 KB a meshlet, so the instance
+  draw reads a corner's vertex with no corner list between. One read fewer a corner is worth nothing measurable, with
+  the shadow map or without (0.96 to 1.02), so the chain of reads wasn't the instance draw's cost (`ENGINE-LOG.md`,
+  entry 27).
 
 ## Files
 

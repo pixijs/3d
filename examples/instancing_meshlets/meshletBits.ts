@@ -106,6 +106,33 @@ export const meshletVertexBit: ShaderBit = {
 };
 
 /**
+ * The vertex stage that reads each corner's own copy of its vertex, which `MeshletGeometries.cornerVertices` lays out
+ * in corner order: one read fewer than {@link meshletVertexBit}, for 3 KB a meshlet
+ */
+export const meshletCornerVertexBit: ShaderBit = {
+  name: 'meshletPipeCornerVertex',
+  structs: meshletVertexBit.structs,
+  bindings: {
+    pipe: {
+      uMeshletVisible: { type: 'storage<u32>', visibility: 'vertex' },
+      uMeshletMeshes: { type: 'storage<MeshletMesh>', visibility: 'vertex' },
+      uMeshletCornerVertices: { type: 'storage<vec4<f32>>', visibility: 'vertex' },
+    },
+  },
+  gpu: {
+    vertex: {
+      header: MESHLET_WGSL,
+      source: vertexSource(
+        '@builtin(vertex_index) corner: u32, @builtin(instance_index) slot: u32',
+        `  let item = uMeshletVisible[slot];
+  let meshRow = uMeshletMeshes[item >> MESH_ROW_SHIFT];
+  let stored = uMeshletCornerVertices[(item & MESHLET_MASK) * MESHLET_CORNERS + corner];`,
+      ),
+    },
+  },
+};
+
+/**
  * The indexed draw's vertex stage: the index is the mesh's row over the vertex's number, as `indexShader.ts` writes
  * it, so the stage reads the two straight from it, with no list and no corners between
  */
@@ -161,5 +188,8 @@ fn meshletColor(item: u32) -> vec3<f32> {
 export const meshletBits: readonly ShaderBit[] = [meshletVertexBit];
 /** The same, with each meshlet in its own colour */
 export const meshletColorBits: readonly ShaderBit[] = [meshletVertexBit, meshletColorBit];
+/** The same two, reading each corner's own copy of its vertex */
+export const meshletCornerBits: readonly ShaderBit[] = [meshletCornerVertexBit];
+export const meshletCornerColorBits: readonly ShaderBit[] = [meshletCornerVertexBit, meshletColorBit];
 /** What the indexed draw compiles with */
 export const meshletIndexedBits: readonly ShaderBit[] = [meshletIndexedVertexBit];

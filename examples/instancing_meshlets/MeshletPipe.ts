@@ -12,11 +12,10 @@ import { DrawModeBit, Mesh3D, RenderPassBit } from '@pixi/3d';
 import type { Box, CameraData, Container3D, DrawPipe, PipeDraw, RenderSession } from '@pixi/3d';
 import type { WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
-import { MESHLET_CORNERS } from './buildMeshlets';
 import { IdleFreeMap } from './IdleFreeMap';
-import { MESH_ROW_SHIFT, meshletBits, meshletColorBits } from './meshletBits';
+import { meshletBits, meshletColorBits, meshletCornerBits, meshletCornerColorBits } from './meshletBits';
 import { CullFlag, MeshletCull } from './MeshletCull';
-import { MeshletCullState } from './MeshletCullState';
+import { indexRoom, MeshletCullState } from './MeshletCullState';
 import { MeshletDraws } from './MeshletDraws';
 import type { PassDraws } from './MeshletDraws';
 import { MeshletStore } from './MeshletStore';
@@ -55,16 +54,24 @@ export class MeshletPipe implements DrawPipe {
     materials: [],
     shadowDraws: 0,
     bits: meshletBits,
+    shadowBits: meshletBits,
     pullAll: false,
     canOverflow: false,
   };
   private readonly _states = new IdleFreeMap<CameraData, MeshletCullState>(
-    () => new MeshletCullState(this.store, this._indexRoom()),
+    () =>
+      new MeshletCullState(
+        this.store,
+        this._indexed ? indexRoom(this._renderer!.gpu.device.limits, this.store) : 0,
+        this._cornerVertices,
+      ),
     (state) => state.destroy(),
   );
   private readonly _cull = new MeshletCull();
   private _renderer: WebGPURenderer | null = null;
   private _indexed = false;
+  private _showMeshlets = false;
+  private _cornerVertices = false;
 
   constructor({ levels }: MeshletPipeOptions = {}) {
     this.store = new MeshletStore(levels);
@@ -72,11 +79,26 @@ export class MeshletPipe implements DrawPipe {
 
   /** Each meshlet in its own colour under its material's, still lit, shadowed and fogged */
   public get showMeshlets(): boolean {
-    return this._pass.bits === meshletColorBits;
+    return this._showMeshlets;
   }
 
   public set showMeshlets(value: boolean) {
-    this._pass.bits = value ? meshletColorBits : meshletBits;
+    this._showMeshlets = value;
+    this._pickBits();
+  }
+
+  /**
+   * Gives each meshlet's corners their own copies of their vertices, in corner order, so the instance draw reads a
+   * corner's vertex with no corner list between: one read fewer a corner, for 3 KB a meshlet
+   */
+  public get cornerVertices(): boolean {
+    return this._cornerVertices;
+  }
+
+  public set cornerVertices(value: boolean) {
+    this._cornerVertices = value;
+    this._pickBits();
+    this._states.freeAll();
   }
 
   /**
@@ -199,17 +221,13 @@ export class MeshletPipe implements DrawPipe {
     this._renderer = null;
   }
 
-  /** Meshlets a new camera's index buffer holds: all the store could draw, up to what one buffer takes; 0 for none */
-  private _indexRoom(): number {
-    if (!this._indexed) return 0;
-    if (this.store.geometries.vertices!.data.length / 4 > 1 << MESH_ROW_SHIFT) {
-      throw new Error(`[MeshletPipe] An indexed draw names at most ${1 << MESH_ROW_SHIFT} vertices`);
-    }
+  /** The instance draw's bits for the forward pass and the shadow map */
+  private _pickBits(): void {
+    const pass = this._pass;
 
-    const { maxBufferSize, maxStorageBufferBindingSize } = this._renderer!.gpu.device.limits;
-    const bytes = Math.min(maxBufferSize, 2 * maxStorageBufferBindingSize);
-
-    return Math.min(this.store.itemCount, Math.floor(bytes / (MESHLET_CORNERS * 4)));
+    pass.shadowBits = this._cornerVertices ? meshletCornerBits : meshletBits;
+    if (this._showMeshlets) pass.bits = this._cornerVertices ? meshletCornerColorBits : meshletColorBits;
+    else pass.bits = pass.shadowBits;
   }
 }
 

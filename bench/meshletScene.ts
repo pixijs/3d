@@ -26,10 +26,10 @@ export type MeshletKnobs = {
   whole: boolean;
   shadows: boolean;
   /**
-   * The one thing the arm changes: `'none'`; `'unindexed'`, each finest mesh geometry with its index buffer expanded
-   * away; `'no-cone'`, no facing test; `'cull-only'`, the cull and no draw; `'both-faces'`, both faces in the shadow
-   * map; `'indexed'`, the meshlets drawn through the index buffer the cull fills; `'shadow-cone'`, the facing test
-   * in the shadow map too; `'indexed-shadow-cone'`, both
+   * What the arm changes, its parts joined with `+`: `'none'`; `'unindexed'`, each finest mesh geometry with its
+   * index buffer expanded away; `'no-cone'`, no facing test; `'cull-only'`, the cull and no draw; `'both-faces'`, both
+   * faces in the shadow map; `'indexed'`, the meshlets drawn through the index buffer the cull fills; `'shadow-cone'`,
+   * the facing test in the shadow map too; `'corner-vertices'`, each corner's own copy of its vertex
    */
   change: string;
 };
@@ -66,13 +66,16 @@ function unindexed(geometry: Geometry3D): Geometry3D {
 export function createMeshletScene(stage: PixiStage, { pipe, detail, whole, shadows, change }: MeshletKnobs) {
   const { view, lights } = stage;
   const materials = STONE_COLORS.map((color) => clayMaterial(color));
+  // Changes join with `+`: `indexed+shadow-cone` is both.
+  const changes = change.split('+');
   const expand = change === 'unindexed';
 
   meshlets.detail = detail;
   meshlets.coneCull = change !== 'no-cone';
   meshlets.draw = change === 'cull-only' ? () => {} : drawMeshlets;
-  meshlets.indexed = change === 'indexed' || change === 'indexed-shadow-cone';
-  meshlets.shadowCone = change === 'shadow-cone' || change === 'indexed-shadow-cone';
+  meshlets.indexed = changes.includes('indexed');
+  meshlets.shadowCone = changes.includes('shadow-cone');
+  meshlets.cornerVertices = changes.includes('corner-vertices');
   meshlets['_draws'].shadowState.culling = change !== 'both-faces';
   view.shadowQuality = 'medium';
   view.shadowFilter = 'pcf';

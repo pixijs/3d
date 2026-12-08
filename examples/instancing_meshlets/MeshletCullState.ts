@@ -15,6 +15,7 @@ import { CULL_BYTES } from './cullShader';
 import type { CullPipelines } from './cullShader';
 import { SPLIT_TAIL_WORDS, SPLIT_WORDS } from './indexShader';
 import type { IndexPipelines } from './indexShader';
+import { MESH_ROW_SHIFT } from './meshletBits';
 import type { MeshletStore } from './MeshletStore';
 
 /** Bytes of the work list's counter: a dispatch's three workgroup counts, then the items claimed */
@@ -66,8 +67,9 @@ export class MeshletCullState {
   /**
    * @param store - The meshes and meshlets the camera culls.
    * @param indexRoom - Meshlets the index buffer holds; 0 for none.
+   * @param cornerVertices - Whether the instance draw reads each corner's own copy of its vertex.
    */
-  constructor(store: MeshletStore, indexRoom: number) {
+  constructor(store: MeshletStore, indexRoom: number, cornerVertices: boolean) {
     const lists = BufferUsage.STORAGE | BufferUsage.COPY_DST;
 
     this.cullInputs = new Buffer({
@@ -87,12 +89,20 @@ export class MeshletCullState {
       label: 'meshlet_draw_args',
     });
     this.visible = new Buffer({ size: store.itemCount * 4, usage: lists, label: 'meshlet_visible' });
-    this.bindGroup = new BindGroup({
-      uMeshletVisible: this.visible,
-      uMeshletMeshes: store.meshRows!,
-      uMeshletCorners: store.geometries.corners!,
-      uMeshletVertices: store.geometries.vertices!,
-    });
+    this.bindGroup = new BindGroup(
+      cornerVertices
+        ? {
+            uMeshletVisible: this.visible,
+            uMeshletMeshes: store.meshRows!,
+            uMeshletCornerVertices: store.geometries.cornerVertices,
+          }
+        : {
+            uMeshletVisible: this.visible,
+            uMeshletMeshes: store.meshRows!,
+            uMeshletCorners: store.geometries.corners!,
+            uMeshletVertices: store.geometries.vertices!,
+          },
+    );
     this.indexRoom = indexRoom;
     if (indexRoom === 0) return;
 
@@ -207,4 +217,18 @@ export class MeshletCullState {
       ],
     });
   }
+}
+
+/**
+ * Meshlets a camera's index buffer holds: every meshlet the store could draw, up to what one buffer takes, which is
+ * twice what one binding takes, as the cull writes it through two
+ */
+export function indexRoom(limits: GPUSupportedLimits, store: MeshletStore): number {
+  if (store.geometries.vertices!.data.length / 4 > 1 << MESH_ROW_SHIFT) {
+    throw new Error(`[MeshletPipe] An indexed draw names at most ${1 << MESH_ROW_SHIFT} vertices`);
+  }
+
+  const bytes = Math.min(limits.maxBufferSize, 2 * limits.maxStorageBufferBindingSize);
+
+  return Math.min(store.itemCount, Math.floor(bytes / (MESHLET_CORNERS * 4)));
 }

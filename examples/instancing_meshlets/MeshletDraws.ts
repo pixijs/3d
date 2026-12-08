@@ -35,8 +35,10 @@ export interface PassDraws {
   materials: readonly BaseMaterial3D[];
   /** Draws a shadow map takes: 1 or one per material */
   shadowDraws: number;
-  /** What the forward pass compiles with */
+  /** What the forward pass's instance draw compiles with */
   bits: readonly ShaderBit[];
+  /** What the shadow map's instance draw compiles with */
+  shadowBits: readonly ShaderBit[];
   /** Whether the forward pass draws an instance per meshlet, even with an index buffer */
   pullAll: boolean;
   /** Whether a camera can see more meshlets than its index buffer holds */
@@ -71,7 +73,7 @@ export class MeshletDraws {
   ): void {
     const shadow = draw.passBit === RenderPassBit.SHADOW;
     const count = shadow ? pass.shadowDraws : pass.materials.length;
-    const bits = shadow ? meshletBits : pass.bits;
+    const bits = shadow ? pass.shadowBits : pass.bits;
     const splits = cull.splits;
     const indexed = splits !== null && (shadow || !pass.pullAll);
     const instanced = !indexed || pass.canOverflow;
