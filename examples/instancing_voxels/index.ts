@@ -1,7 +1,7 @@
 /**
  * Voxels: an editable island of blocks drawn by a pipe of your own, with no mesh for any chunk
  *
- * Controls: drag to orbit. URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
+ * Controls: tap to dig or build, drag to orbit. URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
  */
 
 import { View3D } from '@pixi/3d';
@@ -17,6 +17,8 @@ import { ThemePane } from '../shared/theme/ThemePane';
 import { ThemeStage } from '../shared/theme/ThemeStage';
 import { createControls } from './controls';
 import { BLOCK, fillIsland } from './terrain';
+import { createVisuals } from './visuals';
+import { VoxelHitVolume } from './VoxelHitVolume';
 import { VoxelPipe } from './VoxelPipe';
 import { VoxelVolume } from './VoxelVolume';
 
@@ -55,6 +57,7 @@ const stage = new ThemeStage(view3d, { theme, fog: { near: 24, far: 70 } });
 app.stage.addChild(view3d);
 
 const island = new VoxelVolume({
+  label: 'island',
   chunks: { x: 8, y: 2, z: 8 },
   blockSize: BLOCK_SIZE,
   solidBelow: true,
@@ -62,6 +65,7 @@ const island = new VoxelVolume({
   parent: view3d.root,
 });
 
+island.hitVolume = new VoxelHitVolume(island);
 fillIsland(island);
 
 const logo = await loading.load(() => loadPixiLogo({ width: 3.4, castShadow: true }));
@@ -75,11 +79,13 @@ view3d.camera.position.set(0, 16, 30);
 const orbit = new OrbitCamera({ view: view3d, target: { x: 0, y: 3, z: 0 }, enableDamping: true });
 
 const pane = new ThemePane({ title: 'Voxels', stage });
-const controls = createControls({ pane, voxels });
+const controls = createControls({ pane, voxels, island });
+const visuals = createVisuals(island, controls.cursor);
 
 app.ticker.add((ticker) => {
   stage.update(Math.min(ticker.deltaMS / 1000, 1 / 15));
   controls.update();
+  visuals.update();
 });
 
 orbit.update();

@@ -1,14 +1,38 @@
-/** The pane: what the culling does and what the pipe costs */
+/**
+ * The pane and the pointer: a tap digs or builds a ball of blocks, a drag orbits, and the pane picks the brush and
+ * shows what the pipe costs
+ */
+
+import type { Pointer3DEvent } from '@pixi/3d';
 
 import type { ThemePane } from '../shared/theme/ThemePane';
+import { BLOCK, fillIsland } from './terrain';
+import { VOXEL_FACES } from './voxelFaces';
 import type { VoxelPipe } from './VoxelPipe';
+import type { VoxelVolume } from './VoxelVolume';
+
+/** How far, in pixels, a press may move and still count as a tap rather than the start of an orbit */
+const TAP_SLOP = 5;
+
+/** The block under the pointer, which `visuals.ts` frames */
+export interface Cursor {
+  /** Whether the pointer is over a block */
+  active: boolean;
+  /** The block, in blocks from the volume's corner */
+  x: number;
+  y: number;
+  z: number;
+  /** The face direction the pointer is on, 0 to 5 */
+  face: number;
+}
 
 export interface ControlsOptions {
   pane: ThemePane;
   voxels: VoxelPipe;
+  /** The volume a tap edits */
+  island: VoxelVolume;
 }
 
-/** What the Numbers folder shows, refreshed each frame from the pipe */
 interface Numbers {
   chunks: number;
   quads: number;
@@ -22,7 +46,66 @@ function megabytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function createControls({ pane, voxels }: ControlsOptions): { update(): void } {
+export function createControls({ pane, voxels, island }: ControlsOptions): { cursor: Cursor; update(): void } {
+  const brush = { tool: 'dig', radius: 3, block: BLOCK.leaves as number };
+  const cursor: Cursor = { active: false, x: 0, y: 0, z: 0, face: 2 };
+  const press = { x: 0, y: 0, down: false };
+
+  /** Reads the block under the pointer from the hit: the hit volume puts the face it entered by in `triangleIndex` */
+  function follow(e: Pointer3DEvent): void {
+    const hit = e.hit3D;
+
+    cursor.active = !!hit && hit.target === island;
+    if (!hit || !cursor.active) return;
+
+    const { axis, sign } = VOXEL_FACES[hit.triangleIndex];
+    const size = island.blockSize;
+    // Half a block back from the face, so the floor lands inside the block that was hit.
+    const back = [axis === 0 ? sign * 0.5 : 0, axis === 1 ? sign * 0.5 : 0, axis === 2 ? sign * 0.5 : 0];
+
+    cursor.x = Math.floor(hit.localPoint.x / size - back[0]);
+    cursor.y = Math.floor(hit.localPoint.y / size - back[1]);
+    cursor.z = Math.floor(hit.localPoint.z / size - back[2]);
+    cursor.face = hit.triangleIndex;
+  }
+
+  /** Dig takes a ball out round the block; build adds one round the block in front of the face */
+  function applyBrush(): void {
+    const { axis, sign } = VOXEL_FACES[cursor.face];
+    const out = brush.tool === 'build' ? sign : 0;
+    const x = cursor.x + (axis === 0 ? out : 0) + 0.5;
+    const y = cursor.y + (axis === 1 ? out : 0) + 0.5;
+    const z = cursor.z + (axis === 2 ? out : 0) + 0.5;
+
+    island.fillSphere(x, y, z, brush.radius, brush.tool === 'build' ? brush.block : 0);
+  }
+
+  island.eventMode = 'static';
+  island.cursor = 'crosshair';
+  // Nothing here stops propagation, so the OrbitCamera on the view still sees every drag.
+  island.on('pointermove', follow);
+  island.on('pointerout', () => (cursor.active = false));
+  island.on('pointerdown', (e) => {
+    follow(e);
+    press.x = e.global.x;
+    press.y = e.global.y;
+    press.down = true;
+  });
+  island.on('pointerup', (e) => {
+    if (!press.down) return;
+    press.down = false;
+    if (Math.hypot(e.global.x - press.x, e.global.y - press.y) > TAP_SLOP) return;
+    follow(e);
+    if (cursor.active) applyBrush();
+  });
+
+  pane.addBinding(brush, 'tool', { label: 'Tool', options: { Dig: 'dig', Build: 'build' } });
+  pane.addBinding(brush, 'radius', { label: 'Brush radius', min: 1, max: 8, step: 0.5 });
+  pane.addBinding(brush, 'block', {
+    label: 'Block',
+    options: { Leaves: BLOCK.leaves, Turf: BLOCK.grass, Soil: BLOCK.soil, Sand: BLOCK.sand, Stone: BLOCK.stone },
+  });
+
   const culling = pane.addFolder({ title: 'Culling' });
 
   // Frozen, the cull keeps the camera it had: orbit away and the pages it dropped show as holes.
@@ -40,7 +123,10 @@ export function createControls({ pane, voxels }: ControlsOptions): { update(): v
   folder.addBinding(numbers, 'remesh', { label: 'Last remesh', readonly: true });
   folder.addBinding(numbers, 'draws', { label: 'Voxel draws', readonly: true, format });
 
+  pane.addButton({ title: 'Rebuild island' }).on('click', () => fillIsland(island));
+
   return {
+    cursor,
     update() {
       numbers.chunks = voxels.chunkCount;
       numbers.quads = voxels.pages.quadCount;

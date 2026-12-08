@@ -52,6 +52,7 @@ Line numbers are as of that commit.
 
 - Workaround: the volume sets `triangleIndex` to the face direction, 0 to 5. It is not a triangle.
 - The engine could: report the normal whenever a volume wrote one.
+- **Hit, step 6.** `VoxelHitVolume` sets `triangleIndex` to the face direction it entered by, and the controls read the face from it rather than from the normal. The picker keeps the normal only while `triangleIndex` isn't -1 (`src/events/EventBoundary3D.ts:491`, `:502`). And `IHitVolume3D.raycast`'s docs tell a volume without triangles to write a zero normal and -1 (`src/events/HitResult3D.ts:69`), so following the docs loses the face. One line of workaround, but a misuse of a field named for triangles, found only by reading the picker.
 
 ### 7. Nothing counts what a GPU-culled pipe drew
 
@@ -103,7 +104,9 @@ Each of these is a part of the pipe API the example leans on and expects to work
 - **A compute pass in `prepare`.** Pixi's device, an encoder of the pipe's own, one submit. The guide's section on it is enough.
 - **The indirect draw.** One `drawIndirect` per camera. Pages make that enough, so no multi-draw is wished for.
 - **Ranged uploads.** Pixi 8.23.0 has both: `Buffer.update` takes a size and an offset, and `BufferImageSource.update` takes a texel range.
+  - **Confirmed, step 6.** A tap remeshes 1 to 8 chunks and uploads only their pages, on both backends. Digging the whole island away freed every page (2,865 to 0), and rebuilding took them all back from the free stack with no growth. Forcing growth (4,096 to 8,192 pages, and to 65,536 in a stress run) rebuilt the buffers and drew right on both.
 - **Picking.** A node that isn't a mesh is picked through `IHitVolume3D`, and pointer events reach it. Only entry 6 is in the way.
+  - **Confirmed, step 6.** A DDA walk in `raycast` picks a block on both backends. `hit3D.localPoint` is in the volume's own space, so the block is a floor away. Nothing in the listeners stops propagation, so `OrbitCamera` still orbits on a drag and a tap (under 5 pixels of travel) edits. The bounding sphere is round the node's origin, and the volume's corner is its origin, so the sphere is twice the box's half-diagonal; it only costs a skipped early-out.
 - **The shadow fit.** `renderableCount` and `renderableBounds` are easy for a pipe that knows its volumes' boxes (`src/core/render-passes/shadow/ShadowRenderPassBase.ts:398`). The open question on them, #90, doesn't touch this example.
 - **The material shader.** `compileMaterialShader` gives lighting, shadows, fog and tone mapping to a vertex stage that owns no vertices. Apart from entries 2 and 3, nothing is missing.
 - **Visibility.** `worldVisible` is public, so the pipe can skip a hidden volume.
