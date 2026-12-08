@@ -100,7 +100,9 @@ What would lift it: the follow-up the spec already lists, a compute system on to
 
 ## 5. Two data paths, one a backend
 
-Kind: wish. Status: expected.
+Kind: wish. Status: hit.
+
+Build: `SplatDrawGl.ts` is 173 lines, and the GLSL twin of the vertex and fragment stages in `splatBits.ts` about 70: the integer textures, a texel fetch for each read, the half floats unpacked by hand and the colour's bytes shifted out. The CPU sort reads the same `fillSortParams` as the GPU and is a single stable counting sort over the 16-bit keys. Both backends draw the same picture to within 1.2% of pixels, by at most 13 steps of 255, at 300,000 splats. On the host, a WebGL frame with a fresh sort of 300,000 splats took about 3.8 ms.
 
 WebGL has no storage buffers, so the splat data and the sorted order are a storage buffer each on WebGPU and a texture each on WebGL, with a second vertex stage that reads them by texel. Grass does the same, `src/extras/grass/GrassDrawGpu.ts` against `src/extras/grass/GrassDrawGl.ts`, and so do the engine's own mesh stores.
 
@@ -227,9 +229,9 @@ A pipe from outside that draws a material through `compileMaterialShader` would 
 
 ## 16. The draw itself
 
-Kind: nothing needed. Status: hit, as far as step 5.
+Kind: nothing needed. Status: hit.
 
-Build: `renderer.encoder.drawIndirect` drew from a raw `GPUBuffer` of arguments that a compute pass filled, with the indexed square, and the drawn count fell to 0 as the tree left the view. The instance index reached the vertex stage as a second parameter. The rest is checked as the later steps reach it.
+Build: `renderer.encoder.drawIndirect` drew from a raw `GPUBuffer` of arguments that a compute pass filled, with the indexed square, and the drawn count fell to 0 as the tree left the view. The instance index reached the vertex stage as a second parameter. On WebGL, pixi uploaded the `rgba32uint` and `r32uint` textures from `BufferImageSource` and bound them as `texture_2d<u32>` with no help.
 
 Checked by reading, to confirm in the build:
 

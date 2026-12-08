@@ -8,6 +8,8 @@
  *
  * The splats blend, so they draw in the transparent pass, after the opaque meshes: they test the depth the meshes
  * wrote, so a mesh in front hides them, and write none, so they never hide each other.
+ *
+ * WebGL has no compute, so there each cloud sorts on the CPU inside `draw`, with the same keys.
  */
 
 import { DrawModeBit, RenderPassBit, stateFor3D } from '@pixi/3d';
@@ -17,7 +19,8 @@ import type { Shader, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import { SPLAT_PIPE_ID } from './GaussianSplats3D';
 import type { GaussianSplats3D } from './GaussianSplats3D';
-import { splatBitGpu, splatTemplate } from './splatBits';
+import { splatBitGl, splatBitGpu, splatTemplate } from './splatBits';
+import { SplatDrawGl } from './SplatDrawGl';
 import { SplatDrawGpu } from './SplatDrawGpu';
 import { buildSortPipelines } from './splatSort';
 import type { SplatSortPipelines } from './splatSort';
@@ -31,8 +34,8 @@ export class GaussianSplatPipe implements DrawPipe {
   public sort = true;
 
   private readonly _clouds: GaussianSplats3D[] = [];
-  /** Each cloud's GPU half, made on its first frame and freed when it leaves */
-  private readonly _draws = new Map<GaussianSplats3D, SplatDrawGpu>();
+  /** Each cloud's half for the renderer, made on its first frame and freed when it leaves or the view unloads */
+  private readonly _draws = new Map<GaussianSplats3D, SplatDrawGpu | SplatDrawGl>();
   /**
    * One square, its corners at plus and minus 2, drawn once per splat. The corner is named `aPosition` because pixi's
    * WebGPU renderer remembers which attribute to bind by the geometry's layout, not its names: a lone `float32x2`
@@ -44,7 +47,7 @@ export class GaussianSplatPipe implements DrawPipe {
   });
   /** Tests the meshes' depth and writes none; pixi's `'normal'` blend takes premultiplied colour */
   private readonly _state = stateFor3D();
-  private _renderer: WebGPURenderer | null = null;
+  private _renderer: WebGLRenderer | WebGPURenderer | null = null;
   /** The sort, on WebGPU only */
   private _pipelines: SplatSortPipelines | null = null;
   /** Compiled on the first draw, for the renderer that draws it */
@@ -58,7 +61,7 @@ export class GaussianSplatPipe implements DrawPipe {
     this._state.blendMode = 'normal';
   }
 
-  /** Splats the last cull kept, read back from the GPU every thirtieth sort; the first cloud's */
+  /** Splats the last cull kept, the first cloud's; on WebGPU, read back from the GPU every thirtieth sort */
   public get drawnCount(): number {
     const first = this._clouds[0];
 
@@ -79,15 +82,15 @@ export class GaussianSplatPipe implements DrawPipe {
     this._draws.delete(cloud);
   }
 
-  /** The view calls it on its first render, and again after it unloads */
+  /** The view calls it on its first render, and again after it unloads, maybe with another renderer */
   public init(renderer: WebGLRenderer | WebGPURenderer): void {
-    this._renderer = renderer as WebGPURenderer;
+    this._renderer = renderer;
     if (renderer.type === RendererType.WEBGPU) {
       this._pipelines = buildSortPipelines((renderer as WebGPURenderer).gpu.device);
     }
   }
 
-  /** Once a frame, before any pass: makes a new cloud's GPU half, and copies each cloud's place in the world */
+  /** Once a frame, before any pass: makes a new cloud's half, and copies each cloud's place in the world */
   public update(): void {
     this._drawCalls = 0;
 
@@ -95,7 +98,9 @@ export class GaussianSplatPipe implements DrawPipe {
       let draw = this._draws.get(cloud);
 
       if (!draw) {
-        draw = new SplatDrawGpu(this._renderer!, cloud);
+        draw = this._pipelines
+          ? new SplatDrawGpu(this._renderer as WebGPURenderer, cloud)
+          : new SplatDrawGl(this._renderer as WebGLRenderer, cloud);
         this._draws.set(cloud, draw);
       }
       draw.update(cloud);
@@ -107,12 +112,12 @@ export class GaussianSplatPipe implements DrawPipe {
     return passBit === RenderPassBit.TRANSPARENT && this._clouds.length > 0;
   }
 
-  /** Before the pass binds its target, where a compute pass can run: sorts each cloud for this camera */
+  /** Before the pass binds its target, where a compute pass can run: sorts each cloud for this camera, on WebGPU */
   public prepare(draw: PipeDraw): void {
     if (draw.passBit !== RenderPassBit.TRANSPARENT || !this._pipelines) return;
 
     for (const cloud of this._clouds) {
-      if (cloud.worldVisible) this._draws.get(cloud)!.prepare(draw, cloud, this._pipelines, this.sort);
+      if (cloud.worldVisible) (this._draws.get(cloud) as SplatDrawGpu).prepare(draw, cloud, this._pipelines, this.sort);
     }
   }
 
@@ -120,7 +125,8 @@ export class GaussianSplatPipe implements DrawPipe {
   public draw(draw: PipeDraw, session: RenderSession): void {
     if (draw.passBit !== RenderPassBit.TRANSPARENT) return;
 
-    const shader = (this._shader ??= session.renderer.material3d.compileViewShader([splatBitGpu], splatTemplate));
+    const bit = this._pipelines ? splatBitGpu : splatBitGl;
+    const shader = (this._shader ??= session.renderer.material3d.compileViewShader([bit], splatTemplate));
 
     // The first two groups are the engine's: the view's values, then this pass's camera. The third is each cloud's.
     shader.groups[0] = session.globalBindGroup;
@@ -129,7 +135,10 @@ export class GaussianSplatPipe implements DrawPipe {
     for (const cloud of this._clouds) {
       if (!cloud.worldVisible) continue;
 
-      this._draws.get(cloud)!.draw(draw, shader, this._geometry, this._state);
+      const cloudDraw = this._draws.get(cloud)!;
+
+      if (cloudDraw instanceof SplatDrawGpu) cloudDraw.draw(draw, shader, this._geometry, this._state);
+      else cloudDraw.draw(draw, cloud, shader, this._geometry, this._state, this.sort);
       this._drawCalls++;
     }
   }
@@ -138,7 +147,7 @@ export class GaussianSplatPipe implements DrawPipe {
     return this._drawCalls;
   }
 
-  /** Frees every cloud's GPU half, the sort and the shader; the clouds stay, and the next frame builds them again */
+  /** Frees every cloud's half, the sort and the shader; the clouds stay, and the next frame builds them again */
   public unload(): void {
     for (const draw of this._draws.values()) draw.destroy();
     this._draws.clear();
