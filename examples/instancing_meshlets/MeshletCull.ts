@@ -1,7 +1,8 @@
 /**
  * The meshlet cull for one camera: three dispatches in one compute pass that pick each mesh's level, then keep the
  * meshlets of that level the camera can see and write them into its visible list, each material's into its own range.
- * The WGSL and what each dispatch drops are in `cullShader.ts`
+ * The WGSL and what each dispatch drops are in `cullShader.ts`. A camera with an index buffer takes two more, which
+ * copy what fits of the visible list into it, as `indexShader.ts` says
  */
 
 import { RenderPassBit } from '@pixi/3d';
@@ -11,6 +12,8 @@ import type { WebGPURenderer } from 'pixi.js';
 
 import { createCullPipelines, CULL_BYTES } from './cullShader';
 import type { CullPipelines } from './cullShader';
+import { createIndexPipelines } from './indexShader';
+import type { IndexPipelines } from './indexShader';
 import type { MeshletCullState } from './MeshletCullState';
 import type { MeshletStore } from './MeshletStore';
 
@@ -27,6 +30,8 @@ export const CullFlag = {
   ONE_DRAW: 2,
   /** Copies the draw args out after the cull, for the pane's counts */
   READ_BACK: 4,
+  /** Leaves the index buffer empty, so every meshlet draws from the visible list, as the meshlet colours need */
+  NO_INDEX: 8,
 } as const;
 
 export class MeshletCull {
@@ -34,6 +39,9 @@ export class MeshletCull {
   public drawnMeshlets = -1;
 
   private _pipelines: CullPipelines | null = null;
+  private _indexPipelines: IndexPipelines | null = null;
+  /** The index buffer's room as the split args' last word takes it */
+  private readonly _room = new Uint32Array(1);
   /** A copy of the main camera's draw args the CPU can map; one read in flight at a time */
   private _readback: GPUBuffer | null = null;
   private _reading = false;
@@ -75,7 +83,14 @@ export class MeshletCull {
     queue.writeBuffer(renderer.buffer.getGPUBuffer(state.cullInputs), 0, this._inputs);
     queue.writeBuffer(drawArgs, 0, zeroArgs);
     queue.writeBuffer(workArgs, 0, WORK_ZERO);
-    state.bindCompute(renderer, pipelines, store);
+
+    const indexPipelines = state.splits ? (this._indexPipelines ??= createIndexPipelines(device)) : null;
+
+    if (indexPipelines) {
+      this._room[0] = flags & CullFlag.NO_INDEX ? 0 : state.indexRoom;
+      queue.writeBuffer(renderer.buffer.getGPUBuffer(state.splits!), state.splitTail + 12, this._room);
+    }
+    state.bindCompute(renderer, pipelines, indexPipelines, store);
 
     const encoder = device.createCommandEncoder({ label: 'meshlet_cull' });
     const pass = encoder.beginComputePass();
@@ -89,6 +104,14 @@ export class MeshletCull {
     pass.setPipeline(pipelines.cullMeshlets);
     pass.setBindGroup(1, state.cullGroup);
     pass.dispatchWorkgroupsIndirect(workArgs, 0);
+    if (indexPipelines) {
+      pass.setBindGroup(0, state.sizeGroup);
+      pass.setPipeline(indexPipelines.sizeIndices);
+      pass.dispatchWorkgroups(1);
+      pass.setBindGroup(0, state.expandGroup);
+      pass.setPipeline(indexPipelines.expandMeshlets);
+      pass.dispatchWorkgroupsIndirect(renderer.buffer.getGPUBuffer(state.splits!), state.splitTail);
+    }
     pass.end();
 
     const reading = (flags & CullFlag.READ_BACK) !== 0 && !this._reading;
@@ -117,6 +140,7 @@ export class MeshletCull {
     this._readback = null;
     this._reading = false;
     this._pipelines = null;
+    this._indexPipelines = null;
   }
 
   /** The camera's planes and eye, the view camera's eye and scale for the levels, then the flags, as `Cull` declares */

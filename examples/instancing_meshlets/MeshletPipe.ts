@@ -8,33 +8,22 @@
  * At most 16,384 meshes and 262,144 meshlets over every geometry and level.
  */
 
-import { DrawModeBit, Mesh3D, RenderPassBit, stateFor3D } from '@pixi/3d';
-import type { BaseMaterial3D, Box, CameraData, Container3D, DrawPipe, PipeDraw, RenderSession } from '@pixi/3d';
-import { Geometry } from 'pixi.js';
-import type { GpuEncoderSystem, Shader, WebGLRenderer, WebGPURenderer } from 'pixi.js';
+import { DrawModeBit, Mesh3D, RenderPassBit } from '@pixi/3d';
+import type { Box, CameraData, Container3D, DrawPipe, PipeDraw, RenderSession } from '@pixi/3d';
+import type { WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
+import { MESHLET_CORNERS } from './buildMeshlets';
 import { IdleFreeMap } from './IdleFreeMap';
-import { meshletBits, meshletColorBits } from './meshletBits';
+import { MESH_ROW_SHIFT, meshletBits, meshletColorBits } from './meshletBits';
 import { CullFlag, MeshletCull } from './MeshletCull';
 import { MeshletCullState } from './MeshletCullState';
+import { MeshletDraws } from './MeshletDraws';
+import type { PassDraws } from './MeshletDraws';
 import { MeshletStore } from './MeshletStore';
 import type { MeshLevels } from './MeshletStore';
 
-/** Bytes of one `drawIndirect`'s four numbers */
-const DRAW_ARGS_BYTES = 16;
 /** The main camera's draw args are copied out for the pane once every this many frames */
 const READ_BACK_EVERY = 10;
-/** The material's bind group; the engine's `MATERIAL_GROUP` is internal (ENGINE-LOG.md, entry 7) */
-const MATERIAL_GROUP = 3;
-
-/** Refilled per draw and emptied after, so a draw allocates nothing and pins nothing */
-const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
-  geometry: null!,
-  shader: null!,
-  state: null!,
-  indirectBuffer: null!,
-  indirectOffset: 0,
-};
 
 export interface MeshletPipeOptions {
   /** Each geometry's coarser levels; a mesh keeps its finest geometry, and the cull picks the level it draws */
@@ -55,31 +44,22 @@ export class MeshletPipe implements DrawPipe {
    */
   public detail = 0;
 
-  /**
-   * What the draw passes as its geometry: the vertex stage reads everything from storage. It carries one unread
-   * attribute, as pixi keys a geometry with none like a shader with none (ENGINE-LOG.md, entry 8)
-   */
-  private readonly _emptyGeometry = new Geometry({
-    attributes: { aMeshletUnread: { buffer: new Uint32Array(1), format: 'uint32' } },
-  });
-  /** Compiled per pass and material on first use; materials of one kind share a shader, which `bindMaterial` switches */
-  private readonly _shaders: Record<number, Map<BaseMaterial3D, Shader>> = {
-    [RenderPassBit.OPAQUE]: new Map(),
-    [RenderPassBit.SHADOW]: new Map(),
+  private readonly _draws = new MeshletDraws();
+  /** Refilled per draw from the pipe's settings */
+  private readonly _pass: PassDraws = {
+    materials: [],
+    shadowDraws: 0,
+    bits: meshletBits,
+    pullAll: false,
+    canOverflow: false,
   };
-  /** Front faces only, as the engine's shadow pass draws a mesh; it keeps that state to itself (ENGINE-LOG.md, entry 26) */
-  private readonly _shadowState = stateFor3D();
-  /** Draws a shadow map takes: 1 when no material's shadow shader reads its material, else one each; 0 until known */
-  private _shadowDraws = 0;
   private readonly _states = new IdleFreeMap<CameraData, MeshletCullState>(
-    () => new MeshletCullState(this.store),
+    () => new MeshletCullState(this.store, this._indexRoom()),
     (state) => state.destroy(),
   );
   private readonly _cull = new MeshletCull();
-  /** The bits the forward pass compiles with: the vertex stage, and the meshlet colours while `showMeshlets` */
-  private _bits = meshletBits;
   private _renderer: WebGPURenderer | null = null;
-  private _drawCallCount = 0;
+  private _indexed = false;
 
   constructor({ levels }: MeshletPipeOptions = {}) {
     this.store = new MeshletStore(levels);
@@ -87,12 +67,25 @@ export class MeshletPipe implements DrawPipe {
 
   /** Each meshlet in its own colour under its material's, still lit, shadowed and fogged */
   public get showMeshlets(): boolean {
-    return this._bits === meshletColorBits;
+    return this._pass.bits === meshletColorBits;
   }
 
   public set showMeshlets(value: boolean) {
-    this._bits = value ? meshletColorBits : meshletBits;
-    this._shaders[RenderPassBit.OPAQUE].clear();
+    this._pass.bits = value ? meshletColorBits : meshletBits;
+  }
+
+  /**
+   * Draws each material's meshlets as one indexed draw, as a mesh draws, from an index buffer the cull fills per
+   * camera, rather than an instance per meshlet. The buffer costs 768 bytes for each meshlet the camera could see,
+   * up to 256 MiB; what doesn't fit draws the old way. The colours of `showMeshlets` draw the old way too
+   */
+  public get indexed(): boolean {
+    return this._indexed;
+  }
+
+  public set indexed(value: boolean) {
+    this._indexed = value;
+    this._states.freeAll();
   }
 
   /** Meshlets the main camera drew, read back a few frames late; -1 until the first read lands */
@@ -113,12 +106,12 @@ export class MeshletPipe implements DrawPipe {
   }
 
   public update(): void {
-    this._drawCallCount = 0;
+    this._draws.drawCount = 0;
     if (!this._renderer) return;
     // Every cull state binds the store's buffers, so they go before the store frees them.
     if (this.store.isStale()) {
       this._states.freeAll();
-      this._shadowDraws = 0;
+      this._pass.shadowDraws = 0;
     }
     this.store.update();
     this._states.tick();
@@ -142,7 +135,11 @@ export class MeshletPipe implements DrawPipe {
     // The forward pass hands every pipe the camera's own cullFrustum, so the same object means the view's camera.
     const main = draw.cullFrustum === session.view3d.camera.cullFrustum;
 
-    if (shadow && this._shadowDraws === 0) this._shadowDraws = this._countShadowDraws(session);
+    const pass = this._pass;
+
+    if (shadow && pass.shadowDraws === 0) {
+      pass.shadowDraws = this._draws.shadowDrawCount(this._renderer!, session, this.store.materials);
+    }
     this._cull.run(
       this._renderer!,
       state,
@@ -150,8 +147,9 @@ export class MeshletPipe implements DrawPipe {
       draw,
       session,
       (this.coneCull && !shadow ? CullFlag.FACING : 0) |
-        (shadow && this._shadowDraws === 1 ? CullFlag.ONE_DRAW : 0) |
-        (main && states.frame % READ_BACK_EVERY === 0 ? CullFlag.READ_BACK : 0),
+        (shadow && pass.shadowDraws === 1 ? CullFlag.ONE_DRAW : 0) |
+        (main && states.frame % READ_BACK_EVERY === 0 ? CullFlag.READ_BACK : 0) |
+        (!shadow && this.showMeshlets ? CullFlag.NO_INDEX : 0),
       this.detail,
     );
   }
@@ -159,40 +157,20 @@ export class MeshletPipe implements DrawPipe {
   public draw(draw: PipeDraw, session: RenderSession): void {
     if (!drawsIn(draw.passBit)) return;
 
-    const cullState = this._states.get(draw.cameraData);
-    if (!cullState) return;
+    const cull = this._states.get(draw.cameraData);
+    if (!cull) return;
 
-    const renderer = this._renderer!;
-    const material3d = renderer.material3d;
-    const materials = this.store.materials;
-    const shadow = draw.passBit === RenderPassBit.SHADOW;
-    const drawCount = shadow ? this._shadowDraws : materials.length;
+    const pass = this._pass;
 
-    cullState.usedFrame = this._states.frame;
-    drawOptions.geometry = this._emptyGeometry;
-    drawOptions.indirectBuffer = renderer.buffer.getGPUBuffer(cullState.drawArgs);
-    for (let d = 0; d < drawCount; d++) {
-      const shader = this._shader(materials[d], draw.passBit, session);
-
-      material3d.bindMaterial(shader, materials[d]);
-      shader.groups[0] = session.globalBindGroup;
-      shader.groups[1] = draw.cameraData.bindGroup;
-      shader.groups[2] = cullState.bindGroup;
-
-      drawOptions.shader = shader;
-      drawOptions.state = shadow ? this._shadowState : materials[d].state;
-      drawOptions.indirectOffset = d * DRAW_ARGS_BYTES;
-      renderer.encoder.drawIndirect(drawOptions);
-      this._drawCallCount++;
-    }
-    drawOptions.geometry = null!;
-    drawOptions.shader = null!;
-    drawOptions.state = null!;
-    drawOptions.indirectBuffer = null!;
+    cull.usedFrame = this._states.frame;
+    pass.materials = this.store.materials;
+    pass.pullAll = this.showMeshlets;
+    pass.canOverflow = cull.indexRoom < this.store.itemCount;
+    this._draws.encode(this._renderer!, draw, session, cull, pass);
   }
 
   public drawCallCount(): number {
-    return this._drawCallCount;
+    return this._draws.drawCount;
   }
 
   public renderableCount(passBit: number): number {
@@ -204,9 +182,8 @@ export class MeshletPipe implements DrawPipe {
   }
 
   public onShaderSettingsChanged(): void {
-    this._shaders[RenderPassBit.OPAQUE].clear();
-    this._shaders[RenderPassBit.SHADOW].clear();
-    this._shadowDraws = 0;
+    this._draws.clearShaders();
+    this._pass.shadowDraws = 0;
   }
 
   public unload(): void {
@@ -217,29 +194,17 @@ export class MeshletPipe implements DrawPipe {
     this._renderer = null;
   }
 
-  private _shader(material: BaseMaterial3D, passBit: number, session: RenderSession): Shader {
-    const shaders = this._shaders[passBit];
-    let shader = shaders.get(material);
-
-    if (!shader) {
-      const bits = passBit === RenderPassBit.OPAQUE ? this._bits : meshletBits;
-
-      shader = this._renderer!.material3d.compileMaterialShader(material, passBit, session, bits);
-      shaders.set(material, shader);
+  /** Meshlets a new camera's index buffer holds: all the store could draw, up to what one buffer takes; 0 for none */
+  private _indexRoom(): number {
+    if (!this._indexed) return 0;
+    if (this.store.geometries.vertices!.data.length / 4 > 1 << MESH_ROW_SHIFT) {
+      throw new Error(`[MeshletPipe] An indexed draw names at most ${1 << MESH_ROW_SHIFT} vertices`);
     }
 
-    return shader;
-  }
+    const { maxBufferSize, maxStorageBufferBindingSize } = this._renderer!.gpu.device.limits;
+    const bytes = Math.min(maxBufferSize, 2 * maxStorageBufferBindingSize);
 
-  /** One draw if no material's shadow shader binds the material group, so depth alone tells them apart, else one each */
-  private _countShadowDraws(session: RenderSession): number {
-    const materials = this.store.materials;
-
-    for (const material of materials) {
-      if (this._shader(material, RenderPassBit.SHADOW, session).groups[MATERIAL_GROUP]) return materials.length;
-    }
-
-    return 1;
+    return Math.min(this.store.itemCount, Math.floor(bytes / (MESHLET_CORNERS * 4)));
   }
 }
 

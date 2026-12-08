@@ -35,9 +35,12 @@ in JavaScript; the picture doesn't change.
 - `Camera3D` `cullFrustum`: `freeze cull` assigns a copy of the camera's `frustum`, and both pipes cull against it.
   `fov`, with `DEG_TO_RAD`, sizes a stone on screen.
 - `Box`: the casters' bounds. `Container3D` is what `attach` is typed to take.
-- From `pixi.js`: `Buffer` with `BufferUsage` `STORAGE` and `INDIRECT`, a `BindGroup` per camera, a `Geometry` with
-  one unread attribute, a `Shader`, and `GpuEncoderSystem`'s `drawIndirect`; the cull itself is a compute pass of
-  three dispatches on the `WebGPURenderer`'s device, the last sized by the second with `dispatchWorkgroupsIndirect`. `WebGLRenderer` is the other type `init` can be given. `Application` and `RendererType`.
+- From `pixi.js`: `Buffer` with `BufferUsage` `STORAGE`, `INDIRECT` and `INDEX`, a `BindGroup` per camera, a
+  `Geometry` with one unread attribute, a `Shader`, and `GpuEncoderSystem`'s `drawIndirect`, which draws indexed when
+  the geometry has an index buffer; the cull itself is a compute pass of three dispatches on the `WebGPURenderer`'s
+  device, five with `indexed`, the third sized by the second and the fifth by the fourth with
+  `dispatchWorkgroupsIndirect`. `WebGLRenderer` is the other type `init` can be given. `Application` and
+  `RendererType`.
 - `OrbitCamera` from `@pixi/3d/extras`: drag to orbit.
 
 ## Controls
@@ -76,11 +79,34 @@ they are read as ratios, each taken within a block, where both arms run side by 
 - The meshlet path would break even drawing about half the mesh path's triangles, and it draws 72%. Occlusion culling,
   which a pipe can't do today (`ENGINE-LOG.md`, entry 6), is what would close that.
 
+### Workarounds
+
+What the pipe can do about the gap today, each a property of `MeshletPipe`, off by default, and an arm of
+`bench/meshlet-draws.bench.ts` against the meshlet path above and the mesh path. Same machine and settings, the median
+of four blocks. Every block shared the machine with other GPU work, so the ratios, each taken within a block, are the
+numbers to read.
+
+| View                     | Meshes  | Meshlets | Indexed  | Indexed ÷ meshlets | Indexed ÷ meshes |
+| ------------------------ | ------- | -------- | -------- | ------------------ | ---------------- |
+| Opening view, levels     | 5.70 ms | 11.46 ms | 7.59 ms  | 0.64 to 0.70       | 1.32 to 1.45     |
+| Opening view, no shadows | 2.47 ms | 4.21 ms  | 2.60 ms  | 0.59 to 0.64       | 1.03 to 1.06     |
+| Whole scene, levels      | 1.32 ms | 2.36 ms  | 1.86 ms  | 0.73 to 0.80       | 1.38 to 1.42     |
+| Opening view, finest     | 8.09 ms | 16.56 ms | 11.54 ms | 0.68 to 0.70       | 1.40 to 1.48     |
+
+- `indexed`: the cull writes the visible meshlets' corners into one index buffer per camera, and each material draws
+  them as one indexed draw, as a mesh draws. It takes about a third off the frame. Without the shadow map it is within
+  6% of the mesh path, so the vertex stage's three chained reads were the gap. What's left is the shadow map, where the
+  pipe draws every meshlet the light sees. The buffer is 256 MiB a camera, the most pixi's device allows; at `detail` 0
+  the sun sees more than that holds, and the rest draws the old way (`ENGINE-LOG.md`, entry 28).
+- `meshlets-full` crashed Chrome in the first block, so its row is the other three.
+
 ## Files
 
 - `index.ts`: the lesson. The pipe, the view that takes it, the stones and their `renderPipeId`, the mesh path's level
   pick, the pane's actions.
-- `MeshletPipe.ts`: the `DrawPipe`. A cull per camera in `prepare`, one draw per material in `draw`.
+- `MeshletPipe.ts`: the `DrawPipe`. A cull per camera in `prepare`; `draw` hands the pass to `MeshletDraws`.
+- `MeshletDraws.ts`: one draw per material, indexed or not, and the shaders each pass compiles.
+- `indexShader.ts`: the indexed draw's two dispatches, which fill each camera's index buffer from its visible list.
 - `MeshletStore.ts`: a row per mesh, each mesh's sphere and its levels' meshlets, the casters' box; copies each mesh's
   transform every frame.
 - `MeshletGeometries.ts`: every geometry's vertices, corners and meshlet bounds, at every level, once each, in three
