@@ -3,9 +3,6 @@ import type { WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { normalizePassEntry } from '../../materials/PassDescriptor';
 import type { PassDescriptor, PassDescriptorOptions } from '../../materials/PassDescriptor';
 import type { Camera3D } from '../../scene/cameras/Camera3D';
-import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
-import type { Mesh3DData } from '../batcher/Mesh3DData';
-import { updateMesh3DKeys } from '../batcher/updateMesh3DKeys';
 import type { PassBuilder } from '../render-graph/PassBuilder';
 import type { SceneOutput } from '../render-graph/SceneOutput';
 import { materialBitsFor } from '../render-graph/sceneOutputs';
@@ -188,8 +185,11 @@ export class RenderPass<P extends View3DPipe = View3DPipe> {
    */
   public readonly camera: Camera3D | null;
 
-  /** Whether this pass draws in key order; `false` for a pass sorted by distance, which re-sorts every frame */
-  protected _updatesViewKey = true;
+  /**
+   * Whether this pass draws in key order; `false` for a pass sorted by distance, which re-sorts every frame
+   * @internal
+   */
+  public _updatesViewKey = true;
 
   /** The scene outputs attached after the target colour; see {@link RenderPassOptions#attachedOutputs} */
   public readonly attachedOutputs: readonly SceneOutput[];
@@ -265,28 +265,6 @@ export class RenderPass<P extends View3DPipe = View3DPipe> {
    * @param _session - The current frame's render session
    */
   public render(_session: RenderSession): void {}
-
-  /**
-   * Re-keys a mesh of this pass whose shader, material or geometry changed; `ensurePassShader` must
-   * have written its pass entry first, and a mesh with no entry gets no key
-   * @internal
-   */
-  public onRenderableDirty(item: Mesh3DData, batch: Mesh3DBatch, rebuildsLists: boolean): void {
-    const bit = this.bit;
-    const pd = batch.drawLists[bit];
-
-    if (rebuildsLists || !this._updatesViewKey) {
-      pd.drawDirtyId++;
-    } else {
-      pd.move(item);
-      batch._editsPending = true;
-    }
-
-    const cache = item._passCache[bit];
-    if (!cache) return;
-    updateMesh3DKeys(item, cache, this.pipe.renderer.material3d.computeBatchKey(item, bit));
-    if (this._updatesViewKey) pd.view.updateKey(item.uid, item._sortKey);
-  }
 
   /**
    * Releases the GPU resources this pass owns alone

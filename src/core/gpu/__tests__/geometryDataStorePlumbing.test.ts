@@ -33,12 +33,12 @@ describe('geometry-data plumbing the GPU cull reads (bounds sphere + geometry la
 
       expect(geometry._geometryDataIndex).toBeGreaterThanOrEqual(0);
       const storeIndex = mesh._storeIndex;
-      expect(view3d._sceneBatch.storeBuffer.u32Data[storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_GEOMETRY]).toBe(
-        geometry._geometryDataIndex,
-      );
+      expect(
+        view3d._meshPipe.sceneBatch.storeBuffer.u32Data[storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_GEOMETRY],
+      ).toBe(geometry._geometryDataIndex);
 
       const base = geometry._geometryDataIndex * GEOMETRY_DATA_STRIDE;
-      const s = pipe.geometryDataStoreBuffer.data;
+      const s = pipe.meshShared!.geometryDataStoreBuffer.data;
       expect(s[base], 'centre x').toBeCloseTo(0, 4);
       expect(s[base + 1], 'centre y').toBeCloseTo(0, 4);
       expect(s[base + 2], 'centre z').toBeCloseTo(0, 4);
@@ -65,7 +65,7 @@ describe('geometry-data plumbing the GPU cull reads (bounds sphere + geometry la
 
       app.render();
       expect(
-        view3d._sceneBatch.storeBuffer.u32Data[mesh._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_GEOMETRY],
+        view3d._meshPipe.sceneBatch.storeBuffer.u32Data[mesh._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_GEOMETRY],
       ).toBe(geomA._geometryDataIndex);
 
       mesh.geometry = geomB;
@@ -74,7 +74,7 @@ describe('geometry-data plumbing the GPU cull reads (bounds sphere + geometry la
       expect(geomB._geometryDataIndex).toBeGreaterThanOrEqual(0);
       expect(geomB._geometryDataIndex).not.toBe(geomA._geometryDataIndex);
       expect(
-        view3d._sceneBatch.storeBuffer.u32Data[mesh._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_GEOMETRY],
+        view3d._meshPipe.sceneBatch.storeBuffer.u32Data[mesh._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_GEOMETRY],
       ).toBe(geomB._geometryDataIndex);
     } finally {
       app.destroy();

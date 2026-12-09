@@ -199,7 +199,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         app.render();
         const before = readPixels(app, view3d);
         expect(before.some((channel) => channel > 0)).toBe(true);
-        const pd = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+        const pd = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
         const drawDirtyId = pd.drawDirtyId;
 
         texture.source.unload();
@@ -235,7 +235,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         }
 
         app.render();
-        const list = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
         const keysOf = () =>
           list.commands
             .slice(0, list.count)
@@ -274,7 +274,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         app.render();
         const before = readPixels(app, view3d);
-        const pd = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+        const pd = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
         const dirtyId = pd.commandList.dirtyId;
 
         material.textures.baseColor = blue;
@@ -309,7 +309,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         app.render();
         const before = readPixels(app, view3d);
         expect(before.some((channel) => channel > 0)).toBe(true);
-        const pd = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+        const pd = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
         const drawDirtyId = pd.drawDirtyId;
         const group = pd.commandList.commands[0].batchBindGroup!;
         const materialGroup = () => material._getBindGroup();
@@ -356,7 +356,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         app.render();
         const before = readPixels(app, view3d);
         expect(before.some((channel) => channel > 0)).toBe(true);
-        const pd = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+        const pd = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
         expect(pd.commandList.count, 'more materials than the threshold on one geometry: one merged draw').toBe(1);
         const drawDirtyId = pd.drawDirtyId;
         const group = pd.commandList.commands[0].batchBindGroup!;
@@ -452,7 +452,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         app.render();
         const before = readPixels(app, view3d);
         expect(before.some((channel) => channel > 0)).toBe(true);
-        const pd = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+        const pd = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
         const drawDirtyId = pd.drawDirtyId;
 
         const positions = geometry.getBuffer('aPosition');
@@ -504,7 +504,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         app.render();
         expect(readPixels(app, view3d)).toEqual(before);
 
-        const pd = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+        const pd = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
         const drawDirtyId = pd.drawDirtyId;
         positions.unload();
         expect(pd.drawDirtyId, 'unloading a buffer the build holds marks it stale').toBeGreaterThan(drawDirtyId);
@@ -609,7 +609,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         view3d.root.addChild(keeper, ...meshes);
         app.render();
 
-        const list = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
         expect(list.count, 'the keeper draws direct, the textured run merges').toBe(2);
         const commands = list.commands.slice(0, list.count);
         expect(commands.some((cmd) => cmd.batchBindGroup === meshes[0].material._getMergedBindGroup())).toBe(true);
@@ -662,7 +662,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         view3d.root.addChild(keeper, ...meshes);
         app.render();
 
-        const list = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
         const groups = new Set(list.commands.slice(0, list.count).map((cmd) => cmd.batchBindGroup));
         expect(groups.size, 'one draw per material, each binding its own group').toBe(meshes.length + 1);
         for (const texture of textures) expect(captures(list).has(texture.source)).toBe(true);
@@ -708,7 +708,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         }
 
         app.render();
-        const pd = view3d._sceneBatch.drawLists[RenderPassBit.TRANSPARENT];
+        const pd = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.TRANSPARENT];
         expect(pd.commandList.count).toBeGreaterThan(0);
         expect(captures(pd.commandList).has(texture.source)).toBe(true);
         const captureCount = captures(pd.commandList).size;

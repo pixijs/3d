@@ -11,7 +11,6 @@ import type { ShaderBit } from '../core/shader/ShaderBit';
 import { ShaderDescriptor } from '../core/shader/ShaderDescriptor';
 import type { ShaderDescriptorOptions } from '../core/shader/ShaderDescriptor';
 import { SHARED_DEFAULT_TEXTURES } from '../core/textures/DefaultTextures';
-import type { Mesh3D } from '../scene/Mesh3D';
 import type { View3D } from '../scene/View3D';
 import { copyState } from '../utils/copyState';
 import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
@@ -434,6 +433,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 const BASE_OWNED_FIELDS = new Set(['baseColor', 'displayBaseColor', 'alphaCutoff', 'uvTransformRow0', 'uvOffset']);
 
 /**
+ * What draws a material and hears when it changes: a mesh, or a pipe such as `GrassPipe`
+ * @internal
+ */
+export interface MaterialUser {
+  /** Its place in the material's `_users`; -1 while it's in none */
+  _materialUserIndex: number;
+  /** `'descriptor'`: what the material's shader is made of changed; `'passes'`: the material left a pass */
+  _onMaterialChanged(change: 'descriptor' | 'passes'): void;
+}
+
+/**
  * Base class for all 3D materials
  *
  * Holds what every material shares: base colour and alpha, the alpha mode, render state, texture
@@ -584,10 +594,11 @@ export class BaseMaterial3D<
   public _passBit: number = RenderPassBit.OPAQUE;
 
   /**
-   * The scene meshes drawing this material; batch slots aren't listed
+   * What draws this material and hears when it changes: the meshes the mesh pipe holds, and `GrassPipe` from its `init`
+   * to its `unload`; batch slots aren't listed
    * @internal
    */
-  public readonly _meshes = new UnstableList<Mesh3D>('_materialMeshIndex');
+  public readonly _users = new UnstableList<MaterialUser>('_materialUserIndex');
 
   /**
    * First texel of the material's place in its store, `-1` while it has none
@@ -1129,14 +1140,14 @@ export class BaseMaterial3D<
     const bit = passBitRegistry.get(name);
     if (bit === undefined || (this._passBit & bit) === 0) return;
     this._passBit &= ~bit;
-    const meshes = this._meshes.items;
-    for (let i = 0; i < meshes.length; i++) meshes[i]._queueMeshUpdate();
+    const users = this._users.items;
+    for (let i = 0; i < users.length; i++) users[i]._onMaterialChanged('passes');
   }
 
   private _markDescriptorDirty(): void {
     this._descriptorDirtyId++;
-    const meshes = this._meshes.items;
-    for (let i = 0; i < meshes.length; i++) meshes[i]._markBatchDirty();
+    const users = this._users.items;
+    for (let i = 0; i < users.length; i++) users[i]._onMaterialChanged('descriptor');
   }
 
   /**
@@ -1629,8 +1640,8 @@ export class BaseMaterial3D<
     this._uploadQueue?.remove(this);
     this._uploadQueue = null;
     this._storeQueued = false;
-    // oxlint-disable-next-line pixijs-3d/destroy-release -- a mesh still using the destroyed material removes itself from this list when it detaches or swaps material, and clear() resets its index so that remove is a no-op
-    this._meshes.clear();
+    // oxlint-disable-next-line pixijs-3d/destroy-release -- a user still drawing the destroyed material removes itself from this list when it detaches, swaps material or unloads, and clear() resets its index so that remove is a no-op
+    this._users.clear();
     this._uniformResource?.destroy(false);
     this._uniformResource = null;
 
@@ -1647,7 +1658,8 @@ export class BaseMaterial3D<
 
   /**
    * The bind groups hold their resources unwatched, since a listener per material on a shared texture
-   * makes teardown N²; `DrawCommandList.refreshMaterialBindings` calls this once a texture changes
+   * makes teardown N²; `DrawCommandList.refreshMaterialBindings` calls this once a texture changes, and each
+   * material system's `bindMaterial` before every draw outside a mesh draw list, where no list watches the textures
    * @internal
    */
   public _refreshTextureBindings(): void {

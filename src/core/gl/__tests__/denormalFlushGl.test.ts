@@ -64,7 +64,7 @@ describe('WebGL on a GPU that flushes denormal texel fetches', () => {
 
       app.render();
 
-      const { commandList } = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      const { commandList } = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
       expect(commandList.count, 'the spheres and the fillers draw as one command').toBe(1);
       expect(commandList.commands[0].merged, 'merged, so each mesh reads its material from the store').toBe(true);
 
@@ -158,7 +158,7 @@ describe('WebGL on a GPU that flushes denormal texel fetches', () => {
       const centre = () => readCanvasPixels(app.canvas, 32, 32, 1, 1);
 
       app.render();
-      const { commandList } = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      const { commandList } = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
       expect(commandList.count, 'the cube and any fillers draw as one command').toBe(1);
       expect(commandList.commands[0].merged, `the command is ${form}`).toBe(form === 'merged');
 

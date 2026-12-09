@@ -1,6 +1,6 @@
-import { expectCleanRender, getApp } from '@test-utils';
+import { cullResultFor, expectCleanRender, getApp } from '@test-utils';
 import { CanvasSource, Texture } from 'pixi.js';
-import type { Application, Renderer } from 'pixi.js';
+import type { Application, BindGroup, Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { MERGE_THRESHOLD } from '~/core/batcher/batchConstants';
@@ -8,7 +8,6 @@ import type { DrawCommandList } from '~/core/batcher/DrawCommandList';
 import type { Mesh3DBatch } from '~/core/batcher/Mesh3DBatch';
 import { getCameraData } from '~/core/CameraData';
 import type { CullResult } from '~/core/render-passes/CullResult';
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Geometry3D } from '~/geometry/Geometry3D';
@@ -37,7 +36,7 @@ function gpuCopyCount(...resources: (GpuResident | null | undefined)[]): number 
 }
 
 function storeResidency(view3d: View3D, batches: Mesh3DBatch[]): number {
-  const stores = [view3d._bonePit, ...batches.map((batch) => batch.storeBuffer)];
+  const stores = [view3d._meshPipe.bonePit, ...batches.map((batch) => batch.storeBuffer)];
 
   return gpuCopyCount(
     ...stores.flatMap((store) => {
@@ -60,9 +59,12 @@ function captures(list: DrawCommandList): Map<unknown, unknown> {
   return (list as unknown as { _captures: Map<unknown, unknown> })._captures;
 }
 
+const pipeGroupOf = new WeakMap<View3DGlobalData, BindGroup>();
+
 function globalData(view3d: View3D, uid: number): View3DGlobalData {
   const data: View3DGlobalData | null = view3d._gpuData[uid] ?? null;
   expect(data).not.toBeNull();
+  pipeGroupOf.set(data, view3d._meshPipe.backend!.bindGroup);
   return data;
 }
 
@@ -214,6 +216,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
     function expectDestroyed(data: View3DGlobalData): void {
       expect(data.globalBindGroup.resources).toBeNull();
+      expect(pipeGroupOf.get(data)!.resources, 'the pipe group went with the global one').toBeNull();
       const buffer = data.globalUniformGroup.buffer;
       expect(buffer?.destroyed).toBe(true);
     }
@@ -221,7 +224,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
     it('frees the GPU copies of the stores the view owns', async () => {
       await withApp('view-unload-buffers', (app) => {
         const { view3d, batched } = buildScene(app);
-        const batches = [view3d._sceneBatch, batched.batch];
+        const batches = [view3d._meshPipe.sceneBatch, batched.batch];
 
         expect(storeResidency(view3d, batches)).toBeGreaterThan(0);
 
@@ -234,8 +237,8 @@ for (const preference of ['webgpu', 'webgl'] as const) {
     it('drops the captures its builds took, with the textures bound through the materials’ groups', async () => {
       await withApp('view-unload-captures', (app) => {
         const { view3d, texture, textured, dynamicGeometry, batched } = buildScene(app);
-        const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
-        const shadow = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW].commandList;
+        const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
+        const shadow = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW].commandList;
         const batchedOpaque = batched.batch.drawLists[RenderPassBit.OPAQUE].commandList;
         const buffers = dynamicGeometry.buffers;
 
@@ -271,11 +274,11 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         });
         app.render();
         const bit = RenderPassBit.OPAQUE;
-        const opaque = view3d._sceneBatch.drawLists[bit].commandList;
+        const opaque = view3d._meshPipe.sceneBatch.drawLists[bit].commandList;
         expect(opaque.count, 'added after the first build, the run draws from tail commands').toBeGreaterThan(
           opaque.bodyCount,
         );
-        view3d._sceneBatch.invalidateDrawCaches();
+        view3d._meshPipe.sceneBatch.invalidateDrawCaches();
         sun.refreshShadows();
         app.render();
         expect(opaque.count, 'until a rebuild, as a scene built before its first frame gets').toBe(opaque.bodyCount);
@@ -320,12 +323,11 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const uid = app.renderer.uid;
 
         const pass = view3d.passByBit[RenderPassBit.SHADOW] as unknown as ShadowPassProbe;
-        const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+        const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
         expect(pass._renderTarget).not.toBeNull();
         expect(opaque.commandList.count).toBeGreaterThan(0);
         const data = globalData(view3d, uid);
-        const forward = view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass;
-        const result = forward.cullResults.get(view3d._sceneBatch);
+        const result = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], view3d._meshPipe.sceneBatch);
         expect(result !== undefined).toBe(preference === 'webgpu');
         expect(resultResidency(result)).toBe(result ? 2 : 0);
 
@@ -345,9 +347,10 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect(reminted, 'the next render makes new global data').not.toBe(data);
         expect(view3d._gpuData[uid]).toBe(reminted);
         expect(reminted.globalUniformGroup.buffer?.destroyed ?? false).toBe(false);
+        expect(pipeGroupOf.get(reminted)!.resources, 'with a pipe group of its own').not.toBeNull();
+        expect(pipeGroupOf.get(reminted)).not.toBe(pipeGroupOf.get(data));
 
-        const revivedPass = view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass;
-        const revived = revivedPass.cullResults.get(view3d._sceneBatch);
+        const revived = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], view3d._meshPipe.sceneBatch);
         expect(revived === undefined).toBe(preference !== 'webgpu');
         expect(resultResidency(revived)).toBe(revived ? 2 : 0);
       });
@@ -357,8 +360,8 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       await withApp('view-unload-retired', (app) => {
         const { view3d } = buildScene(app);
 
-        const bonePit = view3d._bonePit as unknown as { _retiredBuffers: unknown[] };
-        const store = view3d._sceneBatch.storeBuffer as unknown as {
+        const bonePit = view3d._meshPipe.bonePit as unknown as { _retiredBuffers: unknown[] };
+        const store = view3d._meshPipe.sceneBatch.storeBuffer as unknown as {
           _retiredBuffers: unknown[];
           _retiredTextures: unknown[];
         };

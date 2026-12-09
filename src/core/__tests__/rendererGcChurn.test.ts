@@ -214,9 +214,11 @@ interface AtlasProbe {
 
 interface PipeProbe {
   materialStoreBuffer: MaterialStoreProbe;
-  geometryDataStoreBuffer: StoreProbe;
-  _morphStoreBuffer: MorphStoreProbe;
-  atlasPool: { _atlases: Record<string, AtlasProbe> };
+  meshShared: {
+    geometryDataStoreBuffer: StoreProbe;
+    morphStoreBuffer: MorphStoreProbe;
+    atlasPool: { _atlases: Record<string, AtlasProbe> };
+  };
   _managedViews: { _managedViews: { items: Record<number, unknown> } };
 }
 
@@ -287,14 +289,14 @@ function sample(app: Application<Renderer>, resident: View3D): Sample {
   flat['store.material.retiredTextures'] = material._retiredTextures.length;
   info['store.material.bufferVersion'] = material.bufferVersion;
 
-  const geometry = pipe.geometryDataStoreBuffer;
+  const geometry = pipe.meshShared.geometryDataStoreBuffer;
   flat['store.geometry.live'] = geometry._count - geometry._freeCount;
   flat['store.geometry.highWater'] = geometry._count;
   flat['store.geometry.retired'] = geometry._retiredBuffers.length;
   flat['store.geometry.retiredTextures'] = geometry._retiredTextures.length;
   info['store.geometry.bufferVersion'] = geometry.bufferVersion;
 
-  const morph = pipe._morphStoreBuffer;
+  const morph = pipe.meshShared.morphStoreBuffer;
   flat['store._morph.deltaCursor'] = morph._deltaCursor;
   flat['store._morph.weightCursor'] = morph._weightCursor;
   flat['store._morph.freeSlots'] = sumOver(morph._freeSlots.values(), (list) => list.length);
@@ -302,7 +304,7 @@ function sample(app: Application<Renderer>, resident: View3D): Sample {
   flat['store._morph.retired'] = morph._retiredBuffers.length;
   info['store._morph.bufferVersion'] = morph.bufferVersion;
 
-  const atlases = Object.values(pipe.atlasPool._atlases);
+  const atlases = Object.values(pipe.meshShared.atlasPool._atlases);
   flat['atlas.count'] = atlases.length;
   flat['atlas.liveAllocations'] = sumOver(atlases, (atlas) => atlas._liveAllocations.length);
   flat['atlas.retiredBuffers'] = sumOver(atlases, (atlas) => atlas._retiredBuffers.length);

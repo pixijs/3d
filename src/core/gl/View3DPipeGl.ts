@@ -1,34 +1,26 @@
 import { CLEAR, Color, CubeTexture, ExtensionType, Rectangle, State } from 'pixi.js';
 import type { Geometry, InstructionPipe, InstructionSet, Shader, Texture, TextureSource, WebGLRenderer } from 'pixi.js';
 
-import { GeometryAtlasPool } from '../../geometry/GeometryAtlasPool';
 import { writeLinearRgb } from '../../materials/BaseMaterial3D';
-import type { Vector3 } from '../../math/vector/Vector3';
 import { updateView3DScene } from '../../scene/utils/updateView3DScene';
 import type { ToneMapping, View3D } from '../../scene/View3D';
-import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
-import type { Mesh3DData } from '../batcher/Mesh3DData';
-import type { SortedMesh3DView } from '../batcher/SortedMesh3DView';
-import { GeometryDataStoreBuffer } from '../buffers/GeometryDataStoreBuffer';
 import { MaterialDataStoreBuffer } from '../buffers/MaterialDataStoreBuffer';
-import { MorphStoreBuffer } from '../buffers/MorphStoreBuffer';
-import { detectSharedCacheInvalidation } from '../detectSharedCacheInvalidation';
+import { DrawModeBit, releasePipeDrawOptions } from '../DrawPipe';
+import type { PipeDrawOptions } from '../DrawPipe';
 import { generateBrdfLut } from '../ibl/generateBrdfLut';
 import { generateIblSpecialCubemap } from '../ibl/generateIblSpecialCubemap';
+import type { MeshPipe } from '../MeshPipe';
 import type { DrawTarget } from '../render-graph/RenderGraph';
 import type { ColorHandle, DepthHandle } from '../render-graph/ResourceHandle';
 import { ColorOutputDraw } from '../render-passes/output/ColorOutputDraw';
-import { cachesDrawWork } from '../render-passes/RenderForwardDescriptor';
+import { fillForwardDraw } from '../render-passes/RenderForwardDescriptor';
 import type { RenderForwardDescriptor } from '../render-passes/RenderForwardDescriptor';
 import type { ReadonlyRect, RenderSession } from '../render-passes/RenderSession';
-import {
-  calculateDistancesFromStore,
-  calculateDistancesFromWorldMatrix,
-} from '../render-passes/transparent/transparentSortUtils';
 import { CUBETEXTURE_EMPTY } from '../textures/DefaultTextures';
 import { View3DGCRegistry } from '../View3DGCRegistry';
 import type { View3DPipe } from '../View3DPipe';
-import { renderForwardBatchesGl } from './renderForwardBatchesGl';
+import { MeshPipeGl } from './MeshPipeGl';
+import { MeshPipeSharedGl } from './MeshPipeSharedGl';
 import { getGlobalGlData } from './shader/globalBitGl';
 import { ShadowRenderPassGl } from './ShadowRenderPassGl';
 
@@ -64,36 +56,22 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
 
   private readonly _viewport = new Rectangle();
 
-  private readonly _sortForwardByDistance = (
-    renderables: SortedMesh3DView<Mesh3DData>,
-    batch: Mesh3DBatch,
-    cameraPosition: Vector3,
-  ): void => {
-    if (batch.isUserBatch) {
-      calculateDistancesFromStore(renderables, cameraPosition, batch.storeBuffer.data, batch.renderData.worldTransform);
-    } else {
-      calculateDistancesFromWorldMatrix(renderables, cameraPosition);
-    }
-  };
-
-  /** Refilled per pass, then emptied so the pipe holds no frame's session or camera */
-  private readonly _forwardOptions: Parameters<typeof renderForwardBatchesGl>[0] = {
-    pipe: this,
-    bit: 0,
-    camera: null,
-    session: null!,
-    alwaysRebuild: true,
-    sortBatch: undefined,
+  /** Refilled per pass, then released so the pipe holds no frame's camera or pass */
+  private readonly _forwardDraw: PipeDrawOptions = {
+    passBit: 0,
+    mode: DrawModeBit.SHADED,
+    cameraData: null!,
+    cullFrustum: null!,
+    passUid: -1,
+    sort: 'key',
+    cache: false,
   };
 
   /** Made in `contextChange`, once the limits system has read `minUniformBufferOffsetAlignment` */
   public materialStoreBuffer!: MaterialDataStoreBuffer;
 
-  public _morphStoreBuffer = new MorphStoreBuffer();
-
-  public geometryDataStoreBuffer = new GeometryDataStoreBuffer();
-
-  public readonly atlasPool = GeometryAtlasPool.from({ rebaseIndices: true });
+  /** What every view's mesh pipe on this renderer shares; made with the first one */
+  public meshShared: MeshPipeSharedGl | null = null;
 
   private readonly _managedViews: View3DGCRegistry;
 
@@ -115,18 +93,30 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
     return new ShadowRenderPassGl({ renderer: this.renderer, shadowMapHandle: options.shadowMapHandle });
   }
 
-  public prepareForward(_desc: RenderForwardDescriptor, _session: RenderSession): void {}
+  public createMeshPipe(meshPipe: MeshPipe): MeshPipeGl {
+    return new MeshPipeGl(meshPipe, this.renderer, (this.meshShared ??= new MeshPipeSharedGl()));
+  }
+
+  public prepareForward(desc: RenderForwardDescriptor, session: RenderSession): void {
+    const draw = fillForwardDraw(this._forwardDraw, desc, session);
+    const pipes = session.view3d._pipes;
+
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].modes & draw.mode) pipes[i].prepare?.(draw, session);
+    }
+    releasePipeDrawOptions(draw);
+  }
 
   public renderForward(desc: RenderForwardDescriptor, session: RenderSession): void {
-    const options = this._forwardOptions;
-    options.bit = desc.bit;
-    options.camera = desc.camera;
-    options.session = session;
-    options.alwaysRebuild = !cachesDrawWork(desc);
-    options.sortBatch = desc.sort === 'distance' ? this._sortForwardByDistance : undefined;
-    renderForwardBatchesGl(options);
-    options.camera = null;
-    options.session = null!;
+    const draw = fillForwardDraw(this._forwardDraw, desc, session);
+    const pipes = session.view3d._pipes;
+
+    draw.cameraData.setViewport(session.activeViewport);
+
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].modes & draw.mode) pipes[i].draw(draw, session);
+    }
+    releasePipeDrawOptions(draw);
   }
 
   public renderGeometry(geometry: Geometry, shader: Shader, state: State): void {
@@ -226,7 +216,10 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
 
   public updateRenderable() {}
 
-  /** Rebinds the bone pit and the stores every frame, after the scene update, to pick up a texture that growth replaced */
+  /**
+   * Rebinds the material store every frame, after the pipes' update, to pick up a texture that growth replaced; its
+   * reallocation rebuilds every pipe's draw data
+   */
   public execute(view3d: View3D) {
     if (!view3d.isRenderable) return;
 
@@ -250,8 +243,6 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
     glData.globalUniformGroup.uniforms.uEnvironmentMaxMipLevel = environmentSource.mipLevelCount - 1;
 
     const lights = view3d.lights;
-    if (view3d._meshSlots.count === 0 && view3d._meshBatches.length === 1) return;
-
     const renderSession: RenderSession = {
       view3d: view3d,
       lights,
@@ -266,30 +257,26 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
       renderer: this.renderer,
     };
 
-    if (!updateView3DScene(view3d, this, renderSession)) return;
+    if (!updateView3DScene(view3d, renderSession)) return;
 
-    glData.globalBindGroup.setResource(view3d._bonePit.texture.source, 'uBonePitTexture');
-    glData.globalBindGroup.setResource(this._morphStoreBuffer.texture.source, 'uMorphTexture');
-    glData.globalBindGroup.setResource(this.geometryDataStoreBuffer.texture.source, 'uGeometryTexture');
+    const pipes = view3d._pipes;
+    for (let i = 0; i < pipes.length; i++) pipes[i].update?.(renderSession);
 
-    this.atlasPool.update();
-    this.materialStoreBuffer.update();
-    this.geometryDataStoreBuffer.update();
+    const materialStore = this.materialStoreBuffer;
+    materialStore.update();
 
-    if (detectSharedCacheInvalidation(this.atlasPool, this.materialStoreBuffer, glData, this._morphStoreBuffer)) {
+    if (glData.lastMaterialStoreBufferVersion !== materialStore.bufferVersion) {
+      glData.lastMaterialStoreBufferVersion = materialStore.bufferVersion;
       view3d._invalidateDrawCaches();
     }
 
-    glData.globalBindGroup.setResource(this.materialStoreBuffer.texture.source, 'uMaterialStorage');
+    glData.globalBindGroup.setResource(materialStore.texture.source, 'uMaterialStorage');
 
     this.prepareView(renderSession);
     view3d._graph.run(renderSession);
   }
 
-  /**
-   * Unloads every enrolled view first, so its global bind group goes before the textures it binds. `atlasPool` is
-   * process-wide and outlives the renderer (`GeometryAtlasPool.from`).
-   */
+  /** Unloads every enrolled view first, so its global bind group goes before the textures it binds */
   public destroy() {
     if (this._destroyed) return;
     this._destroyed = true;
@@ -310,8 +297,8 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
     this.renderer.runners.contextChange.remove(this);
     this.materialStoreBuffer.destroy();
     (this.materialStoreBuffer as MaterialDataStoreBuffer | null) = null;
-    this._morphStoreBuffer.destroy();
-    this.geometryDataStoreBuffer.destroy();
+    this.meshShared?.destroy();
+    this.meshShared = null;
 
     this._depthClearState = null;
   }

@@ -35,7 +35,7 @@ function createInstanceAccessBitGl(access: InstanceAccess): ShaderBit {
     name: `instanceAccess:${layout.key}`,
     interStage,
     bindings: {
-      global: {
+      pipe: {
         uInstanceStoreTexture: 'texture_2d<u32>',
       },
     },

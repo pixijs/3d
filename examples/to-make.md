@@ -252,6 +252,21 @@ reads on its own. Scene: a clay shape in a stylised material. Pane: its uniforms
 `createLightingBit` replaces how a material responds to light; `toonLightingBit` is the worked case. Scene: clay
 shapes under a custom wrap-lighting model. Pane: its parameters.
 
+### shaders_custom-pipe: Your own draw pipe
+
+A `DrawPipe` of your own in the view's `pipes` option: draws that aren't meshes, made with your own geometry and shader
+inside the view's passes. `modes` and `hasDraws` pick the passes, `renderer.material3d.compileViewShader` builds the shader, and `draw` binds
+the pass's camera. A folder example,
+so the pipe reads on its own. Scene: a grid of lines under a clay cube, which hides the lines behind it. Pane: the pipe
+on or off, and its colour.
+
+### shaders_compute-pipe: A compute pass in your pipe
+
+A `DrawPipe` that moves its own data on the GPU: its `update` runs a compute pass on pixi's device, which writes the
+buffer its `draw` then reads. WebGL has no compute, so the CPU writes the same buffer there. A folder example, so the
+pipe reads on its own. Scene: a swarm of dots circling a clay cube, which hides the dots behind it. Pane: the swarm
+paused, and which side moved it.
+
 ## Lighting and environment
 
 ### lighting_light-types: The light types
@@ -420,6 +435,12 @@ draw-call count from `RenderGraphDebugger`.
 
 `BatchedMesh3D` for 100k instances: per-item geometry and material, `setVisibleAt`, and writing `matrices` in place.
 Scene: a clay swarm. Pane: count, visible share.
+
+### instancing_grass: Grass
+
+`GrassPipe` from `@pixi/3d/extras`: a field of blades the GPU culls per patch and sways, drawn by a pipe in the view's
+opaque and shadow passes. Scene: a lilac meadow under the floating logo. Pane: wind strength and direction, sway,
+draw distance, blade count.
 
 ### instancing_instance-data: Per-instance data
 

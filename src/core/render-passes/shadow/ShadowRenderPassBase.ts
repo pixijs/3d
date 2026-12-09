@@ -1,15 +1,16 @@
-import { Point } from 'pixi.js';
+import { Point, uid } from 'pixi.js';
 import type { RenderTarget, TextureSource } from 'pixi.js';
 
 import { Matrix4 } from '../../../math/matrix/Matrix4';
 import { Box } from '../../../math/shapes/Box';
-import { Sphere } from '../../../math/shapes/Sphere';
 import { Vector3 } from '../../../math/vector/Vector3';
 import type { Light, ShadowData } from '../../../scene/lights/Light';
 import type { SpotLight } from '../../../scene/lights/SpotLight';
 import type { View3D } from '../../../scene/View3D';
 import { warnOnce } from '../../../utils/warnOnce';
 import { CameraData } from '../../CameraData';
+import { DrawModeBit } from '../../DrawPipe';
+import type { PipeDrawOptions } from '../../DrawPipe';
 import type { PassBuilder } from '../../render-graph/PassBuilder';
 import type { DepthHandle } from '../../render-graph/ResourceHandle';
 import { DEPTH_EMPTY } from '../../textures/DefaultTextures';
@@ -38,8 +39,6 @@ const tempEyeMatrix = new Matrix4();
 const tempEye = new Vector3();
 const tempFrameSize = new Point();
 
-const _scratchSphere = new Sphere();
-const _scratchBox = new Box();
 const _scratchVec = new Vector3();
 
 const DEFAULT_SHADOW_BIAS = 0.001;
@@ -77,10 +76,7 @@ interface ShadowRenderPassBaseOptions extends RenderPassOptions {
  * The shadow pass work both backends share; `ShadowRenderPassGpu` and `ShadowRenderPassGl` add the draws
  * @internal
  */
-export abstract class ShadowRenderPassBase<
-  P extends View3DPipe = View3DPipe,
-  S extends ShadowData = ShadowData,
-> extends RenderPass<P> {
+export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> extends RenderPass<P> {
   protected _renderTarget: RenderTarget | null = null;
 
   /** Layers the shadow map holds: the most slots claimed, never shrinking, since each growth re-records every bundle */
@@ -102,6 +98,17 @@ export abstract class ShadowRenderPassBase<
 
   /** Kept so `unload`, which runs outside a frame, can unbind the map it frees */
   private _view3d: View3D | null = null;
+
+  /** Refilled per cascade, so a frame allocates none */
+  protected readonly _draw: PipeDrawOptions = {
+    passBit: this.bit,
+    mode: DrawModeBit.DEPTH,
+    cameraData: null!,
+    cullFrustum: null!,
+    passUid: -1,
+    sort: 'key',
+    cache: true,
+  };
 
   /** The graph's handle on the shadow map, imported in `createDefaultGraph3D` */
   public readonly shadowMapHandle: DepthHandle;
@@ -194,10 +201,7 @@ export abstract class ShadowRenderPassBase<
     b.produce(this.shadowMapHandle);
   }
 
-  /**
-   * Skips the frame when no light can cast or no mesh is in the shadow pass; hidden casters count,
-   * so the WebGPU pass still releases a hidden light's cull results for batches that left the view
-   */
+  /** Skips the frame when no light can cast or no pipe has anything in the shadow pass, hidden or not */
   public override condition(session: RenderSession): boolean {
     const lights = session.lights;
 
@@ -208,16 +212,16 @@ export abstract class ShadowRenderPassBase<
     return false;
   }
 
-  /** Whether any mesh is in the shadow pass this frame, hidden ones included; read once per frame */
+  /** Whether any pipe has anything in the shadow pass this frame, hidden or not; read once per frame */
   private _hasCasters(view3d: View3D): boolean {
     if (this._hasCastersFrame === this._frameCount) return this._hasCastersValue;
     this._hasCastersFrame = this._frameCount;
 
-    const batches = view3d._meshBatches;
+    const pipes = view3d._pipes;
     let hasCasters = false;
 
-    for (let i = 0; i < batches.length && !hasCasters; i++) {
-      hasCasters = (batches[i].drawLists[this.bit]?.view.count ?? 0) > 0;
+    for (let i = 0; i < pipes.length && !hasCasters; i++) {
+      hasCasters = (pipes[i].modes & this._draw.mode) !== 0 && pipes[i].hasDraws(this.bit);
     }
 
     this._hasCastersValue = hasCasters;
@@ -229,13 +233,13 @@ export abstract class ShadowRenderPassBase<
   protected abstract readonly _applyZRangeFix: boolean;
 
   /** The light's shadow data, created on first use */
-  public getShadowGPUData(light: Light): S {
+  public getShadowGPUData(light: Light): ShadowData {
     return (light._gpuShadowData ??= {
       inverseLightMatrix: new Matrix4(),
       lightProjectionMatrix: new Matrix4(),
       /** Current from the start; a new light's first layers come from `_shadowRefreshRequested` */
       targetVersion: this.targetVersion,
-    }) as S;
+    });
   }
 
   /**
@@ -246,6 +250,7 @@ export abstract class ShadowRenderPassBase<
     const cascades = (this.getShadowGPUData(light).cascades ??= []);
 
     return (cascades[cascadeIndex] ??= {
+      uid: uid('passUid'),
       cameraData: new CameraData(),
       bias: 0,
       normalBias: 0,
@@ -387,49 +392,26 @@ export abstract class ShadowRenderPassBase<
   }
 
   private _countSceneCasters(view3d: View3D): number {
+    const pipes = view3d._pipes;
     let count = 0;
-    const batches = view3d._meshBatches;
 
-    for (let b = 0; b < batches.length; b++) {
-      const batch = batches[b];
-      if (!batch.renderData._worldVisible) continue;
-      const pd = batch.drawLists[this.bit];
-      if (pd) count += pd.view.count;
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].modes & this._draw.mode) count += pipes[i].renderableCount?.(this.bit) ?? 0;
     }
 
     return count;
   }
 
-  /**
-   * World-space box around every visible shadow caster, gathered once per frame; the scene batch,
-   * always first, holds world-space spheres, and a {@link BatchedMesh3D}'s are batch-local
-   */
+  /** World-space box around every visible shadow caster, gathered once per frame */
   private _ensureSceneCasterBounds(view3d: View3D): Box {
     if (this._sceneBoundsFrame === this._frameCount) return this._sceneCasterBounds;
     this._sceneBoundsFrame = this._frameCount;
 
     const box = this._sceneCasterBounds.makeEmpty();
-    const batches = view3d._meshBatches;
+    const pipes = view3d._pipes;
 
-    for (let b = 0; b < batches.length; b++) {
-      const batch = batches[b];
-      if (!batch.renderData._worldVisible) continue;
-      const list = batch.drawLists[this.bit];
-      if (!list || list.view.count === 0) continue;
-
-      const batchMatrix = b === 0 ? null : batch.renderData.worldTransform;
-      const items = list.view.items;
-      const renderableIndices = list.view.renderableIndices;
-
-      for (let i = 0; i < list.view.count; i++) {
-        const item = items[renderableIndices[i]];
-        if (item._worldVisible === 0) continue;
-        const sphere = item.boundingSphere;
-        if (sphere.radius < 0) continue;
-
-        const world = batchMatrix ? sphere.applyMatrix4(batchMatrix, _scratchSphere) : sphere;
-        box.union(world.getBounds(_scratchBox));
-      }
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].modes & this._draw.mode) pipes[i].renderableBounds?.(this.bit, box);
     }
 
     return box;

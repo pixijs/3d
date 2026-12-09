@@ -25,7 +25,7 @@ describe('draw-args buffer resolves dynamic (non-atlased) geometry counts', () =
       expect(geom._geometryAtlasAllocation, 'dynamic geometry stays out of the atlas').toBeNull();
 
       let drawCalls: Uint32Array | undefined;
-      const drawLists = view3d._sceneBatch.drawLists;
+      const drawLists = view3d._meshPipe.sceneBatch.drawLists;
       for (const bit in drawLists) {
         const pd = drawLists[bit];
         if (pd.commandList.count > 0) drawCalls = pd.drawData.drawCalls;
@@ -59,7 +59,7 @@ describe('draw-args buffer resolves dynamic (non-atlased) geometry counts', () =
       expect(geom._geometryAtlasAllocation).toBeNull();
 
       let drawCalls: Uint32Array | undefined;
-      const drawLists = view3d._sceneBatch.drawLists;
+      const drawLists = view3d._meshPipe.sceneBatch.drawLists;
       for (const bit in drawLists) {
         const pd = drawLists[bit];
         if (pd.commandList.count > 0) drawCalls = pd.drawData.drawCalls;

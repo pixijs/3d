@@ -18,7 +18,7 @@ const SIZE = 64;
 
 function staleMeshes(view3d: View3D): string[] {
   const stale: string[] = [];
-  for (const mesh of view3d.meshes.items) {
+  for (const mesh of view3d._meshPipe.meshes.items) {
     const inPass = mesh._lastRenderPass !== 0;
     if (mesh.renderPassMask !== mesh._lastRenderPass) stale.push(`${mesh.label}: membership`);
     if (mesh._worldVisible !== mesh._lastWorldVisible) stale.push(`${mesh.label}: visibility`);
@@ -65,13 +65,13 @@ for (const preference of ['webgl', 'webgpu'] as const) {
     });
 
     afterAll(() => {
-      app.stage.removeChildren();
+      app.destroy();
     });
 
     async function renderClean(view3d: View3D, what: string): Promise<void> {
       await expectCleanRender(app);
       expect(staleMeshes(view3d), `after ${what}`).toEqual([]);
-      expect(view3d._renderablesToUpdate.index, `queue drained after ${what}`).toBe(0);
+      expect(view3d._meshPipe.renderablesToUpdate.index, `queue drained after ${what}`).toBe(0);
     }
 
     async function readFrame(): Promise<Uint8ClampedArray> {
@@ -82,15 +82,15 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
     it('attach lists the mesh on its geometry and material; detach drops it', async () => {
       const { view3d, material, sphere, left, right } = build(app);
-      expect(sphere._meshes.items).toEqual([left, right]);
-      expect(material._meshes.items).toEqual([left, right]);
+      expect(sphere._users.items).toEqual([left, right]);
+      expect(material._users.items).toEqual([left, right]);
       await renderClean(view3d, 'attach');
 
       left.removeFromParent();
-      expect(sphere._meshes.items).toEqual([right]);
-      expect(material._meshes.items).toEqual([right]);
-      expect(left._geometryMeshIndex).toBe(-1);
-      expect(left._materialMeshIndex).toBe(-1);
+      expect(sphere._users.items).toEqual([right]);
+      expect(material._users.items).toEqual([right]);
+      expect(left._geometryUserIndex).toBe(-1);
+      expect(left._materialUserIndex).toBe(-1);
       expect(left.didRenderableUpdate).toBe(false);
       await renderClean(view3d, 'detach');
       left.destroy();
@@ -103,15 +103,15 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
       const cube = new CubeGeometry({ width: 1, height: 1, depth: 1 });
       left.geometry = cube;
-      expect(sphere._meshes.items).toEqual([right]);
-      expect(cube._meshes.items).toEqual([left]);
-      expect(view3d._renderablesToUpdate.index).toBe(1);
+      expect(sphere._users.items).toEqual([right]);
+      expect(cube._users.items).toEqual([left]);
+      expect(view3d._meshPipe.renderablesToUpdate.index).toBe(1);
       await renderClean(view3d, 'geometry swap');
 
       const flat = new FlatMaterial({ baseColor: 0xff0000 });
       right.material = flat;
-      expect(material._meshes.items).toEqual([left]);
-      expect(flat._meshes.items).toEqual([right]);
+      expect(material._users.items).toEqual([left]);
+      expect(flat._users.items).toEqual([right]);
       await renderClean(view3d, 'material swap');
       destroyScene(view3d);
     });
@@ -124,7 +124,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       expect(left._lastRenderPass & RenderPassBit.SHADOW).not.toBe(0);
 
       material.alphaMode = 'blend';
-      expect(view3d._renderablesToUpdate.index).toBe(2);
+      expect(view3d._meshPipe.renderablesToUpdate.index).toBe(2);
       await renderClean(view3d, 'alphaMode');
       expect(left._lastRenderPass & RenderPassBit.TRANSPARENT).not.toBe(0);
       expect(left._lastRenderPass & RenderPassBit.SHADOW, 'blended meshes stop casting').toBe(0);
@@ -193,7 +193,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       expect(right._lastRenderPass & outlineBit).not.toBe(0);
       expect(outlined, 'the outline draws').not.toEqual(plain);
 
-      const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
       const opaqueDirtyId = opaque.drawDirtyId;
       material.disablePass('outline');
       await renderClean(view3d, 'disablePass');
@@ -211,10 +211,10 @@ for (const preference of ['webgl', 'webgpu'] as const) {
     it('leaving the opaque pass takes the meshes out of it without a rebuild, and joining brings them back', async () => {
       const { view3d, material, left, right } = build(app);
       await renderClean(view3d, 'first frame');
-      const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
       expect(opaque.view.count).toBe(2);
 
-      const shadow = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+      const shadow = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
       const shadowDirtyId = shadow.drawDirtyId;
       material.disablePass('opaque');
       await renderClean(view3d, 'disablePass opaque');
@@ -240,7 +240,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
       left.enablePass('outline');
       await renderClean(view3d, 'mesh enablePass');
-      const outlines = view3d._sceneBatch.drawLists[outlineBit];
+      const outlines = view3d._meshPipe.sceneBatch.drawLists[outlineBit];
       expect(left._lastRenderPass & outlineBit).not.toBe(0);
       expect(right._lastRenderPass & outlineBit, 'the mesh sharing the material stays out').toBe(0);
 
@@ -265,7 +265,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
     it('a mesh out of the opaque pass still casts its shadow', async () => {
       const { view3d, left, right } = build(app);
       await renderClean(view3d, 'first frame');
-      const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
 
       left.disablePass('opaque');
       await renderClean(view3d, 'mesh leaves opaque');
@@ -290,7 +290,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
       sphere.unload();
       expect(sphere._geometryAtlasAllocation).toBeNull();
-      expect(view3d._renderablesToUpdate.index).toBe(2);
+      expect(view3d._meshPipe.renderablesToUpdate.index).toBe(2);
       await renderClean(view3d, 'geometry unload');
       expect(sphere._geometryAtlasAllocation).not.toBeNull();
 
@@ -322,7 +322,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       view3d.x = 10000;
       left.invalidate();
       await expectCleanRender(app);
-      expect(view3d._renderablesToUpdate.index, 'an off-canvas view skips its scene update').toBe(1);
+      expect(view3d._meshPipe.renderablesToUpdate.index, 'an off-canvas view skips its scene update').toBe(1);
 
       view3d.x = 0;
       await renderClean(view3d, 'back on the canvas');
@@ -334,19 +334,19 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       await renderClean(view3d, 'first frame');
       const membership = left._lastRenderPass;
 
-      const store = view3d._sceneBatch.storeBuffer;
+      const store = view3d._meshPipe.sceneBatch.storeBuffer;
       const lane = left._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_VISIBILITY;
-      const dirtyId = view3d._sceneBatch._visibilityDirtyId;
+      const dirtyId = view3d._meshPipe.sceneBatch._visibilityDirtyId;
 
       parent.visible = false;
       await renderClean(view3d, 'hide parent');
       expect(left._lastWorldVisible).toBe(0);
       expect(store.u32Data[lane], 'the lane is written in place').toBe(0);
-      expect(view3d._sceneBatch._visibilityDirtyId, 'the compaction is woken').toBeGreaterThan(dirtyId);
+      expect(view3d._meshPipe.sceneBatch._visibilityDirtyId, 'the compaction is woken').toBeGreaterThan(dirtyId);
       expect(left._lastRenderPass).toBe(membership);
 
       parent.visible = true;
-      expect(view3d._renderablesToUpdate.index, 'a flip with a row never queues the mesh').toBe(0);
+      expect(view3d._meshPipe.renderablesToUpdate.index, 'a flip with a row never queues the mesh').toBe(0);
       await renderClean(view3d, 'show parent');
       expect(left._lastWorldVisible).toBe(1);
       expect(store.u32Data[lane]).toBe(1);
@@ -357,7 +357,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       const { view3d } = build(app);
       await renderClean(view3d, 'first frame');
       view3d.toneMapping = 'aces';
-      expect(view3d._renderablesToUpdate.index).toBe(2);
+      expect(view3d._meshPipe.renderablesToUpdate.index).toBe(2);
       await renderClean(view3d, 'toneMapping');
       destroyScene(view3d);
     });
@@ -384,9 +384,9 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       app.stage.addChild(other);
 
       left.invalidate();
-      expect(view3d._renderablesToUpdate.index).toBe(1);
+      expect(view3d._meshPipe.renderablesToUpdate.index).toBe(1);
       other.root.addChild(left);
-      expect(other._renderablesToUpdate.index).toBe(1);
+      expect(other._meshPipe.renderablesToUpdate.index).toBe(1);
       await renderClean(view3d, 'move away');
       await renderClean(other, 'move in');
       destroyScene(other);
@@ -399,9 +399,9 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
       sphere.destroy();
       material.destroy();
-      expect(sphere._meshes.items).toEqual([]);
-      expect(material._meshes.items).toEqual([]);
-      const indices = [left, right].map((mesh) => [mesh._geometryMeshIndex, mesh._materialMeshIndex]);
+      expect(sphere._users.items).toEqual([]);
+      expect(material._users.items).toEqual([]);
+      const indices = [left, right].map((mesh) => [mesh._geometryUserIndex, mesh._materialUserIndex]);
       expect(indices).toEqual([
         [-1, -1],
         [-1, -1],
@@ -421,17 +421,17 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       new View3D({ root: kept }).destroy();
       const destroyed = new Mesh3D({ geometry: sphere, material });
       new View3D({ root: destroyed }).destroy({ children: true });
-      expect(sphere._meshes.items).toEqual([]);
-      expect(material._meshes.items).toEqual([]);
+      expect(sphere._users.items).toEqual([]);
+      expect(material._users.items).toEqual([]);
       expect(() => {
         material.alphaMode = 'blend';
       }).not.toThrow();
 
       const other = new View3D();
       other.root.addChild(kept);
-      expect(sphere._meshes.items).toEqual([kept]);
-      expect(other._renderablesToUpdate.index).toBe(1);
-      expect(other._renderablesToUpdate.list[0]).toBe(kept);
+      expect(sphere._users.items).toEqual([kept]);
+      expect(other._meshPipe.renderablesToUpdate.index).toBe(1);
+      expect(other._meshPipe.renderablesToUpdate.list[0]).toBe(kept);
       other.destroy({ children: true });
       sphere.destroy();
       material.destroy();
@@ -444,8 +444,8 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       const view3d = new View3D({ root });
       root.destroy();
       expect(() => view3d.destroy()).not.toThrow();
-      expect(sphere._meshes.items).toEqual([]);
-      expect(material._meshes.items).toEqual([]);
+      expect(sphere._users.items).toEqual([]);
+      expect(material._users.items).toEqual([]);
       expect(() => {
         material.alphaMode = 'blend';
       }).not.toThrow();

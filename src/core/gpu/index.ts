@@ -1,4 +1,5 @@
 // Auto-generated code, do not edit manually
+export * from './bits/meshPipeVertexBitGpu';
 export * from './bits/morphTargetBitGpu';
 export * from './bits/shadowBitGpu';
 export * from './bits/skinningBitGpu';
@@ -17,10 +18,11 @@ export * from './codegen/wgslStructAccessor';
 export * from './ComputeSystemGpu';
 export * from './cull';
 export * from './LightingSystemGpu';
+export * from './MeshPipeGpu';
 export * from './MipChainSystemGpu';
-export * from './renderForwardBatchesGpu';
 export * from './shader/globalBitGpu';
 export * from './shader/MaterialSystemGpu';
+export * from './shader/meshPipeBitGpu';
 export * from './shader/texturesPluginGpu';
 export * from './ShadowRenderPassGpu';
 export * from './View3DPipeGpu';

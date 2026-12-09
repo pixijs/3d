@@ -8,14 +8,16 @@ import { defineConfig } from 'oxlint';
 const relativeImportOf = (segment: string): string => `^\\.{1,2}/(\\.\\./)*${segment}(/|$)`;
 
 /**
- * Runtime imports of a backend stay inside its folder, so each backend loads only when its renderer does
- * (`npm run test:bundle` checks the built chunks). Shared code programs against `View3DPipe` and types.
+ * In engine code, runtime imports of a backend stay inside its `gl` or `gpu` folder, so each backend loads only when
+ * its renderer does (`npm run test:bundle` checks the built chunks). Shared code programs against `View3DPipe` and
+ * types. `src/init.ts` loads the backends by dynamic import. `src/extras` is exempt, as a user's pipe is: an extra
+ * may import both of its own backend parts, as `GrassPipe` does.
  */
 const BACKEND_IMPORTS = {
-  regex: relativeImportOf('(core/)?(gl|gpu)'),
+  regex: relativeImportOf('([\\w-]+/)*(gl|gpu)'),
   allowTypeImports: true,
   message:
-    'Shared code imports core/gl and core/gpu with `import type` only; runtime backend code stays in those folders.',
+    'Engine code outside a gl/ or gpu/ folder imports from one with `import type` only; runtime backend code stays in those folders.',
 };
 
 /** `extras` is its own package entry, so nothing outside `src/extras` imports it. */
@@ -178,7 +180,14 @@ export default defineConfig({
     },
     {
       files: ['src/**/*.ts'],
-      excludeFiles: ['src/core/gl/**', 'src/core/gpu/**', 'src/index.docs.ts', '**/*.test.ts', '**/__tests__/**'],
+      excludeFiles: [
+        'src/**/gl/**',
+        'src/**/gpu/**',
+        'src/extras/**',
+        'src/index.docs.ts',
+        '**/*.test.ts',
+        '**/__tests__/**',
+      ],
       rules: {
         'no-restricted-imports': ['error', { patterns: [BACKEND_IMPORTS, EXTRAS_IMPORTS] }],
       },

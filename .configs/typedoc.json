@@ -99,6 +99,7 @@
     "rendering",
     "extras:post-processing",
     "extras:particles",
+    "extras:grass",
     "maths",
     "geometry",
     "extras:camera",

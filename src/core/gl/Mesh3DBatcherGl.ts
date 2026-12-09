@@ -4,7 +4,7 @@ import type { BindGroup, WebGLRenderer } from 'pixi.js';
 import { Matrix4 } from '../../math/matrix/Matrix4';
 import type { Frustum } from '../../math/misc/Frustum';
 import type { View3D } from '../../scene/View3D';
-import { MERGE_THRESHOLD } from '../batcher/batchConstants';
+import { MATERIAL_GROUP, MERGE_THRESHOLD, PIPE_GROUP } from '../batcher/batchConstants';
 import type { Mesh3DBatch } from '../batcher/Mesh3DBatch';
 import type { Mesh3DData } from '../batcher/Mesh3DData';
 import type { SortedMesh3DView } from '../batcher/SortedMesh3DView';
@@ -14,7 +14,7 @@ import { RenderInstanceTexture } from '../buffers/RenderInstanceTexture';
 import type { CameraData } from '../CameraData';
 import { transformFrustumToBatch } from '../cull';
 import type { DrawList } from '../render-passes/DrawList';
-import type { MaterialSystemGl } from './shader/MaterialSystemGl';
+import type { MeshPipeGl } from './MeshPipeGl';
 
 interface GlBatcherBuildOptions {
   renderables: SortedMesh3DView<Mesh3DData>;
@@ -23,6 +23,7 @@ interface GlBatcherBuildOptions {
   passBit: number;
   batch: Mesh3DBatch;
   view3d: View3D;
+  meshPipe: MeshPipeGl;
 }
 
 /**
@@ -44,7 +45,7 @@ const _noPlanes = new Float32Array(24);
  */
 export class Mesh3DBatcherGl {
   /**
-   * The group `instanceFetchBitGl` declares, shared by every batch and set by each `draw`: pixi re-uploads a static
+   * The group `meshPipeBitGl` declares, shared by every batch and set by each `draw`: pixi re-uploads a static
    * group to a program only when it changed since that program read it, so per-batch groups could draw a stale matrix
    */
   public readonly batchTransform = new UniformGroup(
@@ -52,18 +53,12 @@ export class Mesh3DBatcherGl {
     { isStatic: true, ubo: false },
   );
 
-  private readonly _materialSystem: MaterialSystemGl;
-
-  constructor(materialSystem: MaterialSystemGl) {
-    this._materialSystem = materialSystem;
-  }
-
   /**
    * Parks `lastVisibilityDirtyId` at -1, which no dirty id matches, so the next draw compacts the new index
    * @returns The number of instances written
    */
   public build(options: GlBatcherBuildOptions): number {
-    const { renderables, list, globalBindGroup, passBit, batch, view3d } = options;
+    const { renderables, list, globalBindGroup, passBit, batch, view3d, meshPipe } = options;
     const { commandList, drawData } = list;
     const len = renderables.count;
     if (len === 0) return 0;
@@ -73,7 +68,6 @@ export class Mesh3DBatcherGl {
 
     const indices = renderables.indices;
     const items = renderables.items;
-    const materialSystem = this._materialSystem;
     const index = list.glData.indexStaging!;
 
     let r = items[indices[0]];
@@ -118,12 +112,7 @@ export class Mesh3DBatcherGl {
           commandList.count = runCommandStart;
           batchStart = runStart;
           merged = true;
-          currentShader = materialSystem.ensureMergedShader(
-            items[indices[runStart]],
-            batch,
-            view3d.passByBit[passBit],
-            view3d,
-          );
+          currentShader = meshPipe.ensureMergedShader(items[indices[runStart]], batch, view3d.passByBit[passBit]);
           currentMaterial = m;
           continue;
         }
@@ -222,6 +211,7 @@ export class Mesh3DBatcherGl {
     batch: Mesh3DBatch,
     cullFrustum: Frustum | null,
     camera: CameraData,
+    pipeBindGroup: BindGroup,
   ): void {
     const indexTexture = list.glData.indexTexture;
     if (!indexTexture) return;
@@ -251,7 +241,8 @@ export class Mesh3DBatcherGl {
 
       cmd.shader.groups[0] = cmd.globalBindGroup;
       cmd.shader.groups[1] = camera.bindGroup;
-      if (cmd.batchBindGroup) cmd.shader.groups[2] = cmd.batchBindGroup;
+      cmd.shader.groups[PIPE_GROUP] = pipeBindGroup;
+      if (cmd.batchBindGroup) cmd.shader.groups[MATERIAL_GROUP] = cmd.batchBindGroup;
 
       shaderSys.bind(cmd.shader);
       geoSys.bind(cmd.geometry, shaderSys._activeProgram);

@@ -19,7 +19,6 @@ import { glslInterStagePlugin } from './glslInterStagePlugin';
 import { glslOverridesPlugin } from './glslOverridesPlugin';
 import { glslPrecisionPlugin } from './glslPrecisionPlugin';
 import { glslStageSlotsPlugin } from './glslStageSlotsPlugin';
-import { instanceAccessPluginGl } from './instanceAccessPluginGl';
 
 /** @internal */
 export interface CompileGlslSourceOptions {
@@ -59,22 +58,20 @@ interface CompileGlslOptions extends CompileGlslSourceOptions {
 }
 
 /**
- * The fragment stage reuses the vertex stage's `context.data`, so both declare what the plugins collected once. The
- * default plugins start with `instanceAccessPluginGl`, so the bit it adds reaches the rest.
+ * The fragment stage reuses the vertex stage's `context.data`, so both declare what the plugins collected once
  * @internal
  */
 export function compileGlslSource(options: CompileGlslOptions): CompileGlslResult {
   const {
     bits,
     template,
-    extraPlugins,
+    extraPlugins = [],
     inputs = {},
     outputLocations = DEFAULT_OUTPUT_LOCATIONS,
     ...glslOptions
   } = options;
   const resolvedBits = resolveShaderBits(bits);
   const defaultPlugins = [
-    instanceAccessPluginGl,
     glslPrecisionPlugin,
     glslGroupMapPlugin,
     glslOverridesPlugin,
@@ -85,7 +82,7 @@ export function compileGlslSource(options: CompileGlslOptions): CompileGlslResul
     glslHeadersPlugin,
     glslStageSlotsPlugin,
   ];
-  const plugins = extraPlugins ? [...extraPlugins, ...defaultPlugins] : defaultPlugins;
+  const plugins = [...extraPlugins, ...defaultPlugins];
 
   const vertexContext: ShaderCompilerContext = {
     bits: resolvedBits,

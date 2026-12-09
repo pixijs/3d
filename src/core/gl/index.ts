@@ -1,4 +1,5 @@
 // Auto-generated code, do not edit manually
+export * from './bits/meshPipeVertexBitGl';
 export * from './bits/morphTargetBitGl';
 export * from './bits/shadowBitGl';
 export * from './bits/skinningBitGl';
@@ -19,9 +20,10 @@ export * from './codegen/materialUniformAccessPluginGl';
 export * from './codegen/wgslToGlsl';
 export * from './LightingSystemGl';
 export * from './Mesh3DBatcherGl';
-export * from './renderForwardBatchesGl';
+export * from './MeshPipeGl';
 export * from './shader/globalBitGl';
 export * from './shader/MaterialSystemGl';
+export * from './shader/meshPipeBitGl';
 export * from './shader/packGlBatchKey';
 export * from './shader/texturesPluginGl';
 export * from './ShadowRenderPassGl';

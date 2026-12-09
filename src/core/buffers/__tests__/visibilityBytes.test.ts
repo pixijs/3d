@@ -72,7 +72,7 @@ describe('Mesh3DDataStoreBuffer.visible', () => {
         const loose = view3d.root.addChild(new Mesh3D({ geometry: cube, material }));
         app.render();
 
-        const store = view3d._sceneBatch.storeBuffer;
+        const store = view3d._meshPipe.sceneBatch.storeBuffer;
         const groupedRows = grouped.map((mesh) => mesh._storeIndex);
         expectRows(store, [...groupedRows, loose._storeIndex], 1, 'first frame');
 

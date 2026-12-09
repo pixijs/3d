@@ -7,8 +7,6 @@ import type {
   RenderTarget,
   RgbaArray,
   TEXTURE_FORMATS,
-  WebGLRenderer,
-  WebGPURenderer,
   TextureSource,
 } from 'pixi.js';
 
@@ -947,7 +945,7 @@ export class RenderGraph {
   public execute(session: RenderSession): void {
     this._maybeResetRenderTargetCache(session);
     this._prepareDefaultTarget(session);
-    const renderer = session.renderer as WebGLRenderer | WebGPURenderer;
+    const renderer = session.renderer;
     const pipe = renderer.renderPipes.view3d;
 
     const savedBind = (this._savedBind = renderer.renderTarget.getBindState(this._savedBind));
@@ -1028,11 +1026,8 @@ export class RenderGraph {
         if (sourceUid !== lastSampleSourceUids[j]) {
           lastSampleSourceUids[j] = sourceUid;
           if (renderer.type === RendererType.WEBGPU && pass.bit !== undefined) {
-            const batches = session.view3d._meshBatches;
-            for (let b = 0; b < batches.length; b++) {
-              const list = batches[b].drawLists[pass.bit];
-              if (list) list.gpuData.bundleDirtyId++;
-            }
+            const pipes = session.view3d._pipes;
+            for (let p = 0; p < pipes.length; p++) pipes[p].invalidateBundleCaches?.(pass.bit);
           }
         }
       }
@@ -1239,7 +1234,7 @@ export class RenderGraph {
 
   /** Runs before the frame takes any pooled texture, so a view over the limit throws holding nothing */
   private _assertAttachmentLimits(session: RenderSession): void {
-    const renderer = session.renderer as WebGLRenderer | WebGPURenderer;
+    const renderer = session.renderer;
     for (let i = 0; i < this._passes.length; i++) {
       const ap = this._passes[i];
       if (ap.colorHandles.length < 2) continue;

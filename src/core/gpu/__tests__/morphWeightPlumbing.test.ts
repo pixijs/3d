@@ -25,7 +25,7 @@ function createMorphedTriangle(targetCount: number): Geometry3D {
 }
 
 const weightLane = (view3d: View3D, mesh: Mesh3D): number =>
-  view3d._sceneBatch.storeBuffer.u32Data[mesh._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_MORPH_WEIGHT];
+  view3d._meshPipe.sceneBatch.storeBuffer.u32Data[mesh._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_MORPH_WEIGHT];
 
 const getPipe = (app: Application<WebGPURenderer>): View3DPipeGpu => app.renderer.renderPipes.view3d;
 
@@ -56,14 +56,14 @@ describe('morph weight slots, held from joining the scene to leaving it, and the
       expect(geometry.dynamic).toBe(true);
       expect(geometry._geometryAtlasAllocation).toBeFalsy();
       expect(geometry._geometryDataIndex).toBeGreaterThanOrEqual(0);
-      const geomStore = getPipe(app).geometryDataStoreBuffer;
+      const geomStore = getPipe(app).meshShared!.geometryDataStoreBuffer;
       const rowBase = geometry._geometryDataIndex * GEOMETRY_DATA_STRIDE;
       expect(geomStore.data[rowBase + 3], 'a negative radius keeps it from being frustum-culled').toBeLessThan(0);
       expect(geomStore.u32Data[rowBase + 6], 'outside an atlas its vertex ids are already local').toBe(0);
 
       const morph = mesh._morph!;
       expect(morph._slot).toBeGreaterThanOrEqual(0);
-      expect(getPipe(app)._morphStoreBuffer.data[morph._weightIndex]).toBeCloseTo(0.25);
+      expect(getPipe(app).meshShared!.morphStoreBuffer.data[morph._weightIndex]).toBeCloseTo(0.25);
     } finally {
       app.destroy();
     }
@@ -133,7 +133,7 @@ describe('morph weight slots, held from joining the scene to leaving it, and the
       view3d.root.addChild(big);
       app.render();
 
-      const store = getPipe(app)._morphStoreBuffer as unknown as { _deltaCapacity: number };
+      const store = getPipe(app).meshShared!.morphStoreBuffer as unknown as { _deltaCapacity: number };
       expect(store._deltaCapacity).toBeGreaterThan(4096);
       expect(meshA._morph!._slot, 'the slot is relative to the weights base').toBe(slotA);
       expect(meshA._morph!._weightIndex, 'the arena doubled, moving the weights base').not.toBe(indexA);

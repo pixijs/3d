@@ -51,6 +51,20 @@ function sortKeyFor(
   return item._sortKey;
 }
 
+let negativeKeyNoBackendMakes = -1;
+
+function pipelineIdOf(pipelineKey: number): number {
+  return Math.floor(batchKeyFor(pipelineKey, geometry(0)) / 0x1_0000_0000);
+}
+
+function newPipelinesInFieldOrder(): [low: number, high: number] {
+  for (;;) {
+    const low = negativeKeyNoBackendMakes--;
+    const high = negativeKeyNoBackendMakes--;
+    if ((pipelineIdOf(low) & 0xff) < (pipelineIdOf(high) & 0xff)) return [low, high];
+  }
+}
+
 describe('updateMesh3DKeys batch key', () => {
   it('keeps geometries apart whose uids collide in a 12- or 16-bit field', () => {
     const base = 1000;
@@ -76,12 +90,11 @@ describe('updateMesh3DKeys batch key', () => {
 
 describe('updateMesh3DKeys sort key', () => {
   it('orders by texture layout, then pipeline, then texture set, then geometry, then material, each field outranking all below it', () => {
-    const pipeLow = 900_001;
-    const pipeHigh = 900_002;
+    const [pipeLow, pipeHigh] = newPipelinesInFieldOrder();
     const geomLow = geometry(10);
     const geomHigh = geometry(20);
 
-    expect(sortKeyFor(pipeLow, geomLow), 'pipeLow is seen first, so it gets the lower counted id').toBeLessThan(
+    expect(sortKeyFor(pipeLow, geomLow), 'the lower id in the 8-bit pipeline field sorts first').toBeLessThan(
       sortKeyFor(pipeHigh, geomLow),
     );
 
@@ -96,18 +109,15 @@ describe('updateMesh3DKeys sort key', () => {
     const geom = geometry(5);
     const key = (pipelineKey: number, sourceUid: number) => {
       const item = { _sortKey: 0, geometry: geom, material: material(0, [sourceUid]) };
-      const cache = { batchKey: 0 };
-      updateMesh3DKeys(item, cache, pipelineKey);
+      updateMesh3DKeys(item, { batchKey: 0 }, pipelineKey);
 
-      return { sortKey: item._sortKey, pipelineId: Math.floor(cache.batchKey / 0x1_0000_0000) };
+      return item._sortKey;
     };
-    let pipeLow = 930_001;
-    while ((key(pipeLow, 939).pipelineId & 0xff) === 0xff) pipeLow += 2;
-    const pipeHigh = pipeLow + 1;
+    const [pipeLow, pipeHigh] = newPipelinesInFieldOrder();
 
-    const lowPipeEarlySet = key(pipeLow, 940).sortKey;
-    const lowPipeLateSet = key(pipeLow, 941).sortKey;
-    const highPipeEarlySet = key(pipeHigh, 940).sortKey;
+    const lowPipeEarlySet = key(pipeLow, 940);
+    const lowPipeLateSet = key(pipeLow, 941);
+    const highPipeEarlySet = key(pipeHigh, 940);
 
     expect(lowPipeEarlySet, 'the set seen first gets the lower counted id').toBeLessThan(lowPipeLateSet);
     expect(lowPipeLateSet, 'a later set on the lower pipeline still sorts first').toBeLessThan(highPipeEarlySet);

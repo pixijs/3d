@@ -1,18 +1,18 @@
-import type { ShaderGroups } from 'pixi.js';
+import type { ShaderGroups, WebGLRenderer } from 'pixi.js';
 import { ExtensionType, Shader } from 'pixi.js';
 
+import type { BaseMaterial3D } from '../../../materials/BaseMaterial3D';
 import {
   getMaterialLayout,
   validateMaterialStruct,
   validateMaterialTextureSlots,
 } from '../../../materials/utils/validateMaterialTextureSlots';
 import type { View3D } from '../../../scene/View3D';
-import type { Mesh3DBatch } from '../../batcher/Mesh3DBatch';
-import { MeshPassCache } from '../../batcher/Mesh3DData';
-import type { Mesh3DData } from '../../batcher/Mesh3DData';
+import { MATERIAL_GROUP } from '../../batcher/batchConstants';
+import type { InstanceDataLayout } from '../../batcher/instanceDataLayout';
 import { addPassMaterialBits } from '../../render-graph/sceneOutputs';
-import { RenderPassBit } from '../../render-passes/RenderPass';
 import type { RenderPass } from '../../render-passes/RenderPass';
+import type { RenderSession } from '../../render-passes/RenderSession';
 import { assertBindGroups, assertBitIdentity } from '../../shader/bitRegistry';
 import { alphaOpaqueBit } from '../../shader/bits/alphaOpaqueBit';
 import { anisotropyTangentVariant } from '../../shader/bits/anisotropyBit';
@@ -21,37 +21,31 @@ import { displayColorSpaceBit, selectColorSpaceBit } from '../../shader/bits/col
 import { decodeToLinearBit } from '../../shader/bits/decodeToLinearBit';
 import { doubleSidedNormalBit } from '../../shader/bits/doubleSidedNormalBit';
 import { flatShadingBit } from '../../shader/bits/flatShadingBit';
-import { instanceFetchMaterialBitGl } from '../../shader/bits/instanceFetchBitGl';
 import { firstBitReadingMaterial } from '../../shader/bits/materialBindingsBit';
 import type { MaterialShaderForm } from '../../shader/bits/materialBindingsBit';
-import { getMeshBillboardBit } from '../../shader/bits/meshBillboardBits';
 import { normalBit } from '../../shader/bits/normalBit';
 import { normalMappingBit } from '../../shader/bits/normalMappingBit';
 import { noShadowBit } from '../../shader/bits/noShadowBit';
-import { getPositionBit } from '../../shader/bits/positionBit';
 import { tangentNormalMappingBit } from '../../shader/bits/tangentNormalMappingBit';
 import { srgbEncodeBit } from '../../shader/bits/tonemapping/srgbEncodeBit';
 import { getUvs1Bit, getUvsBit } from '../../shader/bits/uvsBit';
 import { vertexColorBit } from '../../shader/bits/vertexColorBit';
-import { readsInstanceData } from '../../shader/codegen/instanceAccess';
+import { assertNoInstanceReads, readsInstanceData } from '../../shader/codegen/instanceAccess';
 import { materialStructPackPlugin } from '../../shader/codegen/materialStructPackPlugin';
 import { declaredOverrides } from '../../shader/collectOverrideDefs';
+import type { MaterialShaderInputs } from '../../shader/MaterialShaderInputs';
 import { isBitInLevel } from '../../shader/ShaderBit';
 import type { ShaderBit } from '../../shader/ShaderBit';
 import type { ShaderBitTemplate } from '../../shader/ShaderBitTemplate';
 import type { ShaderCompilerPlugin } from '../../shader/ShaderCompilerPlugin';
 import { ShaderDescriptor } from '../../shader/ShaderDescriptor';
 import { NORMAL_MAP } from '../../textures/DefaultTextures';
-import { morphTargetBitGl, morphTargetNormalBitGl } from '../bits/morphTargetBitGl';
 import { shadowBitsGl } from '../bits/shadowBitGl';
-import { skinningBitGl } from '../bits/skinningBitGl';
 import { compileGlslSource } from '../codegen/compileGlslSource';
 import type { CompileGlslSourceOptions } from '../codegen/compileGlslSource';
 import { materialTextureAccessPluginGl } from '../codegen/materialTextureAccessPluginGl';
 import { materialUniformAccessPluginGl } from '../codegen/materialUniformAccessPluginGl';
-import { Mesh3DBatcherGl } from '../Mesh3DBatcherGl';
 import { globalBitGl } from './globalBitGl';
-import { packGlBatchKey } from './packGlBatchKey';
 import { createTexturesPluginGl } from './texturesPluginGl';
 
 const scratchDescriptor = new ShaderDescriptor({});
@@ -62,47 +56,15 @@ const MATERIAL_PLUGINS: Record<MaterialShaderForm, ShaderCompilerPlugin[]> = {
 };
 
 /**
- * Mirrors the WGSL template in `MaterialSystemGpu`, so bits see the same locals in the same slots. The world normal
- * divides by each column's squared length, exact for rotation and scale and cheaper than an inverse.
+ * `{{source}}` takes a pipe's vertex stage, as `{{vertexSource}}` does in the WGSL template in `MaterialSystemGpu`;
+ * `meshPipeVertexBitGl` fills it for meshes, and a template with a vertex stage of its own leaves the hole out
  */
 const glVertexTemplate = `#version 300 es
 
 {{header}}
 {{textureGetters}}
 
-void main() {
-  mat4 modelMatrix;
-
-  vec4 position;
-  vec3 normal = vec3(0.0, 0.0, 1.0);
-  vec3 tangent = vec3(0.0);
-  vec2 uv = vec2(0.0);
-
-  {{input}}
-
-  {{storeAccess}}
-
-  {{beforeTransform}}
-
-  vec4 worldPosition = modelMatrix * position;
-  mat3 modelMatrix3 = mat3(modelMatrix);
-
-  vec3 normalScale = 1.0 / vec3(
-    dot(modelMatrix3[0], modelMatrix3[0]),
-    dot(modelMatrix3[1], modelMatrix3[1]),
-    dot(modelMatrix3[2], modelMatrix3[2])
-  );
-  vec3 worldNormal = modelMatrix3 * (normal * normalScale);
-  gl_Position = uViewProjectionMatrix * worldPosition;
-
-  {{afterTransform}}
-
-  {{end}}
-
-  vPosition = worldPosition.xyz;
-  vNormal   = worldNormal;
-  vUV       = uv;
-}`;
+{{source}}`;
 
 /**
  * Mirrors the WGSL template in `MaterialSystemGpu`, premultiplying the output for pixi's `'normal'` blend. The
@@ -151,15 +113,36 @@ const layoutBit: ShaderBit = {
   },
 };
 
+/**
+ * Stands in for `instanceFetchMaterialBitGl` in a shader a pipe compiles for a material, which has no mesh row to
+ * read the material's row from; `compileMaterialShader` sets the plain uniform before each draw, as
+ * `Mesh3DBatcherGl` sets `uInstanceBase`
+ */
+const materialRowBitGl: ShaderBit = {
+  name: 'materialRowGl',
+  gl: {
+    vertex: {
+      header: 'uniform int uMaterialRow;',
+      input: 'vMaterialIndex = uint(uMaterialRow);',
+    },
+  },
+};
+
 const template: ShaderBitTemplate = {
-  bindGroups: [{ name: 'global', ubo: true }, 'camera', 'batch'],
+  bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe', 'batch'],
   gl: {
     vertex: glVertexTemplate,
     fragment: glFragmentTemplate,
   },
 };
 
-/** @internal */
+/**
+ * The 3D shader compiler of a WebGL renderer, reached as `renderer.material3d`
+ *
+ * The WebGL twin of {@link MaterialSystemGpu}, with the same two public methods.
+ * @category rendering
+ * @advanced
+ */
 export class MaterialSystemGl {
   /** @ignore */
   public static extension = {
@@ -167,18 +150,24 @@ export class MaterialSystemGl {
     name: 'material3d',
   } as const;
 
-  public readonly batcher = new Mesh3DBatcherGl(this);
-
   private _destroyed = false;
+  private readonly _renderer: WebGLRenderer;
 
+  /** @internal */
   public _shaderCache = new Map<string, { shader: Shader; bindsMaterial: boolean }>();
 
-  public computeBatchKey(item: Mesh3DData, bit: number): number {
-    const cache = item._passCache[bit];
-
-    return packGlBatchKey(cache.shader.uid, cache.state, cache.topology);
+  /** @internal */
+  constructor(renderer: WebGLRenderer) {
+    this._renderer = renderer;
   }
 
+  /**
+   * Compiles a shader that draws in a {@link View3D}, from a template and bits of your own, as
+   * {@link MaterialSystemGpu#compileViewShader} describes
+   * @param bits - The shader's bits, in the order their code fills the template's slots
+   * @param template - The shader's entry points and bind groups
+   * @returns The compiled shader, with no bind group set
+   */
   public compileViewShader(bits: ShaderBit[], template: ShaderBitTemplate): Shader {
     const gl = compileGlslSource({
       bits: [globalBitGl, cameraBit, ...bits],
@@ -189,26 +178,105 @@ export class MaterialSystemGl {
     return Shader.from({ gl, groups: {}, groupMap: gl.groupMap });
   }
 
+  /**
+   * Compiles the shader that draws a material in one pass, with a vertex stage of your own, as
+   * {@link MaterialSystemGpu#compileMaterialShader} describes. It is the merged form, which reads the material's row
+   * from the plain uniform `uMaterialRow`, as {@link MaterialSystemGl#bindMaterial | bindMaterial} sets it
+   * @param material - The material to draw
+   * @param passBit - The pass's bit, as {@link PipeDrawOptions#passBit} gives it
+   * @param session - The frame being drawn
+   * @param bits - The pipe's bits: its vertex stage and what that stage reads
+   * @param inputs - The attributes the pipe's geometry carries and how it draws; none when left out
+   * @returns The shader, with the material's bind group set
+   */
+  public compileMaterialShader(
+    material: BaseMaterial3D,
+    passBit: number,
+    session: RenderSession,
+    bits: readonly ShaderBit[],
+    inputs?: MaterialShaderInputs,
+  ): Shader {
+    const view3d = session.view3d;
+    const pass = view3d.passByBit[passBit];
+    const ownDescriptor = material._passes[passBit]?.shaderDescriptor || pass.descriptor?.shaderDescriptor;
+    const descriptor = ownDescriptor?.template
+      ? ownDescriptor
+      : this._passShaderDescriptor(material, pass, view3d, materialRowBitGl, ownDescriptor, inputs);
+    assertNoInstanceReads(bits);
+    assertNoInstanceReads(descriptor.bitsGl);
+    const store = this._renderer.renderPipes.view3d.materialStoreBuffer;
+
+    store.register(material);
+    store.update();
+    session.globalBindGroup.setResource(store.texture.source, 'uMaterialStorage');
+
+    const { shader, bindsMaterial } = this.compileShader(
+      bits,
+      descriptor,
+      material,
+      undefined,
+      undefined,
+      undefined,
+      'merged',
+    );
+
+    if (bindsMaterial) shader.groups[MATERIAL_GROUP] = material._getMergedBindGroup();
+
+    return shader;
+  }
+
+  /**
+   * Binds the material a shader from {@link MaterialSystemGl#compileMaterialShader | compileMaterialShader}
+   * draws, as {@link MaterialSystemGpu#bindMaterial} describes
+   * @param shader - The shader `compileMaterialShader` returned
+   * @param material - The material to draw
+   */
+  public bindMaterial(shader: Shader, material: BaseMaterial3D): void {
+    const readsMaterial = !!shader.groups[MATERIAL_GROUP];
+    if (!readsMaterial) return;
+
+    const renderer = this._renderer;
+    const shaderSys = renderer.shader;
+
+    material._refreshTextureBindings();
+    shader.groups[MATERIAL_GROUP] = material._getMergedBindGroup();
+    shaderSys.bind(shader, true);
+
+    const location = shaderSys._getProgramData(shaderSys._activeProgram).uniformData.uMaterialRow?.location;
+    if (location !== undefined) renderer.gl.uniform1i(location, material._materialIndex);
+  }
+
+  /** @internal */
   public compileIsolatedShader(bits: ShaderBit[], template: ShaderBitTemplate, groups: ShaderGroups): Shader {
     const gl = compileGlslSource({ bits, template, useLocations: false });
     return Shader.from({ gl, groups, groupMap: gl.groupMap });
   }
 
   /**
-   * Appends the mesh's position, morph and skinning bits in the order they deform the vertex, and every bit
-   * added here joins the cache key. A shader whose bits read the material gets its layout bit. The bit's name
-   * and the form join the key, so the material is checked only when the shader compiles.
-   * Names the program by the key, so pixi's compile error log lists the bits.
+   * Lists the pipe's bits first, which bring its stores and its vertex stage, and its trailing bits last, after the
+   * descriptor's, as the mesh pipe's position, morph and skinning bits need. Every bit added here joins the cache
+   * key. A shader whose bits read the material gets its layout bit. The bit's name and the form join the key, so the
+   * material is checked only when the shader compiles. The pipe's plugins run after the material's and before the
+   * defaults, and don't join the key, as `MaterialSystemGpu.compileShader` says. Names the program by the key, so
+   * pixi's compile error log lists the bits
+   * @internal
    */
   public compileShader(
+    pipeBits: readonly ShaderBit[],
     descriptor: ShaderDescriptor,
-    mesh: Mesh3DData,
-    batch: Mesh3DBatch,
+    material: BaseMaterial3D,
+    pipeTrailingBits?: readonly ShaderBit[],
+    pipePlugins: readonly ShaderCompilerPlugin[] = [],
+    instanceLayout?: InstanceDataLayout,
     form: MaterialShaderForm = 'direct',
     glslOptions: CompileGlslSourceOptions = { useLocations: false },
   ): { shader: Shader; bindsMaterial: boolean } {
-    const finalBits: ShaderBit[] = [];
+    const finalBits: ShaderBit[] = [...pipeBits];
     let key = '';
+    for (let i = 0; i < pipeBits.length; i++) {
+      assertBitIdentity(pipeBits[i]);
+      key += `${pipeBits[i].name}|`;
+    }
     if (descriptor.includeGlobal ?? true) {
       finalBits.push(globalBitGl);
       key += `${globalBitGl.name}|`;
@@ -219,7 +287,7 @@ export class MaterialSystemGl {
     }
 
     const bits = descriptor.bitsGl;
-    const materialLayoutBit = mesh.material._materialLayoutBit;
+    const materialLayoutBit = material._materialLayoutBit;
     const readingBit = firstBitReadingMaterial(bits);
     const readsMaterial = readingBit >= 0;
     let readsUv1 = false;
@@ -230,32 +298,17 @@ export class MaterialSystemGl {
     }
     key += descriptor.keyGl;
 
-    const positionBit = getPositionBit(mesh.geometry.attributes.aPosition.format!);
-    assertBitIdentity(positionBit);
-    finalBits.push(positionBit);
-    key += `|${positionBit.name}`;
-
-    if (mesh._morph) {
-      if (mesh.geometry.hasMorphNormals) {
-        finalBits.push(morphTargetNormalBitGl);
-        key += '|morphN';
-      } else {
-        finalBits.push(morphTargetBitGl);
-        key += '|morph';
+    if (pipeTrailingBits) {
+      for (let i = 0; i < pipeTrailingBits.length; i++) {
+        assertBitIdentity(pipeTrailingBits[i]);
+        finalBits.push(pipeTrailingBits[i]);
+        key += `|${pipeTrailingBits[i].name}`;
       }
     }
 
-    if (mesh.skeleton) {
-      assertBitIdentity(skinningBitGl);
-      finalBits.push(skinningBitGl);
-      key += `|${skinningBitGl.name}`;
-    }
+    if (instanceLayout && readsInstanceData(finalBits)) key += `|inst:${instanceLayout.key}`;
 
-    if (batch.instanceStoreBuffer && readsInstanceData(finalBits)) {
-      key += `|inst:${batch.instanceStoreBuffer.layout.key}`;
-    }
-
-    const textureUvSets = readsMaterial && readsUv1 ? mesh.material._textureUvSets : undefined;
+    const textureUvSets = readsMaterial && readsUv1 ? material._textureUvSets : undefined;
     if (textureUvSets) key += `|uvSets:${textureUvSets.join('')}`;
 
     if (readsMaterial) key += `|${materialLayoutBit.name}|${form}`;
@@ -266,8 +319,8 @@ export class MaterialSystemGl {
       const gl = compileGlslSource({
         bits: finalBits,
         template: descriptor.template!,
-        extraPlugins: readsMaterial ? MATERIAL_PLUGINS[form] : undefined,
-        inputs: { instanceLayout: batch.instanceStoreBuffer?.layout, textureUvSets },
+        extraPlugins: [...(readsMaterial ? MATERIAL_PLUGINS[form] : []), ...pipePlugins],
+        inputs: { instanceLayout, textureUvSets },
         ...glslOptions,
         overrides: descriptor.overrides,
         outputLocations: descriptor.outputLocations,
@@ -277,8 +330,8 @@ export class MaterialSystemGl {
 
       if (readsMaterial) {
         const layout = getMaterialLayout(gl.bits);
-        validateMaterialTextureSlots(layout, mesh.material);
-        validateMaterialStruct(layout, mesh.material);
+        validateMaterialTextureSlots(layout, material);
+        validateMaterialStruct(layout, material);
       }
 
       const shader = Shader.from({
@@ -295,137 +348,59 @@ export class MaterialSystemGl {
   }
 
   /**
-   * Writes the mesh's shader, state and topology for `pass` into its pass entry, in place, since
-   * other code holds the entry; it drops the merged shader, which `ensureMergedShader` rebuilds
-   */
-  public ensurePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass, view3d: View3D): void {
-    const bit = pass.bit;
-    const material = mesh.material;
-    const materialEntry = material._passes[bit];
-    const ownDescriptor =
-      (materialEntry && materialEntry.shaderDescriptor) || (pass.descriptor && pass.descriptor.shaderDescriptor);
-    const level = pass.level;
-    const drawsAsPass = !!level || !!ownDescriptor;
-
-    if (!drawsAsPass && bit !== (material._passBit & RenderPassBit.MATERIAL_PASS_MASK)) return;
-
-    const passEntry = drawsAsPass ? pass.descriptor : undefined;
-    const state = (materialEntry && materialEntry.state) || (passEntry && passEntry.state) || material.state;
-    const topology =
-      (materialEntry && materialEntry.topology) ||
-      (passEntry && passEntry.topology) ||
-      material.topology ||
-      mesh.geometry.topology;
-    const viewShaderVersion = view3d._shaderVersion;
-    const cache = mesh._passCache[bit];
-
-    if (cache && !cache.isStaleFor(mesh, viewShaderVersion)) {
-      cache.state = state;
-      cache.topology = topology;
-
-      return;
-    }
-
-    if (ownDescriptor && !level && !ownDescriptor.template) {
-      throw new Error(
-        `[MaterialSystemGl] The '${pass.name}' pass draws ${material.constructor.name} with a shader that has no ` +
-          "template. Give the pass a `level`, such as 'shape', to draw it with the material's own bits, or " +
-          'give the shader a template of its own.',
-      );
-    }
-
-    const descriptor =
-      ownDescriptor && ownDescriptor.template
-        ? ownDescriptor
-        : this._passShaderDescriptor(mesh, pass, view3d, ownDescriptor);
-    const { shader, bindsMaterial } = this.compileShader(descriptor, mesh, batch);
-
-    if (cache) {
-      cache.shader = shader;
-      cache.mergedShader = null;
-      cache.state = state;
-      cache.topology = topology;
-      cache.bindsMaterial = bindsMaterial;
-      cache.claimBuiltFrom(mesh, viewShaderVersion);
-    } else {
-      (mesh._passCache[bit] = new MeshPassCache(shader, state, topology, bindsMaterial)).claimBuiltFrom(
-        mesh,
-        viewShaderVersion,
-      );
-    }
-  }
-
-  /** Call after `ensurePassShader` has built the mesh's entry for `pass` this frame */
-  public ensureMergedShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass, view3d: View3D): Shader {
-    const cache = mesh._passCache[pass.bit];
-    if (cache.mergedShader) return cache.mergedShader;
-
-    const materialEntry = mesh.material._passes[pass.bit];
-    const passEntry = pass.descriptor;
-    const ownDescriptor =
-      (materialEntry && materialEntry.shaderDescriptor) || (passEntry && passEntry.shaderDescriptor);
-
-    const descriptor =
-      ownDescriptor && ownDescriptor.template
-        ? ownDescriptor
-        : this._passShaderDescriptor(mesh, pass, view3d, ownDescriptor);
-    cache.mergedShader = this.compileShader(descriptor, mesh, batch, 'merged').shader;
-
-    return cache.mergedShader;
-  }
-
-  /**
    * Bits writing one slot run in list order: normal changes (flat shading, then the normal map), tint, billboard, the
-   * geometry's bits, the material's bits, `alphaOpaqueBit`, fog, tone mapping, then the pass's output bits.
-   * A pass's `level` then drops the bits above it, apart from the template's own. The pass's shader
-   * bits and the entry's `extraBits` go after, and are never dropped.
+   * geometry's bits, the material's bits, `alphaOpaqueBit`, fog, tone mapping, then the pass's output bits. A pass's
+   * `level` then drops the bits above it, apart from the template's own. The pass's shader bits and the entry's
+   * `extraBits` go after, and are never dropped. `materialRowBit` is how the drawing pipe's vertex stage learns the
+   * material's row. `inputs` picks the bits that read the pipe's attributes; an attribute it leaves out gets no bit,
+   * since the pipe's own vertex stage sets that local.
    * @returns `scratchDescriptor`, which the next call overwrites
+   * @internal
    */
-  private _passShaderDescriptor(
-    mesh: Mesh3DData,
+  public _passShaderDescriptor(
+    material: BaseMaterial3D,
     pass: RenderPass,
     view3d: View3D,
+    materialRowBit: ShaderBit,
     ownDescriptor?: ShaderDescriptor,
+    inputs?: MaterialShaderInputs,
   ): ShaderDescriptor {
-    const geo = mesh.geometry;
-    const material = mesh.material;
     const fogBit = material.fog ? view3d._fogBit : null;
     const toneBit = view3d._toneMappingBit;
-    const vertexColored = !!geo.attributes.aColor && material.vertexColors;
+    const vertexColored = !!inputs?.color && material.vertexColors;
     const colorSpaceBit = selectColorSpaceBit(material, toneBit, !!fogBit || vertexColored);
     const materialDescriptor = material.getPrimaryDescriptor(view3d);
 
-    const bitsGl: ShaderBit[] = [globalBitGl, layoutBit, instanceFetchMaterialBitGl, colorSpaceBit];
+    const bitsGl: ShaderBit[] = [globalBitGl, layoutBit, materialRowBit, colorSpaceBit];
     const templateBitCount = bitsGl.length;
 
-    if (geo.attributes.aNormal) bitsGl.push(normalBit);
-    const { aUV, aUV1 } = geo.attributes;
+    if (inputs?.normal) bitsGl.push(normalBit);
     const uvSets = material._textureUvSets;
-    if (aUV) bitsGl.push(getUvsBit(aUV.format!));
-    if (aUV1 && uvSets.includes(1)) bitsGl.push(getUvs1Bit(aUV1.format!));
+    if (inputs?.uv) bitsGl.push(getUvsBit(inputs.uv));
+    if (inputs?.uv1 && uvSets.includes(1)) bitsGl.push(getUvs1Bit(inputs.uv1));
     if (material.doubleSided) bitsGl.push(doubleSidedNormalBit);
     if (material.flatShading) bitsGl.push(flatShadingBit);
 
     const normalTexture = material.textures.normal;
-    const normalHasUvs = !!aUV || (!!aUV1 && uvSets[material._slotByName.normal] === 1);
+    const hasTangent = !!inputs?.tangent;
+    const normalHasUvs = !!inputs?.uv || (!!inputs?.uv1 && uvSets[material._slotByName.normal] === 1);
     if (normalTexture && normalTexture !== NORMAL_MAP && normalHasUvs) {
-      bitsGl.push(geo.attributes.aTangent ? tangentNormalMappingBit : normalMappingBit);
+      bitsGl.push(hasTangent ? tangentNormalMappingBit : normalMappingBit);
     }
 
     if (vertexColored) {
       bitsGl.push(vertexColorBit);
     }
 
-    const lit = mesh.material.lit;
+    const lit = material.lit;
 
-    if (mesh.billboardMode !== 'none') {
-      bitsGl.push(getMeshBillboardBit(mesh.billboardMode, lit));
+    if (inputs?.billboard) bitsGl.push(inputs.billboard);
+
+    const shapeBits = inputs?.shapeBits;
+    if (shapeBits) {
+      for (let i = 0; i < shapeBits.length; i++) bitsGl.push(shapeBits[i]);
     }
 
-    const geometryBits = geo.extraBits;
-    for (let i = 0; i < geometryBits.length; i++) bitsGl.push(geometryBits[i]);
-
-    const hasTangent = !!geo.attributes.aTangent;
     for (let i = 0; i < materialDescriptor.bitsGl.length; i++) {
       const bit = materialDescriptor.bitsGl[i];
       bitsGl.push(hasTangent ? anisotropyTangentVariant(bit) : bit);
@@ -441,7 +416,7 @@ export class MaterialSystemGl {
 
     if (lit) {
       bitsGl.push(
-        mesh.receiveShadow && view3d._hasShadows ? shadowBitsGl[view3d.shadowFilter] : noShadowBit,
+        inputs?.receiveShadow !== false && view3d._hasShadows ? shadowBitsGl[view3d.shadowFilter] : noShadowBit,
         decodeToLinearBit(toneBit !== null),
       );
     }
@@ -482,6 +457,7 @@ export class MaterialSystemGl {
     });
   }
 
+  /** @internal */
   public destroy(): void {
     if (this._destroyed) return;
     this._destroyed = true;
@@ -494,7 +470,7 @@ export class MaterialSystemGl {
 declare global {
   namespace PixiMixins {
     interface WebGLSystems {
-      /** The WebGL 3D material shader cache and the shared mesh batcher */
+      /** The 3D shader compiler; see {@link MaterialSystemGl} */
       material3d: MaterialSystemGl;
     }
   }

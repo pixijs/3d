@@ -18,14 +18,12 @@ const visit = (root: Container3D) => {
 };
 
 describe('updateTransformAndChildren3D — work-skipping by flag', () => {
-  it('visibility-only flip does NOT recompute world matrix or set _storeDirty', () => {
+  it('visibility-only flip does NOT recompute or publish the world matrix', () => {
     const root = new Container3D();
     const child = new Container3D();
     root.addChild(child);
 
     visit(root);
-    root._storeDirty = false;
-    child._storeDirty = false;
 
     const childWorldBefore = new Float32Array(child.worldTransform.elements as Float32Array);
     const childStoreSpy = vi.spyOn(child, '_storeWorldTransform');
@@ -39,8 +37,6 @@ describe('updateTransformAndChildren3D — work-skipping by flag', () => {
     expect(child.worldVisible).toBe(1);
 
     expect(Array.from(child.worldTransform.elements as Float32Array)).toEqual(Array.from(childWorldBefore));
-    expect(root._storeDirty).toBe(false);
-    expect(child._storeDirty).toBe(false);
     expect(childStoreSpy).not.toHaveBeenCalled();
   });
 
@@ -62,7 +58,6 @@ describe('updateTransformAndChildren3D — work-skipping by flag', () => {
     expect(childLocalSpy).not.toHaveBeenCalled();
     expect(child.worldTransform.elements[12]).toBe(5);
     expect(childStoreSpy).toHaveBeenCalledTimes(1);
-    expect(child._storeDirty).toBe(false);
   });
 });
 
@@ -130,7 +125,7 @@ describe('Mesh3D._storeWorldTransform — publishing the matrix from the transfo
     const mesh = makeMesh();
     view.root.addChild(mesh);
 
-    const store = view._sceneBatch.storeBuffer;
+    const store = view._meshPipe.sceneBatch.storeBuffer;
     const index = store.set(mesh);
     updateView3DTransforms(view);
     store.update();
@@ -152,7 +147,7 @@ describe('Mesh3D._storeWorldTransform — publishing the matrix from the transfo
     const viewA = new View3D({ width: 64, height: 64 });
     const survivor = makeMesh();
     viewA.root.addChild(survivor);
-    const oldIndex = viewA._sceneBatch.storeBuffer.set(survivor);
+    const oldIndex = viewA._meshPipe.sceneBatch.storeBuffer.set(survivor);
     expect(oldIndex).toBeGreaterThanOrEqual(0);
 
     viewA.destroy();
@@ -160,7 +155,7 @@ describe('Mesh3D._storeWorldTransform — publishing the matrix from the transfo
     expect(survivor.view3d).toBeNull();
 
     const viewB = new View3D({ width: 64, height: 64 });
-    const storeB = viewB._sceneBatch.storeBuffer;
+    const storeB = viewB._meshPipe.sceneBatch.storeBuffer;
     const resident = makeMesh();
     resident.position.set(1, 2, 3);
     viewB.root.addChild(resident);

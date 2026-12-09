@@ -1,11 +1,10 @@
-import { getApp } from '@test-utils';
+import { cullResultFor, getApp } from '@test-utils';
 import type { Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { Mesh3DBatch } from '~/core/batcher/Mesh3DBatch';
 import { MESH3D_SPHERE_STRIDE, Mesh3DDataStoreBuffer } from '~/core/buffers/Mesh3DDataStoreBuffer';
 import { cpuSubmissionLimit, gpuCull, transformFrustumToBatch } from '~/core/cull';
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Geometry3D } from '~/geometry/Geometry3D';
@@ -52,7 +51,7 @@ const morphedGeometry = (): Geometry3D => {
 function survivors(preference: 'webgl' | 'webgpu', view3d: View3D, batch: Mesh3DBatch): Set<number> {
   const list = batch.drawLists[RenderPassBit.OPAQUE];
   const gl = preference === 'webgl';
-  const result = gl ? null : (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(batch)!;
+  const result = gl ? null : cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], batch)!;
   const drawCalls = gl ? list.drawData.drawCalls : result!.indirectDrawData.drawCalls;
   const texels = gl ? list.glData.indexTexture!.data : result!.survivors.data;
   const kept = new Set<number>();
@@ -122,7 +121,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
           meshes.push(mesh);
         }
 
-        const store = view3d._sceneBatch.storeBuffer;
+        const store = view3d._meshPipe.sceneBatch.storeBuffer;
         const check = (label: string) => {
           app.render();
           for (const mesh of meshes) {
@@ -130,7 +129,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
           }
           const expected = expectedSurvivors(
             view3d,
-            view3d._sceneBatch,
+            view3d._meshPipe.sceneBatch,
             meshes.map((mesh) => ({
               row: mesh._storeIndex,
               visible: mesh.worldVisible !== 0,
@@ -139,7 +138,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
           );
           expect(expected.size, `${label}: some meshes in view, some out`).toBeGreaterThan(0);
           expect(expected.size).toBeLessThan(meshes.length);
-          expect(survivors(preference, view3d, view3d._sceneBatch), label).toEqual(expected);
+          expect(survivors(preference, view3d, view3d._meshPipe.sceneBatch), label).toEqual(expected);
         };
 
         check('first frame');
@@ -175,7 +174,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         const material = new Material3D();
         const geometry = morphedGeometry();
         const cube = new CubeGeometry();
-        const store = view3d._sceneBatch.storeBuffer;
+        const store = view3d._meshPipe.sceneBatch.storeBuffer;
 
         const plain = new Mesh3D({ geometry: cube, material });
         const swapped = new Mesh3D({ geometry: cube, material });
@@ -221,7 +220,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         app.stage.addChild(view3d);
         const material = new Material3D();
         const geometry = morphedGeometry();
-        const store = view3d._sceneBatch.storeBuffer;
+        const store = view3d._meshPipe.sceneBatch.storeBuffer;
 
         const plain = new Mesh3D({ geometry: new CubeGeometry(), material });
         const swapped = new Mesh3D({ geometry: new CubeGeometry(), material });
@@ -522,7 +521,7 @@ describe('bounding sphere gate', () => {
         meshes[3].scale.set(4, 1, 1);
         app.render();
 
-        const store = view3d._sceneBatch.storeBuffer;
+        const store = view3d._meshPipe.sceneBatch.storeBuffer;
         const gl = preference === 'webgl';
         const cpu = gl || cpuSubmissionLimit('forward') >= meshes.length;
         expect(
@@ -579,7 +578,7 @@ describe('bounding sphere gate', () => {
         }
         app.render();
 
-        const store = view3d._sceneBatch.storeBuffer;
+        const store = view3d._meshPipe.sceneBatch.storeBuffer;
         expect(store.writesSpheres).toBe(false);
 
         view3d.root.removeChild(meshes[0]);
@@ -599,12 +598,12 @@ describe('bounding sphere gate', () => {
 
         const expected = expectedSurvivors(
           view3d,
-          view3d._sceneBatch,
+          view3d._meshPipe.sceneBatch,
           meshes.map((mesh) => ({ row: mesh._storeIndex, visible: true, sphere: mesh.boundingSphere })),
         );
         expect(expected.size).toBeGreaterThan(0);
         expect(expected.size).toBeLessThan(meshes.length);
-        expect(survivors(preference, view3d, view3d._sceneBatch)).toEqual(expected);
+        expect(survivors(preference, view3d, view3d._meshPipe.sceneBatch)).toEqual(expected);
         material.destroy();
       } finally {
         app.destroy();

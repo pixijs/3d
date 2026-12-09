@@ -1,4 +1,4 @@
-import { getApp } from '@test-utils';
+import { cullResultFor, getApp } from '@test-utils';
 import type { Renderer } from 'pixi.js';
 import { Rectangle, RenderTexture } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -337,11 +337,11 @@ describe('camera per pass (webgpu records)', () => {
       app.render();
 
       const [main, inset] = view3d._graph.passes.filter((p) => p.name === 'opaque') as ForwardRenderPass[];
-      const batch = view3d._sceneBatch;
+      const batch = view3d._meshPipe.sceneBatch;
 
-      expect(main.cullResults.get(batch)).toBeDefined();
-      expect(inset.cullResults.get(batch)).toBeDefined();
-      expect(main.cullResults.get(batch)).not.toBe(inset.cullResults.get(batch));
+      expect(cullResultFor(view3d, main, batch)).toBeDefined();
+      expect(cullResultFor(view3d, inset, batch)).toBeDefined();
+      expect(cullResultFor(view3d, main, batch)).not.toBe(cullResultFor(view3d, inset, batch));
     } finally {
       app.destroy();
     }
@@ -362,20 +362,20 @@ describe('camera per pass (webgpu records)', () => {
       app.render();
 
       view3d.root.addChild(new Mesh3D({ geometry: new CubeGeometry(), material: new Material3D() }));
-      view3d._sceneBatch.invalidateDrawCaches();
+      view3d._meshPipe.sceneBatch.invalidateDrawCaches();
       const build = vi.spyOn(Mesh3DBatcher.prototype, 'render');
       app.render();
       const opaqueBuilds = build.mock.calls.filter(([options]) => options.passBit === RenderPassBit.OPAQUE).length;
       build.mockRestore();
 
       const passes = view3d._graph.passes.filter((p) => p.name === 'opaque') as ForwardRenderPass[];
-      const batch = view3d._sceneBatch;
+      const batch = view3d._meshPipe.sceneBatch;
       const list = batch.drawLists[RenderPassBit.OPAQUE];
 
       expect(passes).toHaveLength(3);
       expect(opaqueBuilds).toBe(1);
       for (const pass of passes) {
-        expect(pass.cullResults.get(batch)!.lastCommandListDirtyId, 'every pass synced to the one build').toBe(
+        expect(cullResultFor(view3d, pass, batch)!.lastCommandListDirtyId, 'every pass synced to the one build').toBe(
           list.commandList.dirtyId,
         );
       }
@@ -398,7 +398,7 @@ describe('camera per pass (webgpu records)', () => {
       app.stage.addChild(view3d);
       app.render();
 
-      const batch = view3d._sceneBatch;
+      const batch = view3d._meshPipe.sceneBatch;
       const list = batch.drawLists[RenderPassBit.OPAQUE];
       const resident = view3d.root.children.find((child): child is Mesh3D => child instanceof Mesh3D)!;
       const dirtyId = list.commandList.dirtyId;
@@ -419,7 +419,7 @@ describe('camera per pass (webgpu records)', () => {
       expect(list.commandList.dirtyId, 'no rebuild').toBe(dirtyId);
       expect(list.rangesDirtyId, 'the edit moved the ranges').toBeGreaterThan(rangesDirtyId);
       for (const pass of passes) {
-        const result = pass.cullResults.get(batch)!;
+        const result = cullResultFor(view3d, pass, batch)!;
         expect(result.lastCommandListDirtyId).toBe(list.commandList.dirtyId);
         expect(result.lastRangesDirtyId, 'every pass synced to the edit').toBe(list.rangesDirtyId);
       }

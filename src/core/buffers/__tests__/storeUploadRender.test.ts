@@ -155,7 +155,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 0, 255]);
 
         const store = materialStore(app);
-        const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
+        const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
         const commands = opaque.commands.slice(0, opaque.count);
         expect(
           commands.filter((cmd) => cmd.batchBindGroup === right._getBindGroup()).length,
@@ -191,13 +191,13 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
         expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 0, 255]);
 
-        const meshVersion = view3d._sceneBatch.storeBuffer.bufferVersion;
+        const meshVersion = view3d._meshPipe.sceneBatch.storeBuffer.bufferVersion;
         const materialVersion = materialStore(app).bufferVersion;
         addOffscreen(view3d, materialStore(app));
         right.baseColor = 0x00ff00;
         pixels = await renderFrame(app);
 
-        expect(view3d._sceneBatch.storeBuffer.bufferVersion).toBeGreaterThan(meshVersion);
+        expect(view3d._meshPipe.sceneBatch.storeBuffer.bufferVersion).toBeGreaterThan(meshVersion);
         expect(materialStore(app).bufferVersion).toBeGreaterThan(materialVersion);
         expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
         expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 255, 0]);
@@ -298,10 +298,10 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const second = skinnedQuad(300, 0x0000ff);
         second.position.set(1.2, 0, 0);
         view3d.root.addChild(second);
-        const version = view3d._bonePit.bufferVersion;
+        const version = view3d._meshPipe.bonePit.bufferVersion;
         pixels = await renderFrame(app);
 
-        expect(view3d._bonePit.bufferVersion).toBeGreaterThan(version);
+        expect(view3d._meshPipe.bonePit.bufferVersion).toBeGreaterThan(version);
         expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
         expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 0, 255]);
 
@@ -678,7 +678,7 @@ describe('store uploads are partial (webgl)', () => {
       app.stage.addChild(view3d);
       const { right } = mergedRun(view3d);
       app.render();
-      expect(view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList.count, 'one merged draw').toBe(1);
+      expect(view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList.count, 'one merged draw').toBe(1);
 
       const gl = app.renderer.gl;
       const sub = vi.spyOn(gl, 'texSubImage2D');

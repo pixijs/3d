@@ -32,7 +32,11 @@ function warnUnusedSlots(templateSource: string, result: Record<string, string>)
   }
 }
 
-/** @internal */
+/**
+ * Fills each stage's slots from the bits' code. A template with a vertex stage of its own takes no pipe's, so a
+ * bit's `vertex.source` is dropped for it without the warning an unused slot gets
+ * @internal
+ */
 export const wgslStageSlotsPlugin: ShaderCompilerPlugin = {
   collectData(context) {
     context.data.vertexSlots = collectSlotCode(context.bits, 'gpu', 'vertex');
@@ -45,6 +49,8 @@ export const wgslStageSlotsPlugin: ShaderCompilerPlugin = {
     for (const [slotName, code] of Object.entries(context.data.vertexSlots!)) {
       result[prefixSlotName('vertex', slotName)] = code.join('\n');
     }
+
+    if (!context.templateString.includes('{{vertexSource}}')) delete result.vertexSource;
 
     for (const [slotName, code] of Object.entries(context.data.fragmentSlots!)) {
       result[prefixSlotName('fragment', slotName)] = code.join('\n');

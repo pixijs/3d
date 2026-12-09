@@ -132,13 +132,13 @@ describe('Mesh3D placeholders', () => {
 
       try {
         mesh.geometry = morphTriangle(2);
-        expect(view._morphedMeshes.items).toContain(mesh);
+        expect(view._meshPipe.morphedMeshes.items).toContain(mesh);
 
         mesh.geometry = morphTriangle(3);
-        expect(view._morphedMeshes.items, 'a new morph keeps its place').toContain(mesh);
+        expect(view._meshPipe.morphedMeshes.items, 'a new morph keeps its place').toContain(mesh);
 
         mesh.geometry = Geometry3D.EMPTY;
-        expect(view._morphedMeshes.items).not.toContain(mesh);
+        expect(view._meshPipe.morphedMeshes.items).not.toContain(mesh);
       } finally {
         view.destroy();
       }
@@ -190,7 +190,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         const drawn = await renderDrawnPixels(app);
 
-        expect(Object.keys(view3d._sceneBatch.drawLists), 'no pass draw list was ever made').toEqual([]);
+        expect(Object.keys(view3d._meshPipe.sceneBatch.drawLists), 'no pass draw list was ever made').toEqual([]);
         expect(shaderCount(app)).toBe(0);
         for (const mesh of [bare, geometryOnly, materialOnly]) expect(mesh._storeIndex).toBe(-1);
         expect(Geometry3D.EMPTY._geometryAtlasAllocation).toBeNull();
@@ -244,7 +244,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         mesh.geometry = Geometry3D.EMPTY;
         expect(await renderDrawnPixels(app)).toBe(0);
-        expect(view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE].view.count).toBe(0);
+        expect(view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].view.count).toBe(0);
       } finally {
         app.destroy();
       }
@@ -256,7 +256,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       const outline = passBitRegistry.getOrAllocate('outline');
       const counts = (): number[] =>
         [RenderPassBit.OPAQUE, RenderPassBit.SHADOW, outline].map(
-          (bit) => view3d._sceneBatch.drawLists[bit]?.view.count ?? 0,
+          (bit) => view3d._meshPipe.sceneBatch.drawLists[bit]?.view.count ?? 0,
         );
 
       try {
@@ -312,8 +312,10 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         const morph = mesh._morph!;
         const lane =
-          view3d._sceneBatch.storeBuffer.u32Data[mesh._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_MORPH_WEIGHT];
-        const morphStore = app.renderer.renderPipes.view3d._morphStoreBuffer;
+          view3d._meshPipe.sceneBatch.storeBuffer.u32Data[
+            mesh._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_MORPH_WEIGHT
+          ];
+        const morphStore = app.renderer.renderPipes.view3d.meshShared!.morphStoreBuffer;
 
         expect(morph._slot).toBeGreaterThanOrEqual(0);
         expect(lane).toBe(morph._weightIndex);
@@ -326,7 +328,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect(mesh._morph).toBeUndefined();
         expect(morph._slot).toBe(-1);
         expect(morph._store).toBeNull();
-        expect(view3d._morphedMeshes.items).not.toContain(mesh);
+        expect(view3d._meshPipe.morphedMeshes.items).not.toContain(mesh);
       } finally {
         app.destroy();
       }

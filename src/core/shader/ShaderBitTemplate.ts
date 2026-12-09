@@ -43,7 +43,7 @@ export interface ResolvedBindGroup {
  * @example
  * ```ts
  * const pbrTemplate: ShaderBitTemplate = {
- *   bindGroups: [{ name: "global", ubo: true }, "camera", "batch"],
+ *   bindGroups: [{ name: "global", ubo: true }, "camera", "pipe", "batch"],
  *   gpu: `
  *     {{header}}
  *     @vertex fn mainVertex(input: VertexInput) -> VertexOutput {
@@ -78,9 +78,11 @@ export interface ShaderBitTemplate {
   /**
    * The bind groups the shader binds, in `@group` index order
    *
-   * A template that draws meshes lists `global` then `camera`, since the engine binds those by
-   * index, and a material's template adds `batch` after them for the material's data. List
-   * `global` as `{ name: 'global', ubo: true }` wherever it appears, or the compile throws.
+   * A template that draws meshes lists `global`, `camera` and `pipe` in that order, since the
+   * engine binds them by index, and a material's template adds `batch` after them for the
+   * material's data. `pipe` holds the mesh data the vertex stage reads, and a mesh template that
+   * leaves it out throws at compile. List `global` as `{ name: 'global', ubo: true }` wherever it
+   * appears, or the compile throws.
    */
   readonly bindGroups: readonly TemplateBindGroup[];
 

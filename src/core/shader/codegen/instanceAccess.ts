@@ -55,6 +55,21 @@ function collectStageReads(
   }
 }
 
+/**
+ * Throws for a bit that reads instance data in a shader compiled for a pipe from outside, which has no instance
+ * reader: only the mesh pipe passes one
+ * @internal
+ */
+export function assertNoInstanceReads(bits: readonly ShaderBit[]): void {
+  const reader = bits.find((bit) => bit.bindings?.instance);
+  if (!reader) return;
+
+  throw new Error(
+    `[instanceData] Bit "${reader.name}" reads instance data, but only the mesh pipe reads it. ` +
+      `Draw it as a BatchedMesh3D slot and declare the fields in the batch's instanceData option.`,
+  );
+}
+
 /** @internal */
 export function resolveInstanceAccess(
   bits: readonly ShaderBit[],
@@ -99,32 +114,45 @@ export function resolveInstanceAccess(
   collectStageReads(bits, platform, 'vertex', declared, loaded);
 
   const access: InstanceAccess = { layout, loaded, varyings: [...fragment] };
-  assertInstanceSlots(template, platform, access);
+  assertInstanceSlots(bits, template, platform, access);
 
   return access;
 }
 
 /**
  * Without this check, a missing slot drops the access code and the compile fails at the first
- * `instance.<field>` with no hint why
+ * `instance.<field>` with no hint why. The vertex slot may sit in a bit's `vertex.source`, when the template
+ * has the hole that source fills
  */
-function assertInstanceSlots(template: ShaderBitTemplate, platform: 'gl' | 'gpu', access: InstanceAccess): void {
+function assertInstanceSlots(
+  bits: readonly ShaderBit[],
+  template: ShaderBitTemplate,
+  platform: 'gl' | 'gpu',
+  access: InstanceAccess,
+): void {
   const fragmentReads = access.varyings.length > 0;
+  let vertex = (platform === 'gpu' ? template.gpu : template.gl?.vertex) ?? '';
   let missing: string | null = null;
 
+  if (vertex.includes(platform === 'gpu' ? '{{vertexSource}}' : '{{source}}')) {
+    for (const bit of bits) vertex += bit[platform]?.vertex?.source ?? '';
+  }
+
   if (platform === 'gpu') {
-    const source = template.gpu ?? '';
-    if (!source.includes('{{vertexStoreAccess}}')) missing = '{{vertexStoreAccess}}';
-    else if (fragmentReads && !source.includes('{{fragmentStoreAccess}}')) missing = '{{fragmentStoreAccess}}';
-  } else if (!template.gl?.vertex.includes('{{storeAccess}}')) {
-    missing = '{{storeAccess}} in its vertex source';
-  } else if (fragmentReads && !template.gl.fragment.includes('{{storeAccess}}')) {
+    if (!vertex.includes('{{vertexStoreAccess}}'))
+      missing = "{{vertexStoreAccess}} in its template or its pipe's vertex bit";
+    else if (fragmentReads && !template.gpu!.includes('{{fragmentStoreAccess}}')) {
+      missing = '{{fragmentStoreAccess}} in its template';
+    }
+  } else if (!vertex.includes('{{storeAccess}}')) {
+    missing = "{{storeAccess}} in its vertex source, the template's or its pipe's vertex bit's";
+  } else if (fragmentReads && !template.gl!.fragment.includes('{{storeAccess}}')) {
     missing = '{{storeAccess}} in its fragment source';
   }
 
   if (missing) {
     throw new Error(
-      `[instanceData] A bit reads instance data, but the shader template has no ${missing}. ` +
+      `[instanceData] A bit reads instance data, but the shader has no ${missing}. ` +
         `Add the slot where the draw's store row is in scope, or use the material's own template.`,
     );
   }

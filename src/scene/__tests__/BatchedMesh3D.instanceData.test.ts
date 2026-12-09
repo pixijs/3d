@@ -3,11 +3,15 @@ import { ShaderStage } from 'pixi.js';
 import type { Renderer, Shader, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PIPE_GROUP } from '~/core/batcher/batchConstants';
 import { createInstanceDataLayout } from '~/core/batcher/instanceDataLayout';
 import { EMPTY_BUFFER_RESOURCE } from '~/core/buffers/emptyBufferResource';
 import type { InstanceDataStoreBuffer } from '~/core/buffers/InstanceDataStoreBuffer';
+import { meshPipeBitsGl, meshPipePluginsGl, meshPipeTrailingBitsGl } from '~/core/gl/shader/meshPipeBitGl';
 import { GPU_VISIBILITY_MIN } from '~/core/gpu/cull';
+import { meshPipeBitsGpu, meshPipePluginsGpu, meshPipeTrailingBitsGpu } from '~/core/gpu/shader/meshPipeBitGpu';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
+import type { RenderSession } from '~/core/render-passes/RenderSession';
 import { instanceFetchBitGl } from '~/core/shader/bits/instanceFetchBitGl';
 import { resolveInstanceAccess } from '~/core/shader/codegen/instanceAccess';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
@@ -122,10 +126,10 @@ const INSTANCE_BINDING = {
   webgl: { name: 'uInstanceStoreTexture', meshStore: 'uMeshStoreTexture' },
 } as const;
 
-function globalBindings(shader: Shader): Record<number, string | undefined> {
-  if (!shader.gpuProgram) return { ...shader._uniformBindMap[0] };
+function pipeBindings(shader: Shader): Record<number, string | undefined> {
+  if (!shader.gpuProgram) return { ...shader._uniformBindMap[PIPE_GROUP] };
 
-  return Object.fromEntries(Object.entries(shader.gpuProgram.layout[0]).map(([name, index]) => [index, name]));
+  return Object.fromEntries(Object.entries(shader.gpuProgram.layout[PIPE_GROUP]).map(([name, index]) => [index, name]));
 }
 
 function fragmentCode(shader: Shader): string {
@@ -163,7 +167,7 @@ const customPassBit: ShaderBit = {
 
 function customTemplate(slots: boolean): ShaderBitTemplate {
   return {
-    bindGroups: [{ name: 'global', ubo: true }, 'camera'],
+    bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe'],
     gpu: /* wgsl */ `
 {{header}}
 {{vertexHeader}}
@@ -352,7 +356,7 @@ describe('BatchedMesh3D instance data (CPU)', () => {
     const view3d = new View3D({ toneMapping: 'none', width: 8, height: 8 });
 
     expect(plain.batch.instanceStoreBuffer).toBe(null);
-    expect(view3d._sceneBatch.instanceStoreBuffer).toBe(null);
+    expect(view3d._meshPipe.sceneBatch.instanceStoreBuffer).toBe(null);
     expect(() => new BatchedMesh3D({ size: 4, instanceData: {} })).toThrow(/no fields declared/);
 
     plain.destroy();
@@ -615,6 +619,29 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       }
     });
 
+    it('throws when a pipe from outside compiles a material that reads instance data, naming the bit', async () => {
+      const app = await getApp<Renderer>({ id: `batched-instance-outside-pipe-${preference}`, appOptions });
+
+      try {
+        const view3d = createView();
+        view3d.root.addChild(new Mesh3D({ geometry: new CubeGeometry(), material: new FlatMaterial() }));
+        app.stage.addChild(view3d);
+        await renderFrame(app);
+
+        const material = new FlatMaterial({ extraBits: [tintBit] });
+        const session = { view3d } as unknown as RenderSession;
+        const { material3d } = app.renderer as WebGLRenderer | WebGPURenderer;
+
+        expect(() => material3d.compileMaterialShader(material, RenderPassBit.OPAQUE, session, [])).toThrow(
+          /"testInstanceTint" reads instance data, but only the mesh pipe reads it/,
+        );
+
+        view3d.destroy({ children: true });
+      } finally {
+        app.destroy();
+      }
+    });
+
     it('throws when a bit reads instance data the mesh does not have, naming the bit', async () => {
       const app = await getApp<Renderer>({ id: `batched-instance-errors-${preference}`, appOptions });
 
@@ -705,18 +732,16 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         expect(coloursAcross(await renderFrame(app))).toEqual(['100', '010', '100']);
         expect(gpuCopies(store)).toBe(1);
 
-        const { globalBindGroup } = view3d._gpuData[app.renderer.uid];
+        const pipeBindGroup = view3d._meshPipe.backend!.bindGroup;
         const bound = preference === 'webgpu' ? store.bufferResource : store.texture.source;
-        expect(globalBindGroup.getResource(name), 'the doomed batch drew last, so the group holds its store').toBe(
-          bound,
-        );
+        expect(pipeBindGroup.getResource(name), 'the doomed batch drew last, so the group holds its store').toBe(bound);
 
         destroyQuietly(doomed);
 
         expect(gpuCopies(store)).toBe(0);
         expect(store.data).toBe(null);
         expect(doomed.batch.instanceStoreBuffer).toBe(null);
-        expect(globalBindGroup.getResource(name), 'the bind group let go of the dead store').not.toBe(bound);
+        expect(pipeBindGroup.getResource(name), 'the bind group let go of the dead store').not.toBe(bound);
 
         expect(coloursAcross(await renderFrame(app))).toEqual(['100', '100']);
 
@@ -738,24 +763,24 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         view3d.root.addChild(reading, plain);
         app.stage.addChild(view3d);
 
-        expect(coloursIn(await renderFrame(app)), 'both batches draw from the one global group').toEqual(
+        expect(coloursIn(await renderFrame(app)), 'both batches draw from the one pipe group').toEqual(
           new Set(['111']),
         );
 
         const { name, meshStore } = INSTANCE_BINDING[preference];
-        const { globalBindGroup } = view3d._gpuData[app.renderer.uid];
-        const names = Object.values(globalBindings(shaderOf(reading)));
-        const plainNames = Object.values(globalBindings(shaderOf(plain)));
+        const pipeBindGroup = view3d._meshPipe.backend!.bindGroup;
+        const names = Object.values(pipeBindings(shaderOf(reading)));
+        const plainNames = Object.values(pipeBindings(shaderOf(plain)));
 
         expect(names).toContain(name);
         expect(names).toContain(meshStore);
         expect(plainNames, 'a shader that reads no instance data has no such binding').not.toContain(name);
-        expect(Object.keys(globalBindGroup.layout!), 'the group names every binding either shader declares').toEqual(
+        expect(Object.keys(pipeBindGroup.layout!), 'the group names every binding either shader declares').toEqual(
           expect.arrayContaining(names),
         );
 
-        const entry = shaderOf(reading).gpuProgram?.gpuLayout[0].find(
-          (e) => e.binding === shaderOf(reading).gpuProgram.layout[0][name],
+        const entry = shaderOf(reading).gpuProgram?.gpuLayout[PIPE_GROUP].find(
+          (e) => e.binding === shaderOf(reading).gpuProgram.layout[PIPE_GROUP][name],
         );
         expect(entry?.visibility, 'WebGPU shows the store to the vertex stage alone').toBe(
           preference === 'webgpu' ? ShaderStage.VERTEX : undefined,
@@ -765,7 +790,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         );
 
         expect(
-          globalBindGroup.getResource(name),
+          pipeBindGroup.getResource(name),
           'the plain batch bound last, so the binding went back to the placeholder',
         ).toBe(preference === 'webgpu' ? EMPTY_BUFFER_RESOURCE : UINT_EMPTY.source);
 
@@ -773,7 +798,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         reading.batch.invalidateDrawCaches();
         await renderFrame(app);
         const store = reading.batch.instanceStoreBuffer!;
-        expect(globalBindGroup.getResource(name), 'bound alone, the reading batch leaves its own store there').toBe(
+        expect(pipeBindGroup.getResource(name), 'bound alone, the reading batch leaves its own store there').toBe(
           preference === 'webgpu' ? store.bufferResource : store.texture.source,
         );
 
@@ -800,7 +825,14 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
         const { material3d } = app.renderer as unknown as {
           material3d: {
-            compileShader(descriptor: ShaderDescriptor, mesh: unknown, batch: unknown): { shader: Shader };
+            compileShader(
+              pipeBits: readonly ShaderBit[],
+              descriptor: ShaderDescriptor,
+              material: unknown,
+              pipeTrailingBits: readonly ShaderBit[],
+              pipePlugins: readonly unknown[],
+              instanceLayout: unknown,
+            ): { shader: Shader };
           };
         };
         const descriptor = (slots: boolean): ShaderDescriptor =>
@@ -810,7 +842,18 @@ for (const preference of ['webgl', 'webgpu'] as const) {
             template: customTemplate(slots),
           });
 
-        const { shader } = material3d.compileShader(descriptor(true), batched.batch.items[0], batched.batch);
+        const item = batched.batch.items[0];
+        const compile = (slots: boolean): { shader: Shader } =>
+          material3d.compileShader(
+            preference === 'webgpu' ? meshPipeBitsGpu : meshPipeBitsGl,
+            descriptor(slots),
+            material,
+            preference === 'webgpu' ? meshPipeTrailingBitsGpu(item) : meshPipeTrailingBitsGl(item),
+            preference === 'webgpu' ? meshPipePluginsGpu : meshPipePluginsGl,
+            batched.batch.instanceStoreBuffer!.layout,
+          );
+
+        const { shader } = compile(true);
 
         let compileLog: string;
         if (shader.gpuProgram) {
@@ -830,7 +873,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
             : 'Instance instance = getInstance(renderInstance.x);',
         );
 
-        expect(() => material3d.compileShader(descriptor(false), batched.batch.items[0], batched.batch)).toThrow(
+        expect(() => compile(false)).toThrow(
           preference === 'webgpu' ? /no \{\{vertexStoreAccess\}\}/ : /no \{\{storeAccess\}\} in its vertex source/,
         );
 

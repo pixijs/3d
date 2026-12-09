@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pipes: before and after</title>
+    <style>
+      :root {
+        --bg: #f7f6f2;
+        --card: #ffffff;
+        --ink: #1d2126;
+        --soft: #5d6670;
+        --line: #d9d6cd;
+        --accent: #c2410c;
+        --accent-bg: #fff1e8;
+        --later: #6d5bd0;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #15181c;
+          --card: #1e2227;
+          --ink: #e8e6e1;
+          --soft: #9aa3ad;
+          --line: #343a42;
+          --accent: #fb923c;
+          --accent-bg: #3a2414;
+          --later: #a99bf5;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px 16px 48px;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+      }
+      main,
+      header {
+        max-width: 1080px;
+        margin: 0 auto;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 26px;
+      }
+      h2 {
+        margin: 36px 0 4px;
+        font-size: 18px;
+      }
+      p {
+        margin: 4px 0 12px;
+        color: var(--soft);
+        max-width: 72ch;
+      }
+      a {
+        color: var(--accent);
+      }
+      code {
+        font:
+          13px ui-monospace,
+          Menlo,
+          monospace;
+      }
+      .toggle {
+        display: inline-flex;
+        margin: 12px 0 0;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .toggle button {
+        padding: 6px 14px;
+        border: 0;
+        background: var(--card);
+        color: var(--ink);
+        font: inherit;
+        cursor: pointer;
+      }
+      .toggle button[aria-pressed='true'] {
+        background: var(--ink);
+        color: var(--bg);
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+      body[data-view='before'] .pair,
+      body[data-view='after'] .pair {
+        grid-template-columns: 1fr;
+      }
+      body[data-view='before'] .after,
+      body[data-view='after'] .before {
+        display: none;
+      }
+      @media (max-width: 760px) {
+        .pair {
+          grid-template-columns: 1fr;
+        }
+      }
+      .card {
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--card);
+      }
+      .tag {
+        display: inline-block;
+        margin-bottom: 10px;
+        font-size: 12px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--soft);
+      }
+      .group {
+        display: grid;
+        grid-template-columns: 124px 1fr;
+        gap: 10px;
+        padding: 8px 0;
+        border-top: 1px solid var(--line);
+      }
+      .group:first-of-type {
+        border-top: 0;
+      }
+      .group b {
+        font-weight: 600;
+      }
+      .group small {
+        display: block;
+        color: var(--soft);
+      }
+      .chip {
+        display: inline-block;
+        margin: 2px 4px 2px 0;
+        padding: 1px 8px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        font:
+          12px ui-monospace,
+          Menlo,
+          monospace;
+        white-space: nowrap;
+      }
+      .moved {
+        border-color: var(--accent);
+        background: var(--accent-bg);
+        color: var(--accent);
+      }
+      .empty {
+        color: var(--soft);
+        font-style: italic;
+      }
+      .note {
+        margin: 8px 0 0;
+        font-size: 13px;
+      }
+      .flow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin: 6px 0;
+      }
+      .box {
+        padding: 5px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        font:
+          12px ui-monospace,
+          Menlo,
+          monospace;
+      }
+      .box.new {
+        border-color: var(--accent);
+        background: var(--accent-bg);
+        color: var(--accent);
+      }
+      .box.later {
+        border-style: dashed;
+        border-color: var(--later);
+        color: var(--later);
+      }
+      .arrow {
+        color: var(--soft);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+      }
+      th,
+      td {
+        padding: 7px 10px;
+        border-top: 1px solid var(--line);
+        text-align: left;
+        vertical-align: top;
+        font-size: 14px;
+      }
+      th {
+        border-top: 0;
+        font-size: 12px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--soft);
+      }
+      body[data-view='before'] .col-after,
+      body[data-view='after'] .col-before {
+        display: none;
+      }
+      tr.later td {
+        color: var(--later);
+        border-top-style: dashed;
+      }
+      .mode {
+        display: inline-block;
+        padding: 0 7px;
+        border-radius: 4px;
+        background: var(--accent-bg);
+        color: var(--accent);
+        font:
+          12px ui-monospace,
+          Menlo,
+          monospace;
+      }
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        gap: 12px;
+      }
+      .steps .card b {
+        display: block;
+      }
+      .steps ul {
+        margin: 6px 0 0;
+        padding-left: 18px;
+        font-size: 14px;
+      }
+      .card.later {
+        border-style: dashed;
+        border-color: var(--later);
+      }
+      .gate {
+        margin-top: 12px;
+        border-color: var(--accent);
+      }
+    </style>
+  </head>
+  <body data-view="both">
+    <header>
+      <h1>Pipes</h1>
+      <p>
+        The mesh draw path gets one owner behind one interface. No feature is added and no pixel changes. The full text
+        is in <a href="pipes.md">pipes.md</a>, the checklist in <a href="pipes-TODO.md">pipes-TODO.md</a>.
+      </p>
+      <div class="toggle" role="group" aria-label="Which state to show">
+        <button data-set="before">Before</button>
+        <button data-set="both">Side by side</button>
+        <button data-set="after">After</button>
+      </div>
+    </header>
+
+    <main>
+      <h2>1. Bind groups of a mesh draw</h2>
+      <p>
+        Six vertex storage buffers leave group 0 for a group the pipe owns. The material group moves last, because a
+        draw that reads no material binds nothing there. Orange marks what moves.
+      </p>
+      <div class="pair">
+        <div class="card before">
+          <span class="tag">Before</span>
+          <div class="group">
+            <div><b>0</b> <code>global</code><small>rewritten per batch</small></div>
+            <div>
+              <span class="chip">global block: lights, fog, exposure, uShadowData</span>
+              <span class="chip">environment</span><span class="chip">BRDF LUT</span>
+              <span class="chip">uShadowMap</span><span class="chip">opaque copies</span>
+              <span class="chip">uMaterialStorage</span><br />
+              <span class="chip moved">uRenderableStorage</span>
+              <span class="chip moved">uRenderableInstanceStorage</span>
+              <span class="chip moved">uInstanceStorage</span><span class="chip moved">uBonePitStorage</span>
+              <span class="chip moved">uMorphStorage</span><span class="chip moved">uGeometryStorage</span>
+            </div>
+          </div>
+          <div class="group">
+            <div><b>1</b> <code>camera</code></div>
+            <div><span class="chip">camera or shadow cascade matrices</span><span class="chip">light tiles</span></div>
+          </div>
+          <div class="group">
+            <div><b>2</b> <code>batch</code><small>optional</small></div>
+            <div><span class="chip">material textures and samplers</span><span class="chip">material row</span></div>
+          </div>
+          <div class="group">
+            <div><b>3</b></div>
+            <div class="empty">unused by mesh draws</div>
+          </div>
+          <p class="note">Sky and fullscreen shaders also declare five of the six, and read none.</p>
+        </div>
+
+        <div class="card after">
+          <span class="tag">After</span>
+          <div class="group">
+            <div><b>0</b> <code>global</code><small>no write per batch</small></div>
+            <div>
+              <span class="chip">global block: lights, fog, exposure, uShadowData</span>
+              <span class="chip">environment</span><span class="chip">BRDF LUT</span>
+              <span class="chip">uShadowMap</span><span class="chip">opaque copies</span>
+              <span class="chip">uMaterialStorage</span>
+            </div>
+          </div>
+          <div class="group">
+            <div><b>1</b> <code>camera</code></div>
+            <div><span class="chip">camera or shadow cascade matrices</span><span class="chip">light tiles</span></div>
+          </div>
+          <div class="group">
+            <div><b>2</b> <code>pipe</code><small>PIPE_GROUP, per batch</small></div>
+            <div>
+              <span class="chip moved">uRenderableStorage</span>
+              <span class="chip moved">uRenderableInstanceStorage</span>
+              <span class="chip moved">uInstanceStorage</span><span class="chip moved">uBonePitStorage</span>
+              <span class="chip moved">uMorphStorage</span><span class="chip moved">uGeometryStorage</span>
+            </div>
+          </div>
+          <div class="group">
+            <div><b>3</b> <code>batch</code><small>MATERIAL_GROUP, optional</small></div>
+            <div><span class="chip">material textures and samplers</span><span class="chip">material row</span></div>
+          </div>
+          <p class="note">Sky and fullscreen shaders declare no storage buffer. A later pipe starts at zero.</p>
+        </div>
+      </div>
+      <p class="note">
+        pixi leaves two device limits at the WebGPU default: maxBindGroups 4 and maxStorageBuffersPerShaderStage 8. A
+        mesh shader uses 5 or 6 of the 8 in its vertex stage, and 7 once #50 is ported. The count is per stage across
+        all groups, so the move itself frees nothing for meshes. On WebGL the six are textures and a group is only the
+        object that holds a slot.
+      </p>
+
+      <h2>2. How passes reach the draws</h2>
+      <p>A caller names a mode bit and loops the view's pipes. It skips a pipe whose modes lack that bit.</p>
+      <div class="pair">
+        <div class="card before">
+          <span class="tag">Before</span>
+          <div class="flow">
+            <span class="box">ForwardRenderPass</span><span class="arrow">&rarr;</span>
+            <span class="box">View3DPipe.renderForward</span><span class="arrow">&rarr;</span>
+            <span class="box">renderForwardBatchesGpu / Gl</span><span class="arrow">&rarr;</span>
+            <span class="box">batcher</span>
+          </div>
+          <div class="flow">
+            <span class="box">ShadowRenderPassGpu / Gl</span><span class="arrow">&rarr;</span>
+            <span class="box">own loop over _meshBatches</span><span class="arrow">&rarr;</span>
+            <span class="box">batcher</span>
+          </div>
+          <div class="flow">
+            <span class="box">updateView3DScene</span><span class="arrow">&rarr;</span>
+            <span class="box">mesh stores, pass shaders, list edits</span>
+          </div>
+          <p class="note">Three callers, no owner. The shadow pass reaches into the batches itself.</p>
+        </div>
+
+        <div class="card after">
+          <span class="tag">After</span>
+          <div class="flow">
+            <span class="box">ForwardRenderPass</span><span class="arrow">&rarr;</span>
+            <span class="box">View3DPipe.renderForward</span><span class="mode">SHADED</span
+            ><span class="arrow">&rarr;</span>
+            <span class="box new">view3d._pipes</span>
+          </div>
+          <div class="flow">
+            <span class="box">Shadow pass, per cascade</span><span class="mode">DEPTH</span
+            ><span class="arrow">&rarr;</span>
+            <span class="box new">view3d._pipes</span>
+          </div>
+          <div class="flow">
+            <span class="box new">DrawPipe</span><span class="arrow">=</span> <span class="box new">update</span
+            ><span class="box new">prepare(PipeDrawOptions)</span><span class="box new">draw(PipeDrawOptions)</span>
+          </div>
+          <div class="flow">
+            <span class="box new">MeshPipeGpu / MeshPipeGl</span><span class="mode">DEPTH</span
+            ><span class="mode">SHADED</span><span class="arrow">&rarr;</span>
+            <span class="box">batcher, DrawList, CullResults</span>
+          </div>
+          <div class="flow">
+            <span class="box later">grass</span><span class="box later">static meshes</span
+            ><span class="box later">meshlets</span>
+          </div>
+          <p class="note">
+            A mode is one bit of <code>DrawModeBit</code> and names the targets a draw writes. <code>DEPTH</code> is
+            depth only. <code>SHADED</code> is colour, the pass's scene outputs and depth. A pipe's
+            <code>modes</code> is a number, and a caller tests <code>pipe.modes &amp; mode</code>.
+            <code>RenderPass.level</code> still says how much of the material runs. <code>renderForward</code> stays
+            where custom passes and tests call it, so step 2 breaks nothing public.
+          </p>
+        </div>
+      </div>
+
+      <h2>3. One frame</h2>
+      <p>The order of work does not change. What changes is who does the mesh part of each row.</p>
+      <table>
+        <tr>
+          <th>Step</th>
+          <th class="col-before">Before</th>
+          <th class="col-after">After</th>
+        </tr>
+        <tr>
+          <td>Empty view check</td>
+          <td class="col-before">Return early when no mesh or batch is attached</td>
+          <td class="col-after">Unchanged. It runs before any draw list exists.</td>
+        </tr>
+        <tr>
+          <td>Scene update</td>
+          <td class="col-before">Transforms and camera, then mesh stores, pass shaders and list edits, inline</td>
+          <td class="col-after">Transforms and camera, then <code>update</code> on each pipe</td>
+        </tr>
+        <tr>
+          <td>Shared stores</td>
+          <td class="col-before">Bound into group 0</td>
+          <td class="col-after">The mesh pipe binds them into its own group</td>
+        </tr>
+        <tr>
+          <td>Lights and global uniforms</td>
+          <td class="col-before">prepareView</td>
+          <td class="col-after">Unchanged</td>
+        </tr>
+        <tr>
+          <td>Every pass prepares</td>
+          <td class="col-before">prepareForward builds lists and culls. The shadow pass runs its own copy.</td>
+          <td class="col-after">
+            prepareForward and the shadow pass call <code>prepare</code> on each pipe that has the mode
+          </td>
+        </tr>
+        <tr>
+          <td>Shadow cascades</td>
+          <td class="col-before">Batcher, called directly</td>
+          <td class="col-after">Pipes <span class="mode">DEPTH</span></td>
+        </tr>
+        <tr>
+          <td>beforeOpaque passes, depth clear, sky</td>
+          <td class="col-before">No mesh path</td>
+          <td class="col-after">Unchanged</td>
+        </tr>
+        <tr>
+          <td>Opaque</td>
+          <td class="col-before">renderForward</td>
+          <td class="col-after">renderForward loops the pipes <span class="mode">SHADED</span></td>
+        </tr>
+        <tr class="later">
+          <td>Later: Hi-Z, then a late opaque draw</td>
+          <td class="col-before"></td>
+          <td class="col-after">Not in this refactor. The early or late phase on a pipe arrives with it.</td>
+        </tr>
+        <tr>
+          <td>afterOpaque passes, depth and colour copies</td>
+          <td class="col-before">No mesh path, or a MeshPass through renderForward</td>
+          <td class="col-after">A MeshPass reaches the pipes the same way <span class="mode">SHADED</span></td>
+        </tr>
+        <tr>
+          <td>Transmission, blended refraction, transparent</td>
+          <td class="col-before">renderForward</td>
+          <td class="col-after">renderForward loops the pipes <span class="mode">SHADED</span></td>
+        </tr>
+        <tr>
+          <td>afterTransparent passes, then the post chain</td>
+          <td class="col-before">No mesh path</td>
+          <td class="col-after">Unchanged</td>
+        </tr>
+      </table>
+
+      <h2>4. Step plan</h2>
+      <p>
+        One PR per step, each compared with its pinned parent commit. A scene with every reader of the pipe group lands
+        first, with its references. Step 4 adds a second pipe in five parts, 4a to 4e. PRs #50 to #54 wait for the
+        refactor and move onto it after 4c.
+      </p>
+      <div class="steps">
+        <div class="card">
+          <b>1. Bind groups</b><code>breaking:</code>
+          <ul>
+            <li>Add the pipe group, move the six</li>
+            <li>Custom mesh templates list <code>'pipe'</code></li>
+            <li>Guard the storage buffer budget</li>
+            <li>Per batch: storage binds move to the pipe group. Per draw: one more group.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <b>2. Draw pipes</b><code>chore:</code>
+          <ul>
+            <li>DrawPipe, MeshPipeGpu, MeshPipeGl</li>
+            <li>DrawModeBit: renderForward fills SHADED, shadow fills DEPTH</li>
+            <li>renderForward and the shadow passes loop the pipes</li>
+            <li>No shader change, no public change</li>
+            <li>Per pass: one loop over the pipes</li>
+          </ul>
+        </div>
+        <div class="card">
+          <b>3. Modes</b><code>chore:</code>
+          <ul>
+            <li>modes on each DrawPipe</li>
+            <li>A caller skips a pipe that lacks the mode</li>
+            <li>Write down the vertex names shared bits read</li>
+          </ul>
+        </div>
+        <div class="card later">
+          <b>4a. A pipe from outside</b>Held to the no-change gate
+          <ul>
+            <li>Public DrawPipe, with the types its methods take</li>
+            <li>A <code>pipes</code> option on the view, fixed at construction</li>
+            <li>The "no meshes" early return, revisited</li>
+            <li>The camera's bind group, public, so each camera draws from its own</li>
+          </ul>
+        </div>
+        <div class="card later">
+          <b>4b. Split the engine template</b>Keeps the no-change gate if it can
+          <ul>
+            <li>First, a pipe compiles its own template through the engine's compiler, camera included</li>
+            <li>A {{vertexSource}} hole in the template</li>
+            <li>A mesh vertex bit fills it, one per backend. Skinning and morph require it</li>
+            <li>A second pipe fills it with its own vertex code</li>
+          </ul>
+        </div>
+        <div class="card later">
+          <b>4c. Grass pipe</b>Outside the no-change gate
+          <ul>
+            <li>GPU-driven, indirect, no meshes</li>
+            <li>Cull state per pipe, the first known gap</li>
+          </ul>
+        </div>
+        <div class="card later">
+          <b>After 4c</b>PRs #50 to #54, once reviewed
+          <ul>
+            <li>Port #50, then #51, onto the mesh pipe by hand</li>
+            <li>Previous-store buffer in the pipe group, previous-rows switch in the pipe's update</li>
+            <li>Rebase #52, #53 and #54</li>
+          </ul>
+        </div>
+        <div class="card later">
+          <b>4d. Guide for pipe authors</b>Docs only
+          <ul>
+            <li>Pipes, bits and the render graph, in <code>src/__docs__/concepts</code></li>
+            <li>Grass as the worked example</li>
+            <li>Points at the benchy skill for the pixel and perf checks</li>
+          </ul>
+        </div>
+        <div class="card later">
+          <b>4e. Minimal compute hook</b>The smallest public change
+          <ul>
+            <li>A pipe runs its own compute pass each frame, before the render submit</li>
+            <li>Only a doc and an example, if the device already allows it safely</li>
+          </ul>
+        </div>
+        <div class="card later">
+          <b>Not scheduled</b>Listed until a pipe needs them
+          <ul>
+            <li>Occlusion culling for meshlets, the second known gap</li>
+            <li>
+              One transparent queue across pipes, the third. Until then, transparent draws sort only inside each pipe
+            </li>
+            <li>Follow-ups: a formal compute system on 4e's hook, and shared GPU culling as one user of it</li>
+          </ul>
+        </div>
+      </div>
+      <div class="card gate">
+        <b>Gate for steps 1 to 3 and 4a</b>
+        <ul>
+          <li>CI passes its 302 WebGPU and 282 WebGL cases, with no reference image changed</li>
+          <li>Same-machine RGBA bytes and image sizes match the parent, for every case</li>
+          <li>Shader sources from both compile paths match the parent. Step 1's diff is reviewed once.</li>
+          <li>Draw submissions per pass and per cascade match the parent</li>
+          <li>
+            CPU frame time is not slower than the parent on batches b1024-shadows (1024 batches, four shadow cascades),
+            on WebGPU and WebGL, by benchy
+          </li>
+        </ul>
+      </div>
+    </main>
+
+    <script>
+      const buttons = document.querySelectorAll('.toggle button');
+      const show = (view) => {
+        document.body.dataset.view = view;
+        buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.set === view)));
+      };
+      buttons.forEach((b) => b.addEventListener('click', () => show(b.dataset.set)));
+      show('both');
+    </script>
+  </body>
+</html>

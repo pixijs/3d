@@ -1,5 +1,7 @@
+import { uid } from 'pixi.js';
+
+import { DrawModeBit } from '../DrawPipe';
 import type { PassBuilder } from '../render-graph/PassBuilder';
-import { CullResults } from './CullResults';
 import type { RenderForwardDescriptor } from './RenderForwardDescriptor';
 import { RenderPass } from './RenderPass';
 import type { RenderPassOptions } from './RenderPass';
@@ -44,17 +46,20 @@ export interface ForwardRenderPassOptions extends RenderPassOptions {
  * @advanced
  */
 export class ForwardRenderPass extends RenderPass {
+  /**
+   * Unique among passes and shadow cascades, assigned at construction; pipes receive it as
+   * {@link PipeDrawOptions#passUid | passUid}
+   */
+  public readonly uid: number = uid('passUid');
+
   /** Declarative draw description handed to the pipe every frame */
   protected readonly _forward: RenderForwardDescriptor;
-
-  /** @internal */
-  public readonly cullResults = new CullResults();
 
   constructor(options: ForwardRenderPassOptions) {
     super(options);
     this._forward = {
       bit: this.bit,
-      cullResults: this.cullResults,
+      passUid: this.uid,
       camera: this.camera,
       sort: options.sort,
       cache: options.cache,
@@ -80,10 +85,9 @@ export class ForwardRenderPass extends RenderPass {
    * @returns Whether the pass should run this frame
    */
   public override condition(session: RenderSession): boolean {
-    const batches = session.view3d._meshBatches;
-    for (let i = 0; i < batches.length; i++) {
-      const pd = batches[i].drawLists[this.bit];
-      if (pd && pd.view.count > 0) return true;
+    const pipes = session.view3d._pipes;
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].modes & DrawModeBit.SHADED && pipes[i].hasDraws(this.bit)) return true;
     }
     return false;
   }
@@ -102,16 +106,5 @@ export class ForwardRenderPass extends RenderPass {
    */
   public override render(session: RenderSession): void {
     this.pipe.renderForward(this._forward, session);
-  }
-
-  /** Gives back the GPU memory this pass recorded for its draws; the next render rebuilds it */
-  public unload(): void {
-    this.cullResults.unload();
-  }
-
-  /** Releases what this pass recorded for its draws */
-  public override destroy(): void {
-    this.cullResults.release();
-    super.destroy();
   }
 }

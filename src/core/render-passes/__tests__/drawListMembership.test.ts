@@ -60,7 +60,7 @@ async function threeKinds(id: string, preference: 'webgl' | 'webgpu') {
   view3d.root.addChild(...meshes);
   app.render();
 
-  const list = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+  const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
   expect(list.commandList.count, 'one command per geometry').toBe(3);
 
   return { app, view3d, meshes, list };
@@ -103,7 +103,7 @@ async function expectSameAsRebuild(
     edited.some((channel, i) => i % 4 !== 3 && channel > 0),
     'the frame draws something',
   ).toBe(true);
-  for (const batch of view3d._meshBatches) batch.invalidateDrawCaches();
+  for (const batch of view3d._meshPipe.batches) batch.invalidateDrawCaches();
   expect(Array.from(edited), 'the edited list draws what a rebuild draws').toEqual(Array.from(await renderFrame(app)));
 }
 
@@ -118,7 +118,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
     it('keeps its uid maps bounded by the live meshes through 2,000 replacements', async () => {
       const { app, view3d, meshes, list } = await threeKinds('membership-bounded', preference);
       try {
-        const shadow = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+        const shadow = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
         let current = meshes[5];
         const replace = () => {
           view3d.root.removeChild(current);
@@ -138,7 +138,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
           const uids = (drawList.view as unknown as { _uidToLocal: Map<number, number> })._uidToLocal;
           expect(uids.size, "the view's uid map holds the live members only").toBe(drawList.view.count);
         }
-        const slots = (view3d._meshSlots as unknown as { _uidToIndex: Map<number, number> })._uidToIndex;
+        const slots = (view3d._meshPipe.meshSlots as unknown as { _uidToIndex: Map<number, number> })._uidToIndex;
         expect(slots.size, "the view's mesh slots hold the live members only").toBe(meshes.length);
         await expectSameAsRebuild(app, view3d, edited);
       } finally {
@@ -266,7 +266,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
               view3d.root.addChild(caster);
             }
           }
-          rebuilt._sceneBatch.invalidateDrawCaches();
+          rebuilt._meshPipe.sceneBatch.invalidateDrawCaches();
           app.render();
           expectViewsMatch(app, `frame ${frame}: the edited view draws what the rebuilt view draws`);
         }

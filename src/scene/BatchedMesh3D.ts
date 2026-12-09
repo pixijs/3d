@@ -186,6 +186,7 @@ export class BatchedMesh3D extends Container3D {
 
     super({ label: 'BatchedMesh3D', ...rest });
 
+    this._renderPipeId = 'mesh';
     this.batch = new Mesh3DBatch({ size, renderData: this, instanceData });
     this.batch.cull = cull ?? 'off';
     parent?.addChild(this);

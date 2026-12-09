@@ -2,7 +2,7 @@ import type { BindGroup } from 'pixi.js';
 
 import type { View3D } from '../../scene/View3D';
 import type { DrawArgs } from '../buffers/DrawArgs';
-import type { MaterialSystemGpu } from '../gpu/shader/MaterialSystemGpu';
+import type { MeshPipeGpu } from '../gpu/MeshPipeGpu';
 import { MERGE_THRESHOLD } from './batchConstants';
 import type { DrawCommandList } from './DrawCommandList';
 import type { Mesh3DBatch } from './Mesh3DBatch';
@@ -18,6 +18,8 @@ interface BatcherRenderOptions {
   passBit: number;
   batch: Mesh3DBatch;
   view3d: View3D;
+  /** The view's mesh pipe, which builds a run's merged shader */
+  meshPipe: MeshPipeGpu;
 }
 
 /**
@@ -40,12 +42,6 @@ const noAlloc = {
  * @internal
  */
 export class Mesh3DBatcher {
-  private readonly _materialSystem: MaterialSystemGpu;
-
-  constructor(materialSystem: MaterialSystemGpu) {
-    this._materialSystem = materialSystem;
-  }
-
   /**
    * Rebuilds `commandList` from the sorted renderables
    *
@@ -53,7 +49,7 @@ export class Mesh3DBatcher {
    * start refreshes only the first material's. Each run takes `bindsMaterial` from its mesh's pass entry.
    */
   public render(options: BatcherRenderOptions): void {
-    const { renderables, globalBindGroup, commandList, drawData, passBit, batch, view3d } = options;
+    const { renderables, globalBindGroup, commandList, drawData, passBit, batch, view3d, meshPipe } = options;
     const len = renderables.count;
     if (len === 0) return;
 
@@ -61,7 +57,6 @@ export class Mesh3DBatcher {
 
     const indices = renderables.indices;
     const items = renderables.items;
-    const materialSystem = this._materialSystem;
 
     let r = items[indices[0]];
     let cache = r._passCache[passBit];
@@ -103,12 +98,7 @@ export class Mesh3DBatcher {
           commandList.count = runCommandStart;
           batchStart = runStart;
           merged = true;
-          currentShader = materialSystem.ensureMergedShader(
-            items[indices[runStart]],
-            batch,
-            view3d.passByBit[passBit],
-            view3d,
-          );
+          currentShader = meshPipe.ensureMergedShader(items[indices[runStart]], batch, view3d.passByBit[passBit]);
           currentMaterial = m;
           continue;
         }

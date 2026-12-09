@@ -11,7 +11,6 @@ import type {
   ShaderCompilerContext,
   ShaderCompilerPlugin,
 } from '../../shader/ShaderCompilerPlugin';
-import { instanceAccessPlugin } from './instanceAccessPlugin';
 import { wgslAttributesPlugin } from './wgslAttributesPlugin';
 import { wgslBindingsPlugin } from './wgslBindingsPlugin';
 import { wgslFragmentOutputsPlugin } from './wgslFragmentOutputsPlugin';
@@ -72,15 +71,10 @@ function narrowGpuLayout(source: string, bits: ShaderBit[]): ReturnType<typeof g
  */
 const WGSL_DIRECTIVE = 'diagnostic(off, derivative_uniformity);\n';
 
-/**
- * Runs `instanceAccessPlugin` after any `extraPlugins` but before the default plugins, so the defaults
- * collect the bit it adds
- * @internal
- */
+/** @internal */
 export function compileWgslSource(options: CompileWgslSourceOptions): CompileWgslResult {
-  const { bits, template, extraPlugins, inputs = {}, outputLocations = DEFAULT_OUTPUT_LOCATIONS } = options;
+  const { bits, template, extraPlugins = [], inputs = {}, outputLocations = DEFAULT_OUTPUT_LOCATIONS } = options;
   const defaultPlugins = [
-    instanceAccessPlugin,
     wgslOverridesPlugin,
     wgslBindingsPlugin,
     wgslAttributesPlugin,
@@ -89,7 +83,7 @@ export function compileWgslSource(options: CompileWgslSourceOptions): CompileWgs
     wgslHeadersPlugin,
     wgslStageSlotsPlugin,
   ];
-  const plugins = extraPlugins ? [...extraPlugins, ...defaultPlugins] : defaultPlugins;
+  const plugins = [...extraPlugins, ...defaultPlugins];
 
   const resolvedBits = resolveShaderBits(bits);
 

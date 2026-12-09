@@ -9,7 +9,7 @@ import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
 
 function drawOrder(view3d: View3D): number[] {
-  const list = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+  const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
   const view = list.view;
   const uidByRow = new Map<number, number>();
   for (let i = 0; i < view.count; i++) {

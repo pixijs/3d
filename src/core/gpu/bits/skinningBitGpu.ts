@@ -1,13 +1,15 @@
 import { BoneMatrixStruct } from '../../shader/bits/shaderStructs';
 import type { ShaderBit } from '../../shader/ShaderBit';
+import { meshPipeVertexBitGpu } from './meshPipeVertexBitGpu';
 
 /**
- * WebGPU twin of `skinningBitGl`; normals take the bone rows, not their inverse transpose, so they
- * skew under a bone with non-uniform scale
+ * WebGPU twin of `skinningBitGl`; `renderable` comes from `meshPipeVertexBitGpu`. Normals take the bone rows, not their
+ * inverse transpose, so they skew under a bone with non-uniform scale
  * @internal
  */
 export const skinningBitGpu: ShaderBit = {
   name: 'skinning',
+  requires: [meshPipeVertexBitGpu],
   attributes: {
     aJoints: 'uint8x4',
     aWeights: 'float32x4',
@@ -16,7 +18,7 @@ export const skinningBitGpu: ShaderBit = {
     BoneMatrix: BoneMatrixStruct,
   },
   bindings: {
-    global: {
+    pipe: {
       uBonePitStorage: 'storage<BoneMatrix>',
     },
   },

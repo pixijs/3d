@@ -1,14 +1,14 @@
 import type { ShaderBitTemplate } from '@pixi/3d';
 
 /**
- * A copy of the engine's material template (`MaterialSystemGpu` and `MaterialSystemGl`), with one line added right
- * after `finalColor = albedo;`
+ * A copy of the engine's material template (`MaterialSystemGpu` and `MaterialSystemGl`) with the mesh's vertex stage
+ * (`meshPipeVertexBitGpu` and `meshPipeVertexBitGl`) in its hole, and one line added right after `finalColor = albedo;`
  * @param gpuLine - The WGSL line, or `''` for a template that reads only engine locals
  * @param glLine - The GLSL line, or `''` for the same
  */
 export function engineTemplateCopy(gpuLine: string, glLine: string): ShaderBitTemplate {
   return {
-    bindGroups: [{ name: 'global', ubo: true }, 'camera', 'batch'],
+    bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe', 'batch'],
     gpu: /* wgsl */ `
 {{header}}
 {{textureGetters}}
@@ -167,7 +167,7 @@ void main() {
  * clearly apart from where the mesh's own shadow would
  */
 export const shiftedShadowTemplate: ShaderBitTemplate = {
-  bindGroups: [{ name: 'global', ubo: true }, 'camera'],
+  bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe'],
   gpu: /* wgsl */ `
 {{header}}
 {{vertexHeader}}

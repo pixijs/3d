@@ -2,9 +2,9 @@ import type { BindGroup } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import type { Mesh3DBatch } from '~/core/batcher/Mesh3DBatch';
+import type { MeshPipe } from '~/core/MeshPipe';
 import { CullResults } from '~/core/render-passes/CullResults';
 import { DrawList } from '~/core/render-passes/DrawList';
-import type { View3D } from '~/scene/View3D';
 
 const groupA = {} as BindGroup;
 const groupB = {} as BindGroup;
@@ -69,36 +69,26 @@ describe('CullResult', () => {
     results.release();
   });
 
-  it('removes results for detached batches, once per batch-list change, and single results by index', () => {
+  it('removes results for detached batches, once per batch-list change', () => {
     const results = new CullResults();
     const kept = batch(1);
     const gone = batch(2);
-    const view = { _meshBatchesDirtyId: 1, _meshBatches: [kept, gone] };
-    const reconcile = () => results.removeDetached(view as unknown as View3D);
+    const meshPipe = { batchesDirtyId: 1, batches: [kept, gone] };
+    const reconcile = () => results.removeDetached(meshPipe as unknown as MeshPipe);
     const r1 = results.ensure(kept);
-    const r2 = results.ensure(gone, 1);
+    const r2 = results.ensure(gone);
 
     reconcile();
     expect(results.get(kept)).toBe(r1);
-    expect(results.get(gone, 1)).toBe(r2);
+    expect(results.get(gone)).toBe(r2);
 
-    view._meshBatches = [kept];
+    meshPipe.batches = [kept];
     reconcile();
-    expect(results.get(gone, 1), 'same dirty id: the sweep is skipped although the batch list shrank').toBe(r2);
+    expect(results.get(gone), 'same dirty id: the sweep is skipped although the batch list shrank').toBe(r2);
 
-    view._meshBatchesDirtyId++;
+    meshPipe.batchesDirtyId++;
     reconcile();
-    expect(results.get(gone, 1)).toBeUndefined();
-    expect(results.get(kept)).toBe(r1);
-
-    results.ensure(kept, 1);
-    results.ensure(kept, 2);
-    results.remove(kept, 2);
-    results.remove(kept, 3);
-    expect(results.get(kept, 2)).toBeUndefined();
-    expect(results.get(kept, 1), 'removing a missing index is a no-op, and the others stay').toBeDefined();
-    results.remove(kept, 1);
-    expect(results.get(kept, 1)).toBeUndefined();
+    expect(results.get(gone)).toBeUndefined();
     expect(results.get(kept)).toBe(r1);
 
     results.release();

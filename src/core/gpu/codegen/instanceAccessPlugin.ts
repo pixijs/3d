@@ -30,7 +30,7 @@ function createInstanceAccessBitGpu(access: InstanceAccess): ShaderBit {
     name: `instanceAccess:${layout.key}`,
     interStage,
     bindings: {
-      global: {
+      pipe: {
         uInstanceStorage: { type: 'storage<vec4<u32>>', visibility: 'vertex' },
       },
     },

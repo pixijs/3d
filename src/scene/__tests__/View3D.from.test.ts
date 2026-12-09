@@ -74,7 +74,7 @@ describe('View3D.from', () => {
   it('picks the named scene', () => {
     const view = View3D.from(createSource(), { scene: 'B' });
 
-    expect(view.meshes.items).toHaveLength(0);
+    expect(view._meshPipe.meshes.items).toHaveLength(0);
   });
 
   it('frames the default camera on the model, with its bounds centre mid-screen and every corner in view', () => {

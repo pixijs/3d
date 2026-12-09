@@ -204,7 +204,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         await renderFrame(app);
         const cut = await renderFrame(app);
-        const list = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
         expect(list.commandList.commands[0].batchBindGroup, 'the mask reads the material').toBeDefined();
 
         caster.castShadow = false;
@@ -307,7 +307,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         await renderFrame(app);
         const merged = await renderFrame(app);
-        const list = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
         expect(list.commandList.count, 'one geometry, one shader, one run').toBe(1);
         expect(list.commandList.commands[0].merged, 'the run draws merged').toBe(true);
 
@@ -393,7 +393,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const ownShader = await shadowX();
         caster.castShadow = true;
         await renderFrame(app);
-        const list = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
         expect(
           list.commandList.commands[0].batchBindGroup,
           'its bits read no material, so it binds none',

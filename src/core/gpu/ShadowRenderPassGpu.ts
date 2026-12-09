@@ -1,18 +1,12 @@
-import type { RenderBundle, WebGPURenderer } from 'pixi.js';
+import type { WebGPURenderer } from 'pixi.js';
 
 import { stateFor3D } from '../../materials/BaseMaterial3D';
-import type { ShadowData } from '../../scene/lights/Light';
-import { cpuSubmissionLimit, resolveCullProducer, transformFrustumToBatch } from '../cull';
 import type { DepthHandle } from '../render-graph/ResourceHandle';
-import { CullResults } from '../render-passes/CullResults';
 import { RenderPassBit } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
-import { MAX_CASCADES } from '../render-passes/shadow/csmUtils';
 import { cascadeCountFor, castsShadowThisFrame } from '../render-passes/shadow/shadowPassUtils';
 import { ShadowRenderPassBase } from '../render-passes/shadow/ShadowRenderPassBase';
 import { DEPTH_EMPTY } from '../textures/DefaultTextures';
-import { produceCpuCompaction, produceVisibilityCompaction } from './cull';
-import { bindBatchStorage } from './renderForwardBatchesGpu';
 import type { View3DPipeGpu } from './View3DPipeGpu';
 
 interface ShadowRenderPassGpuOptions {
@@ -21,16 +15,7 @@ interface ShadowRenderPassGpuOptions {
 }
 
 /** @internal */
-export interface ShadowDataGpu extends ShadowData {
-  /** One per batch per cascade, owned by the light and released with it by `releaseShadowCascades` */
-  cullResults?: CullResults;
-}
-
-/** @internal */
-export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, ShadowDataGpu> {
-  /** Emptied after each replay; `bundleRun` in `renderForwardBatchesGpu.ts` says why */
-  private readonly _bundleRun: RenderBundle[] = [];
-
+export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu> {
   constructor(options: ShadowRenderPassGpuOptions) {
     const shadowState = stateFor3D();
     shadowState.depthTest = true;
@@ -56,95 +41,32 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
 
   /**
    * Binds the shadow map before anything claims a bundle version, since binding a new map re-records
-   * every bundle, and drops detached batches' results for every light, casting this frame or not
+   * every bundle. Each cascade's `uid` is the draw's `passUid`, so the mesh pipe keeps a cull per cascade
    */
   public override prepare(session: RenderSession): void {
     const { view3d, lights } = session;
+    const pipes = view3d._pipes;
+    const draw = this._draw;
 
     this._bindShadowSource(view3d, this.renderTarget.depthStencilTexture!);
 
-    const batcher = this.pipe.renderer.material3d.batcher;
-    const computeSystem = this.pipe.renderer.compute3d;
-    const boundsBuffer = this.pipe.geometryDataStoreBuffer.buffer;
-
-    for (const batch of view3d._meshBatches) {
-      if (!batch.renderData._worldVisible) continue;
-      const list = batch.drawLists[this.bit];
-      if (!list) continue;
-      const gpuData = list.gpuData;
-      const renderables = list.view;
-
-      if (renderables.count === 0) {
-        list.claimDrawEmpty();
-        continue;
-      }
-
-      if (list.nextBuild(view3d._updateTick)) {
-        list.claimDrawBuilt();
-        gpuData.instanceBuffer.populateIds(renderables);
-
-        batcher.render({
-          renderables,
-          globalBindGroup: session.globalBindGroup,
-          commandList: list.commandList,
-          drawData: list.drawData,
-          passBit: this.bit,
-          batch,
-          view3d,
-        });
-
-        gpuData.instanceBuffer.upload(renderables.count);
-      }
-    }
-
     for (let i = 0; i < lights.length; i++) {
       const light = lights[i];
-      const data: ShadowDataGpu | null = light._gpuShadowData;
-      if (!data) continue;
-
-      data.cullResults?.removeDetached(view3d);
-
       if (!castsShadowThisFrame(light)) continue;
 
       const cascadeCount = cascadeCountFor(light);
-      const cascades = data.cascades;
-      const results = (data.cullResults ??= new CullResults());
-      const cpuSubmission = cpuSubmissionLimit('shadow');
+      const cascades = light._gpuShadowData!.cascades;
 
       for (let c = 0; c < cascadeCount; c++) {
         const slot = cascades?.[c];
         if (!slot || !slot.needsRender) continue;
 
-        const frustum = slot.cameraData.frustum;
+        draw.passUid = slot.uid;
+        draw.cameraData = slot.cameraData;
+        draw.cullFrustum = slot.cameraData.frustum;
 
-        for (const batch of view3d._meshBatches) {
-          if (!batch.renderData._worldVisible) continue;
-          const list = batch.drawLists[this.bit];
-          if (!list || list.view.count === 0) continue;
-
-          if (c === 0) for (let s = cascadeCount; s < MAX_CASCADES; s++) results.remove(batch, s);
-          const direct = list.view.count <= cpuSubmission;
-          const result = results.ensure(batch, c);
-          result.sync(list, direct);
-
-          const producer = resolveCullProducer(batch, !direct);
-          if (producer === 'off') {
-            produceVisibilityCompaction(computeSystem, list, batch, boundsBuffer, result);
-          } else if (producer === 'cpu') {
-            produceCpuCompaction(list, batch, frustum.planesData, result);
-          } else {
-            const batchPlanes = transformFrustumToBatch(frustum.planesData, batch.storeBuffer.data);
-            computeSystem.dispatch(
-              result.indirectDrawData.drawCallsBuffer,
-              list.gpuData.instanceBuffer.buffer,
-              result.survivors.buffer,
-              batch.storeBuffer.buffer,
-              boundsBuffer,
-              batchPlanes,
-              list.commandList.count,
-              list.view.count,
-            );
-          }
+        for (let p = 0; p < pipes.length; p++) {
+          if (pipes[p].modes & draw.mode) pipes[p].prepare?.(draw, session);
         }
       }
     }
@@ -160,8 +82,9 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
     const { view3d, lights } = session;
 
     const renderer = this.pipe.renderer;
-    const encoder = renderer.encoder;
     const pipeline = renderer.pipeline;
+    const pipes = view3d._pipes;
+    const draw = this._draw;
     const { group, slot } = view3d._graph.globalTextureBindings.shadowMap;
     const shadowMapIndex = group.layout![slot];
 
@@ -170,9 +93,6 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
 
     for (const light of lights) {
       if (!castsShadowThisFrame(light)) continue;
-      const data = this.getShadowGPUData(light);
-      const results = data.cullResults;
-      if (!results) continue;
 
       const cascadeCount = cascadeCountFor(light);
 
@@ -181,62 +101,17 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu, Sha
 
         if (!cascade.needsRender) continue;
 
-        const layerIndex = light._shadowDataIndex + c;
-
-        const cameraBindGroup = cascade.cameraData.bindGroup;
-
-        renderer.renderTarget.bind({ target: this.renderTarget, clear: true, layer: layerIndex });
+        renderer.renderTarget.bind({ target: this.renderTarget, clear: true, layer: light._shadowDataIndex + c });
 
         renderer.ubo.updateUniformGroup(cascade.cameraData.uniformGroup);
         cascade.cameraData.uniformGroup.buffer!.autoGarbageCollect = false;
 
-        for (const batch of view3d._meshBatches) {
-          if (!batch.renderData._worldVisible) continue;
-          const list = batch.drawLists[this.bit];
-          if (!list || list.view.count === 0) continue;
+        draw.passUid = cascade.uid;
+        draw.cameraData = cascade.cameraData;
+        draw.cullFrustum = cascade.cameraData.frustum;
 
-          const result = results.get(batch, c);
-          if (!result) continue;
-
-          const recorded = result.bundle;
-
-          if (!recorded || result.isBundleStale(list, cameraBindGroup) || !encoder.isBundleValid(recorded)) {
-            bindBatchStorage(session, batch, result);
-
-            encoder.beginBundle(`shadow cascade ${c} batch ${batch.uid}`);
-            if (result.direct) list.commandList.replayDirect(encoder, result.indirectDrawData, cascade.cameraData);
-            else {
-              list.commandList.replay(
-                encoder,
-                renderer.buffer,
-                result.indirectDrawData,
-                cascade.cameraData,
-                0,
-                list.commandList.bodyCount,
-              );
-            }
-            result.bundle = encoder.endBundle();
-            result.claimBundleRecorded(list, cameraBindGroup);
-          }
-
-          const commandList = list.commandList;
-          commandList.touch(renderer.gc.now);
-          this._bundleRun.push(result.bundle!);
-          if (!result.direct && commandList.count > commandList.bodyCount) {
-            bindBatchStorage(session, batch, result);
-            commandList.replay(
-              encoder,
-              renderer.buffer,
-              result.indirectDrawData,
-              cascade.cameraData,
-              commandList.bodyCount,
-            );
-          }
-        }
-
-        if (this._bundleRun.length > 0) {
-          encoder.executeBundle(this._bundleRun);
-          this._bundleRun.length = 0;
+        for (let p = 0; p < pipes.length; p++) {
+          if (pipes[p].modes & draw.mode) pipes[p].draw(draw, session);
         }
       }
 

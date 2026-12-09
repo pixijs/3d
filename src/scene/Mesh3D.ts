@@ -1,12 +1,15 @@
 import { definedProps } from 'pixi.js';
 
+import type { Mesh3DBatch } from '../core/batcher/Mesh3DBatch';
 import type { Mesh3DData, MeshPassCache } from '../core/batcher/Mesh3DData';
 import { passBitRegistry } from '../core/render-passes/passBitRegistry';
 import { RenderPassBit } from '../core/render-passes/RenderPass';
 import type { HitVolume3D } from '../events/HitResult3D';
 import { resolveHitVolume } from '../events/resolveHitVolume';
 import { Geometry3D } from '../geometry/Geometry3D';
+import type { GeometryUser } from '../geometry/Geometry3D';
 import { BaseMaterial3D } from '../materials/BaseMaterial3D';
+import type { MaterialUser } from '../materials/BaseMaterial3D';
 import { Sphere } from '../math/shapes/Sphere';
 import type { Destroy3DOptions } from '../utils/Destroy3DOptions';
 import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
@@ -125,6 +128,12 @@ export interface Mesh3DOptions extends Container3DOptions {
    * ```
    */
   billboardMode?: BillboardMode;
+  /**
+   * The {@link DrawPipe#id | id} of the view's pipe that draws the mesh; see {@link Container3D#renderPipeId}
+   * @default 'mesh'
+   * @advanced
+   */
+  renderPipeId?: string | null;
 }
 
 /**
@@ -163,7 +172,7 @@ export interface Mesh3DOptions extends Container3DOptions {
  * @category scene
  * @standard
  */
-export class Mesh3D extends Container3D implements Mesh3DData {
+export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, GeometryUser {
   /**
    * Defaults for every new `Mesh3D`; an option passed as `undefined` keeps its default
    * @example
@@ -238,19 +247,11 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    */
   public _batchDirty = true;
 
-  /**
-   * Whether the mesh is in its view's update queue
-   * @internal
-   */
-  public didRenderableUpdate = false;
+  /** @internal */
+  public _geometryUserIndex = -1;
 
   /** @internal */
-  // unused-internal-disable-next-line -- `Geometry3D._meshes` reads and writes it through its UnstableList index key
-  public _geometryMeshIndex = -1;
-
-  /** @internal */
-  // unused-internal-disable-next-line -- `BaseMaterial3D._meshes` reads and writes it through its UnstableList index key
-  public _materialMeshIndex = -1;
+  public _materialUserIndex = -1;
 
   /** @internal */
   public _lastRenderPass = 0;
@@ -271,6 +272,32 @@ export class Mesh3D extends Container3D implements Mesh3DData {
   public _allMeshIndex = -1;
 
   /**
+   * Its view's scene batch, which holds its store row; the mesh pipe sets it on attach and clears it on detach, so
+   * it is `null` for a mesh another pipe holds
+   * @internal
+   */
+  public _sceneBatch: Mesh3DBatch | null = null;
+
+  /**
+   * The mesh pipe's update queue, set on attach and cleared on detach; `null` while another pipe, or none, holds it
+   * @internal
+   */
+  public _renderQueue: { list: Mesh3D[]; index: number } | null = null;
+
+  /**
+   * Whether the mesh is in the mesh pipe's update queue
+   * @internal
+   */
+  public didRenderableUpdate = false;
+
+  /**
+   * Whether the mesh pipe's update rewrites this mesh's whole store row; a move or a visibility flip
+   * doesn't need it, since the transform pass writes those lanes
+   * @internal
+   */
+  public _storeDirty = false;
+
+  /**
    * Creates a new `Mesh3D`; add it under {@link View3D.root | view.root} to draw it
    * @example
    * ```ts
@@ -289,6 +316,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
       receiveShadow,
       billboardMode,
       weights,
+      renderPipeId = 'mesh',
       hitVolume,
       width,
       height,
@@ -302,6 +330,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
 
     super({ label: 'Mesh3D', ...rest });
 
+    this._renderPipeId = renderPipeId;
     this._geometry = geometry;
     this._material = material;
     this._updatePlaceholderMask();
@@ -363,9 +392,9 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    */
   set geometry(value: Geometry3D) {
     if (this._geometry === value) return;
-    if (this._view3d) {
-      this._geometry._meshes.remove(this);
-      value._meshes.add(this);
+    if (this._geometryUserIndex !== -1) {
+      this._geometry._users.remove(this);
+      value._users.add(this);
     }
     this._geometry = value;
     this._markBatchDirty();
@@ -386,10 +415,10 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     const morph = count > 0 ? new Morph(new Float32Array(count)) : undefined;
     this._morph = morph;
 
-    const view = this._view3d;
-    if (!view) return;
-    if (old && !morph) view._morphedMeshes.remove(this);
-    else if (!old && morph) view._morphedMeshes.add(this);
+    if (!this._sceneBatch) return;
+    const morphedMeshes = this._view3d!._meshPipe.morphedMeshes;
+    if (old && !morph) morphedMeshes.remove(this);
+    else if (!old && morph) morphedMeshes.add(this);
   }
 
   /** @internal */
@@ -419,9 +448,9 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    */
   set material(value: BaseMaterial3D) {
     if (this._material === value) return;
-    if (this._view3d) {
-      this._material._meshes.remove(this);
-      value._meshes.add(this);
+    if (this._materialUserIndex !== -1) {
+      this._material._users.remove(this);
+      value._users.add(this);
     }
     this._material = value;
     this._markBatchDirty();
@@ -434,23 +463,41 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     this._placeholderMask = this._geometry === Geometry3D.EMPTY || this._material === BaseMaterial3D.EMPTY ? 0 : ~0;
   }
 
+  /**
+   * Puts the mesh in the mesh pipe's update queue for the next render, once
+   * @internal
+   */
+  public _queueRenderableUpdate(): void {
+    const queue = this._renderQueue;
+    if (this.didRenderableUpdate || !queue) return;
+    this.didRenderableUpdate = true;
+    queue.list[queue.index++] = this;
+  }
+
   /** @internal */
   public _markBatchDirty(): void {
     this._batchDirty = true;
-    this._queueMeshUpdate();
+    this._queueRenderableUpdate();
   }
 
   /** @internal */
   public _markStoreDirty(): void {
     this._storeDirty = true;
-    this._queueMeshUpdate();
+    this._queueRenderableUpdate();
   }
 
   /** @internal */
-  public _queueMeshUpdate(): void {
-    if (this.didRenderableUpdate || !this._view3d) return;
-    this.didRenderableUpdate = true;
-    this._view3d._onRenderableUpdate(this);
+  public _onMaterialChanged(change: 'descriptor' | 'passes'): void {
+    if (change === 'descriptor') {
+      this._markBatchDirty();
+    } else {
+      this._queueRenderableUpdate();
+    }
+  }
+
+  /** @internal */
+  public _onGeometryChanged(): void {
+    this._markBatchDirty();
   }
 
   /**
@@ -522,7 +569,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     if (this._disabledPassBits & bit) return;
     this._enabledPassBits &= ~bit;
     this._disabledPassBits |= bit;
-    this._queueMeshUpdate();
+    this._queueRenderableUpdate();
   }
 
   /**
@@ -648,6 +695,8 @@ export class Mesh3D extends Container3D implements Mesh3DData {
 
   /** @internal */
   public override _storeWorldTransform(): void {
+    const batch = this._sceneBatch;
+    if (!batch) return;
     const index = this._storeIndex;
 
     if (index < 0) {
@@ -656,7 +705,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
       return;
     }
 
-    const store = this._view3d!._sceneBatch.storeBuffer;
+    const store = batch.storeBuffer;
     const worldTransform = this.worldTransform;
     store.writeWorldTransform(index, worldTransform.elements64);
     if (store.writesSpheres) {
@@ -673,9 +722,9 @@ export class Mesh3D extends Container3D implements Mesh3DData {
 
   /** @internal */
   public override _storeWorldVisible(): void {
-    if (this._worldVisible === this._lastWorldVisible) return;
+    const batch = this._sceneBatch;
+    if (!batch || this._worldVisible === this._lastWorldVisible) return;
     this._lastWorldVisible = this._worldVisible;
-    const batch = this._view3d!._sceneBatch;
     if (this._storeIndex < 0) this._markStoreDirty();
     else batch.storeBuffer.writeVisibility(this._storeIndex, this._worldVisible);
     batch._visibilityDirtyId++;
@@ -703,8 +752,8 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     this._passCache = Object.create(null);
     this._storeIndex = -1;
     this._allMeshIndex = -1;
-    this._geometry._meshes.remove(this);
-    this._material._meshes.remove(this);
+    this._geometry._users.remove(this);
+    this._material._users.remove(this);
     this._skinnedMeshIndex = -1;
     this._morphedMeshIndex = -1;
 

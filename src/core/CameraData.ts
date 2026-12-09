@@ -56,48 +56,117 @@ function toGpuMatrix(matrix: Matrix4, jitter: PointData, flipY: boolean, zeroToO
   if (zeroToOneDepth) remapProjectionZeroToOne(matrix);
 }
 
-/** @internal */
+/**
+ * What one render draws from, as the GPU reads it: a {@link Camera3D}'s matrices, or one shadow
+ * cascade's
+ *
+ * A {@link DrawPipe} reads it from {@link PipeDrawOptions#cameraData}. The engine makes and fills these,
+ * and rewrites them every render, so copy what you keep.
+ * @category rendering
+ * @advanced
+ */
 export class CameraData {
-  /** Fields and order must match `cameraBit` */
+  /**
+   * Fields and order must match `cameraBit`
+   * @internal
+   */
   public readonly uniformGroup: UniformGroup;
+  /**
+   * The camera as a shader binds it: one uniform block, filled before the pass draws
+   *
+   * Set it as one of your shader's bind groups before each draw, and every pass draws from its own
+   * camera. The block starts with these fields, in this order:
+   *
+   * - `uCameraPosition`, a `vec3<f32>`: {@link CameraData#position | position}
+   * - `uViewMatrix`, a `mat4x4<f32>`: {@link CameraData#view | view}
+   * - `uProjectionMatrix`, a `mat4x4<f32>`: {@link CameraData#projection | projection}
+   * - `uViewProjectionMatrix`, a `mat4x4<f32>`: {@link CameraData#viewProjection | viewProjection}
+   *
+   * A shader from `renderer.material3d`'s `compileViewShader` reads them with no
+   * declaration. In a shader you write whole, a WGSL struct declares them in that order, as far as
+   * the last one it reads, and GLSL declares only the uniforms it reads, by name. The fields after
+   * these four are for the engine's own shaders.
+   * @example
+   * ```ts
+   * const source = `
+   *   struct Camera {
+   *     uCameraPosition: vec3<f32>,
+   *     uViewMatrix: mat4x4<f32>,
+   *     uProjectionMatrix: mat4x4<f32>,
+   *     uViewProjectionMatrix: mat4x4<f32>,
+   *   }
+   *   @group(0) @binding(0) var<uniform> camera: Camera;
+   * `;
+   *
+   * myShader.groups[0] = draw.cameraData.bindGroup;
+   * ```
+   */
   public readonly bindGroup: BindGroup;
+  /** The eye, in world space */
   public readonly position = new Vector3();
+  /** World space to view space */
   public readonly view = new Matrix4();
-  /** The GPU form `set` builds, jittered, Y-flipped and depth-remapped as asked, unlike the camera's own */
+  /**
+   * View space to clip space, in the form the bound target takes
+   *
+   * Unlike {@link Camera3D#projection}, its Y is flipped where the target's is, its depth runs 0
+   * to 1 on WebGPU, and it carries the camera's jitter.
+   */
   public readonly projection = new Matrix4();
+  /** World space to clip space: {@link CameraData#projection | projection} times {@link CameraData#view | view} */
   public readonly viewProjection = new Matrix4();
   /**
-   * The camera's view-projection at its last render, in this render's GPU form, jitter included, so the jitter
-   * cancels out of the motion a shader measures
+   * The camera's view-projection at its last render, in this render's GPU form, jitter included
+   *
+   * The jitter cancels out of the motion a shader measures against {@link CameraData#viewProjection | viewProjection}.
+   * It equals `viewProjection` on a camera's first render, and stays the identity for a shadow cascade. Read it, but
+   * don't write it.
    */
   public readonly previousViewProjection = new Matrix4();
+  /**
+   * Scales a view UV, 0 to 1, onto the part of a pooled scene texture the image fills
+   *
+   * The pool can make the scene's textures larger than the view, so multiply a view UV by this before sampling one;
+   * shaders read it as `uViewportUVScale`. It's 1 for a camera with its own render texture and for a shadow cascade.
+   * Read it, but don't write it.
+   */
   public readonly viewportUvScale = new Point(1, 1);
   /**
-   * The image's size in pixels: `frame`'s logical pixels, a render texture's texels over resolution, or the shadow
-   * map's texels; read by `ribbonBit`
+   * The image's size in pixels: {@link CameraData#frame | frame}'s logical pixels, a render texture's texels over
+   * its resolution, or the shadow map's texels. Read it, but don't write it.
    */
   public readonly frameSize = new Point(1, 1);
+  /** @internal */
   public readonly lightTiles = new LightTiles();
   /**
-   * Built from unflipped matrices, as `buildProjection` in `prepareCamera.ts` builds a camera's, since a Y flip
-   * on a lens-shifted projection would mirror the volume
+   * The volume this render sees, in world space: the camera's {@link Camera3D#frustum}, or the shadow cascade's
+   *
+   * Test bounds against it to skip what this render can't see. Read it, but don't write it.
    */
   public readonly frustum: Frustum;
 
   /**
-   * Where the camera's image lands, clipped to its target, in logical pixels on screen or texels in a render
-   * texture; empty when it lands nowhere
+   * Where the camera's image lands, clipped to its target, in logical pixels on screen or texels in a render texture
+   *
+   * It's empty when the image lands nowhere, and for a shadow cascade. Read it, but don't write it.
    */
   public readonly frame = new Rectangle();
 
-  /** The session this was last built for; identity is enough, since each frame makes a new session */
+  /**
+   * The session this was last built for; identity is enough, since each frame makes a new session
+   * @internal
+   */
   public _currentSession: RenderSession | null = null;
 
   /** `Camera3D.viewProjection` at the last render, as built, so `syncFromCamera` can give it this render's GPU form */
   private readonly _lastViewProjection = new Matrix4();
-  /** Whether `_lastViewProjection` holds an earlier render */
+  /**
+   * Whether `_lastViewProjection` holds an earlier render
+   * @internal
+   */
   public _hasHistory = false;
 
+  /** @internal */
   constructor(frustum: Frustum = new Frustum()) {
     this.frustum = frustum;
     this.uniformGroup = new UniformGroup({
@@ -127,6 +196,7 @@ export class CameraData {
    * @param flipY - Whether the target's front face is inverted.
    * @param zeroToOneDepth - Whether to remap clip z to `[0, w]`, for WebGPU.
    * @param jitter - In NDC with Y up, not the pixels `Camera3D.jitter` holds.
+   * @internal
    */
   public set(
     position: Vector3,
@@ -149,6 +219,7 @@ export class CameraData {
     return this;
   }
 
+  /** @internal */
   public setViewportUvScale(x: number, y: number): this {
     this.viewportUvScale.set(x, y);
     this.uniformGroup.update();
@@ -156,12 +227,14 @@ export class CameraData {
     return this;
   }
 
+  /** @internal */
   public setViewport(rect: ReadonlyRect, topDown = false): this {
     if (this.lightTiles.setViewport(rect, topDown)) this.uniformGroup.update();
 
     return this;
   }
 
+  /** @internal */
   public prepareLightTiles(session: RenderSession): void {
     if (this.lightTiles.prepare(session, this.viewProjection, this.view)) this.uniformGroup.update();
   }
@@ -173,6 +246,7 @@ export class CameraData {
    * @param flipY - Whether the target's front face is inverted.
    * @param zeroToOneDepth - Whether to remap clip z to `[0, w]`, for WebGPU.
    * @param viewport - The GPU viewport, which turns the camera's pixel jitter into NDC; no jitter without one.
+   * @internal
    */
   public syncFromCamera(camera: Camera3D, flipY = false, zeroToOneDepth = false, viewport?: ReadonlyRect | null): this {
     camera.worldTransform.extractPosition(scratchCameraPosition);
@@ -206,6 +280,7 @@ export class CameraData {
   /**
    * Destroys the bind group before the buffer it binds; nothing else frees a cascade's buffer, which
    * `ShadowRenderPassGpu` takes out of the renderer GC
+   * @internal
    */
   public destroy(): void {
     this.lightTiles.destroy();

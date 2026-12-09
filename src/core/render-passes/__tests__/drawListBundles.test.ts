@@ -1,10 +1,9 @@
-import { expectCleanRender, getApp, renderFrame } from '@test-utils';
+import { cullResultFor, expectCleanRender, getApp, renderFrame } from '@test-utils';
 import { CanvasSource, Texture } from 'pixi.js';
 import type { Application, Renderer, WebGPURenderer } from 'pixi.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cpuSubmission } from '~/core/cull';
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import type { Geometry3D } from '~/geometry/Geometry3D';
@@ -40,7 +39,7 @@ async function threeKinds(id: string) {
   view3d.root.addChild(...meshes);
   app.render();
 
-  const list = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+  const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
   expect(list.commandList.count, 'one command per geometry').toBe(3);
 
   return { app, view3d, meshes, list };
@@ -73,7 +72,7 @@ async function expectSameAsRebuild(
     edited.some((channel, i) => i % 4 !== 3 && channel > 0),
     'the frame draws something',
   ).toBe(true);
-  view3d._sceneBatch.invalidateDrawCaches();
+  view3d._meshPipe.sceneBatch.invalidateDrawCaches();
   expect(Array.from(edited), 'the edited list draws what a rebuild draws').toEqual(Array.from(await renderFrame(app)));
 }
 
@@ -91,7 +90,7 @@ describe('draw list edits with WebGPU bundles', () => {
     const { app, view3d, meshes } = await threeKinds('edit-bundle-indirect');
     try {
       app.render();
-      const result = (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(view3d._sceneBatch)!;
+      const result = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], view3d._meshPipe.sceneBatch)!;
       expect(result.bundle, 'the pass records an indirect bundle').not.toBeNull();
       const recordings = watchBundles(app);
 
@@ -109,7 +108,7 @@ describe('draw list edits with WebGPU bundles', () => {
     const { app, view3d, meshes } = await threeKinds('tail-bundle');
     try {
       app.render();
-      const result = (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(view3d._sceneBatch)!;
+      const result = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], view3d._meshPipe.sceneBatch)!;
       expect(result.bundle, 'the pass records an indirect bundle').not.toBeNull();
       const recordings = watchBundles(app);
       const drawIndirect = vi.spyOn((app.renderer as WebGPURenderer).encoder, 'drawIndirect');
@@ -136,7 +135,7 @@ describe('draw list edits with WebGPU bundles', () => {
     try {
       view3d.root.addChild(stranger(meshes[0].geometry, 0x00ff00));
       app.render();
-      const result = (view3d.passByBit[RenderPassBit.OPAQUE] as ForwardRenderPass).cullResults.get(view3d._sceneBatch)!;
+      const result = cullResultFor(view3d, view3d.passByBit[RenderPassBit.OPAQUE], view3d._meshPipe.sceneBatch)!;
       expect(result.bundle, 'the pass records an indirect bundle').not.toBeNull();
       const recordings = watchBundles(app);
 
@@ -181,7 +180,7 @@ describe('draw list edits with WebGPU bundles', () => {
     try {
       view3d.root.removeChild(meshes[2], meshes[3]);
       app.render();
-      view3d._sceneBatch.invalidateBundleCaches();
+      view3d._meshPipe.sceneBatch.invalidateBundleCaches();
       app.render();
       const recordings = watchBundles(app);
 
@@ -202,7 +201,7 @@ describe('draw list edits with WebGPU bundles', () => {
       meshes[2].material = own;
       meshes[3].material = own;
       app.render();
-      view3d._sceneBatch.invalidateDrawCaches();
+      view3d._meshPipe.sceneBatch.invalidateDrawCaches();
       app.render();
       expect(list.commandList.commands[1].batchBindGroup, 'the second kind draws with its own material').toBe(
         own._getBindGroup(),
@@ -212,7 +211,7 @@ describe('draw list edits with WebGPU bundles', () => {
       app.render();
 
       own.destroy();
-      view3d._sceneBatch.invalidateBundleCaches();
+      view3d._meshPipe.sceneBatch.invalidateBundleCaches();
       const drawIndirect = vi.spyOn((app.renderer as WebGPURenderer).encoder, 'drawIndirect');
       await expectCleanRender(app);
       expect(
