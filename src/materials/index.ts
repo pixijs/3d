@@ -6,6 +6,7 @@ export * from './PassDescriptor';
 export * from './pbr/bits/clearcoatBit';
 export * from './pbr/bits/iblBit';
 export * from './pbr/bits/iridescenceBit';
+export * from './pbr/bits/lightMapBit';
 export * from './pbr/bits/pbrLightingBit';
 export * from './pbr/bits/pbrMaterialBit';
 export * from './pbr/bits/screenSpaceFuncsBit';
