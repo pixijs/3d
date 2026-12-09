@@ -103,6 +103,7 @@ export * from './shader/bits/normalMappingBit';
 export * from './shader/bits/noShadowBit';
 export * from './shader/bits/positionBit';
 export * from './shader/bits/shaderStructs';
+export * from './shader/bits/shadowDepthClampBit';
 export * from './shader/bits/shadowTaps';
 export * from './shader/bits/tangentNormalMappingBit';
 export * from './shader/bits/tonemapping/acesToneMappingBit';

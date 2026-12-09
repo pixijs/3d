@@ -126,6 +126,7 @@ Each line is the fix; its link owns the rule. These run without errors and draw 
 - Vertex colours are linear light: convert sRGB picks with `srgbToLinear`, or mid tones come out pale. [geometry](references/geometry.md)
 - `lightMap` reads each texel as linear light and divides by π, as Three.js does, so white at intensity 1 gives a third of the base colour, about 60% as bright on screen; a Blender Cycles bake shows as rendered at `intensity: Math.PI`. Pair it with `uvSet: 1`; on a geometry without `uvs1` it reads `uvs` with no warning. [from-threejs](references/from-threejs/materials-and-lights.md)
 - A view shades 32 lights and 16 shadow maps; past 256 casters the sun's shadow box is measured once, so call `sun.fitShadowBounds()` after the scene changes. [scene-and-lighting](references/scene-and-lighting.md)
+- A sky dome mesh casts by default and puts everything under a directional light in shadow: give it `castShadow: false`. [environment-and-sky](references/environment-and-sky.md)
 
 **Surfaces**
 

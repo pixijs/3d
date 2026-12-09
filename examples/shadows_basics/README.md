@@ -12,7 +12,7 @@ size, its filter and the biases show: too little bias stripes a surface with acn
 - `DirectionalLight` and `SpotLight` with `castShadow: true` and one `shadow` options object they share; the pane
   shows one at a time by `visible`, since a hidden light lights and casts nothing. `lookAt` aims each. A sun's shadow
   depends only on its direction; a spot's is one perspective map over its cone (`coneAngle` 36, `penumbra` 0.2).
-- `light.shadow.bias`, a depth offset. Under the sun it's a share of the map's depth range. Under the spot it's a share
+- `light.shadow.bias`, a depth offset. Under the sun it grows with the box the map covers. Under the spot it's a share
   of the surface's distance from the light. At 0 the wall and plinth stripe with acne, and from about 0.02 under the sun
   the sphere's contact shadow lets go of its foot, peter-panning.
 - `light.shadow.normalBias` moves the lookup along the surface's normal, scaled by 1 − N·L, so it clears stripes

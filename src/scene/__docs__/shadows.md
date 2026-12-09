@@ -53,6 +53,7 @@ The light draws each caster again for each shadow map it falls in, so turn a mes
 - A `'mask'` card's shadow has the same holes as the card.
 - A shader bit of your own changes a shadow only through its {@link ShaderBit#level | level}: `'shape'` for one that moves vertices, `'cutout'` for one that discards pixels. [Adding your own shader code](../../extras/__docs__/custom-materials.md#adding-your-own-shader-code) covers bits.
 - A {@link PlaneGeometry} doesn't cast yet while its back faces the light, even when its material is {@link BaseMaterial3D#doubleSided | doubleSided}. For a flat caster that the light sees from both sides, use a thin {@link CubeGeometry}.
+- A directional light's shadow includes every caster between the scene and the light, however far away. Give a sky dome `castShadow: false`, or its top shades the whole scene.
 
 ## Quality and soft edges
 
