@@ -1,7 +1,8 @@
 // Bundles three tiny consumers of the built package with rolldown and esbuild and
 // asserts that the WebGL and WebGPU backends stay out of the code a page loads
-// upfront unless it imports `@pixi/3d/webgl` / `@pixi/3d/webgpu` itself. Run after
-// `npm run build`.
+// upfront unless it imports `@pixi/3d/webgl` / `@pixi/3d/webgpu` itself. It also
+// bundles a fourth consumer and pixi.js together, using rolldown only, and asserts
+// that pixi's own WebGPU renderer stays lazy. Run after `npm run build`.
 //
 // The two bundlers split code differently. Rolldown places a module after dropping
 // unused code; esbuild (like Turbopack) places it by the static imports alone, so a
@@ -42,9 +43,13 @@ const BACKEND_ONLY = [
   'compileWgslSource',
 ];
 
+type Bundle = (entryFile: string) => Promise<Chunk[]>;
+
 interface Case {
   name: string;
   source: string;
+  /** Replaces `bundlers` for this case */
+  bundlers?: Record<string, Bundle>;
   /** Returns one message per failed assertion; `upfront` is the entry plus its static imports, `lazy` the rest */
   check: (upfront: Chunk[], lazy: Chunk[]) => string[];
 }
@@ -86,11 +91,32 @@ const cases: Case[] = [
     source: "import { View3D } from '@pixi/3d'; import '@pixi/3d/webgpu'; console.log(View3D);",
     check: (upfront) => (onlyOne(upfront, 'View3DPipeGpu', 'View3DPipeGl') ? [] : ['upfront code is not WebGPU-only']),
   },
+  {
+    name: 'pixi-bundled',
+    // Without `app.init()`, rolldown keeps pixi's renderers in the entry and splits nothing.
+    // Rolldown only, since pixi.js's index imports its WebGPU renderer and esbuild
+    // loads that upfront even without @pixi/3d.
+    source:
+      "import { Application } from 'pixi.js'; import { View3D } from '@pixi/3d'; const app = new Application(); await app.init(); app.stage.addChild(new View3D());",
+    bundlers: { rolldown: (entryFile) => bundleRolldown(entryFile, true) },
+    check: (upfront, lazy) =>
+      hasAny(lazy, 'GpuDeviceSystem') && !hasAny(upfront, 'GpuDeviceSystem')
+        ? []
+        : ["pixi's WebGPU renderer isn't in a lazy chunk"],
+  },
 ];
 
 const aliasPlugin: Plugin = {
   name: 'pixijs-3d-dist-alias',
   resolveId: (id) => alias[id] ?? null,
+};
+
+/** The entry sits in a temp dir with no node_modules, so pixi.js resolves from the repo */
+const pixiPlugin: Plugin = {
+  name: 'pixijs-3d-resolve-pixi',
+  resolveId(id) {
+    return id === 'pixi.js' ? this.resolve(id, path.resolve('package.json'), { skipSelf: true }) : null;
+  },
 };
 
 const esbuildAliasPlugin: esbuild.Plugin = {
@@ -100,11 +126,12 @@ const esbuildAliasPlugin: esbuild.Plugin = {
   },
 };
 
-async function bundleRolldown(entryFile: string): Promise<OutputChunk[]> {
+async function bundleRolldown(entryFile: string, bundlePixi = false): Promise<OutputChunk[]> {
+  const meshoptimizer = /^meshoptimizer(\/|$)/;
   const build = await rolldown({
     input: entryFile,
-    external: ['pixi.js', /^meshoptimizer(\/|$)/],
-    plugins: [aliasPlugin],
+    external: bundlePixi ? [meshoptimizer] : ['pixi.js', meshoptimizer],
+    plugins: bundlePixi ? [aliasPlugin, pixiPlugin] : [aliasPlugin],
     logLevel: 'silent',
   });
 
@@ -152,7 +179,7 @@ async function bundleEsbuild(entryFile: string): Promise<Chunk[]> {
     });
 }
 
-const bundlers: Record<string, (entryFile: string) => Promise<Chunk[]>> = {
+const bundlers: Record<string, Bundle> = {
   rolldown: bundleRolldown,
   esbuild: bundleEsbuild,
 };
@@ -185,12 +212,12 @@ const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pixijs-3d-
 const failures: string[] = [];
 
 try {
-  for (const { name, source, check } of cases) {
+  for (const { name, source, check, bundlers: caseBundlers = bundlers } of cases) {
     const entryFile = path.join(tmpDir, `${name}.mjs`);
 
     fs.writeFileSync(entryFile, source);
 
-    for (const [bundler, bundle] of Object.entries(bundlers)) {
+    for (const [bundler, bundle] of Object.entries(caseBundlers)) {
       const label = `${bundler} ${name}`;
       const chunks = await bundle(entryFile);
       const entry = chunks.find((chunk) => chunk.isEntry);
