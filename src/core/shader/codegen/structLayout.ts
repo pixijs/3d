@@ -1,4 +1,4 @@
-import { WGSL_ALIGN_SIZE_DATA } from 'pixi.js';
+import { WGSL_ALIGN_SIZE } from './wgslAlignSize';
 
 interface StructElement {
   name: string;
@@ -25,7 +25,7 @@ export function createStructLayout(fields: Record<string, string>): StructLayout
 
   for (var name in fields) {
     const type = fields[name];
-    const info = WGSL_ALIGN_SIZE_DATA[type];
+    const info = WGSL_ALIGN_SIZE[type];
 
     if (!info) continue;
 

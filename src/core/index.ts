@@ -128,6 +128,7 @@ export * from './shader/codegen/packStructFields';
 export * from './shader/codegen/parseBindingType';
 export * from './shader/codegen/structLayout';
 export * from './shader/codegen/structTexelLayout';
+export * from './shader/codegen/wgslAlignSize';
 export * from './shader/collectOverrideDefs';
 export * from './shader/compileShader';
 export * from './shader/createLightingBit';

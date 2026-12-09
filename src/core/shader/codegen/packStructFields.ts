@@ -1,6 +1,5 @@
-import { WGSL_ALIGN_SIZE_DATA } from 'pixi.js';
-
 import type { StructDefinition } from '../ShaderBit';
+import { WGSL_ALIGN_SIZE } from './wgslAlignSize';
 
 /**
  * Ties keep declaration order, so one `def` always packs the same way
@@ -8,7 +7,7 @@ import type { StructDefinition } from '../ShaderBit';
  */
 export function packStructFields(def: StructDefinition): StructDefinition {
   const entries = Object.keys(def).map((name, index) => {
-    const info = WGSL_ALIGN_SIZE_DATA[def[name]];
+    const info = WGSL_ALIGN_SIZE[def[name]];
 
     return { name, align: info?.align ?? 0, size: info?.size ?? 0, index };
   });
