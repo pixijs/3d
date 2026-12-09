@@ -1,3 +1,4 @@
+import { Point } from 'pixi.js';
 import type { RenderTarget, TextureSource } from 'pixi.js';
 
 import { Matrix4 } from '../../../math/matrix/Matrix4';
@@ -35,6 +36,7 @@ import type { CascadeSlot, ShadowQuality } from './shadowPassUtils';
 
 const tempEyeMatrix = new Matrix4();
 const tempEye = new Vector3();
+const tempFrameSize = new Point();
 
 const _scratchSphere = new Sphere();
 const _scratchBox = new Box();
@@ -265,13 +267,14 @@ export abstract class ShadowRenderPassBase<
    * plane, since `shadowDepthClampBit` draws casters past the near plane. A plane with a zero normal in its place turns
    * into NaN in `transformFrustumToBatch`
    */
-  protected _commitCascadeCamera(slot: CascadeSlot, view: Matrix4, projection: Matrix4): void {
+  protected _commitCascadeCamera(slot: CascadeSlot, view: Matrix4, projection: Matrix4, mapSize: number): void {
     tempEyeMatrix.getInverse(view);
     tempEyeMatrix.extractPosition(tempEye);
 
     const cameraData = slot.cameraData;
 
-    cameraData.set(tempEye, view, projection);
+    tempFrameSize.set(mapSize, mapSize);
+    cameraData.set(tempEye, view, projection, tempFrameSize);
     cameraData.frustum.setFromProjectionMatrix(cameraData.viewProjection);
 
     if (projection.elements[15] === 1) {
@@ -302,7 +305,7 @@ export abstract class ShadowRenderPassBase<
       if (!renderSkip) {
         if (light.type === 'spot') {
           updateSpotShadowMatrices(light as SpotLight, inverseLightMatrix, lightProjectionMatrix, this._applyZRangeFix);
-          this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix);
+          this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix, mapSize);
           slot.normalBias = light.shadow.normalBias ?? SPOT_SHADOW_NORMAL_BIAS;
         } else {
           const bounds = light.shadow.bounds ?? this._resolveAutoShadowBounds(light, view3d, mapSize);
@@ -315,7 +318,7 @@ export abstract class ShadowRenderPassBase<
               mapSize,
               this._applyZRangeFix,
             );
-            this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix);
+            this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix, mapSize);
             slot.normalBias = this._resolveNormalBias(light, lightProjectionMatrix, mapSize);
           }
         }
@@ -357,7 +360,7 @@ export abstract class ShadowRenderPassBase<
           mapSize,
           this._applyZRangeFix,
         );
-        this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix);
+        this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix, mapSize);
         slot.normalBias = this._resolveNormalBias(light, lightProjectionMatrix, mapSize);
       }
 

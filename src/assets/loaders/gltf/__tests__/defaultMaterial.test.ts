@@ -24,7 +24,7 @@ const noMaterialGltf = {
 function load(gltf: GltfFormat): Scene3DSource {
   const descriptor: Scene3DDescriptor = { scenes: [{ children: [0, 1] }] };
 
-  processNodes(gltf, descriptor);
+  processNodes(gltf, [], descriptor);
 
   const source = new Scene3DSource(descriptor);
 

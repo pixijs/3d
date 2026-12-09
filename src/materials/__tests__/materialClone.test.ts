@@ -21,6 +21,15 @@ import { Mesh3D } from '~/scene/Mesh3D';
 import { ParticleMaterial } from '~/scene/particles/ParticleMaterial';
 import type { ParticleMaterialOptions } from '~/scene/particles/ParticleMaterial';
 
+function uvSetsBySlot(material: BaseMaterial3D): Record<string, number> {
+  const sets: Record<string, number> = {};
+  for (const [name, slot] of Object.entries(material._slotByName)) {
+    if (material._textureUvSets[slot]) sets[name] = material._textureUvSets[slot];
+  }
+
+  return sets;
+}
+
 const makeTexture = () => new Texture({ source: new TextureSource({ width: 1, height: 1 }) });
 
 const userFloatAndSlotBit: ShaderBit = {
@@ -55,7 +64,7 @@ function everyOptionInColoursBetween8BitSteps(): Required<Material3DOptions> {
     baseColor: [0.1234, 0.5678, 0.9012],
     alpha: 0.8125,
     baseColorTexture: makeTexture(),
-    textures: { cloneMask: makeTexture() },
+    textures: { cloneMask: { texture: makeTexture(), uvSet: 1 } },
     extraBits: [userFloatAndSlotBit],
     alphaMode: 'mask',
     alphaCutoff: 0.3,
@@ -71,10 +80,10 @@ function everyOptionInColoursBetween8BitSteps(): Required<Material3DOptions> {
     roughness: 0.33,
     metallic: 0.66,
     metallicRoughnessTexture: makeTexture(),
-    occlusionTexture: makeTexture(),
+    occlusionTexture: { texture: makeTexture(), uvSet: 1 },
     occlusionStrength: 0.9,
     ior: 1.45,
-    emissive: { color: [0.31, 0.62, 0.93], strength: 2.5, texture: makeTexture() },
+    emissive: { color: [0.31, 0.62, 0.93], strength: 2.5, texture: { texture: makeTexture(), uvSet: 1 } },
     specular: { factor: 0.4, color: [0.21, 0.32, 0.43], texture: makeTexture(), colorTexture: makeTexture() },
     iridescence: {
       factor: 0.6,
@@ -102,6 +111,7 @@ function everyOptionInColoursBetween8BitSteps(): Required<Material3DOptions> {
     },
     sheen: { color: [0.91, 0.41, 0.61], roughness: 0.3, texture: makeTexture(), roughnessTexture: makeTexture() },
     anisotropy: { strength: 0.6, rotation: 0.4, texture: makeTexture() },
+    lightMap: { texture: { texture: makeTexture(), uvSet: 1 }, intensity: 2.5 },
   };
 }
 
@@ -185,6 +195,7 @@ function expectDrawsLike(copy: BaseMaterial3D, source: BaseMaterial3D): void {
   for (const name of namesInLayoutOrder(source.textures)) expect(copy.textures[name], name).toBe(source.textures[name]);
 
   expect(everyGetterValue(copy, copy)).toEqual(everyGetterValue(source, source));
+  expect(uvSetsBySlot(copy), 'the UV set of each slot').toEqual(uvSetsBySlot(source));
 
   expect(passesOf(copy)).toBe(passesOf(source));
   expect(copy.state).not.toBe(source.state);
@@ -366,6 +377,27 @@ describe('BaseMaterial3D.clone', () => {
     });
   }
 
+  it('keeps each texture on the UV set it was paired with, in a base slot, a PBR slot and a feature group', () => {
+    const source = new Material3D(everyOptionInColoursBetween8BitSteps());
+
+    expect(uvSetsBySlot(source.clone())).toEqual({ cloneMask: 1, emissive: 1, lightMap: 1, occlusion: 1 });
+  });
+
+  it('puts a texture passed to clone on the UV set it is passed with, and a plain one on set 0', () => {
+    const source = new Material3D(everyOptionInColoursBetween8BitSteps());
+    const copy = source.clone({
+      occlusionTexture: { texture: makeTexture(), uvSet: 0 },
+      textures: { cloneMask: makeTexture() },
+      baseColorTexture: { texture: makeTexture(), uvSet: 1 },
+    });
+
+    expect(uvSetsBySlot(copy), 'emissive and lightMap were not passed, so they keep set 1').toEqual({
+      baseColor: 1,
+      emissive: 1,
+      lightMap: 1,
+    });
+  });
+
   describe('of a material whose class keeps the base _toOptions', () => {
     function rawMaterialAwayFromDefaults(): BaseMaterial3D {
       const source = new BaseMaterial3D({
@@ -385,6 +417,15 @@ describe('BaseMaterial3D.clone', () => {
     it('copies every field and texture slot a raw-descriptor material has', () => {
       const source = rawMaterialAwayFromDefaults();
       expectDrawsLike(source.clone(), source);
+    });
+
+    it('keeps a raw-descriptor slot on the UV set it was paired with', () => {
+      const source = new BaseMaterial3D({
+        descriptor: rawDescriptor,
+        textures: { rawMask: { texture: makeTexture(), uvSet: 1 } },
+      });
+
+      expect(uvSetsBySlot(source.clone())).toEqual({ rawMask: 1 });
     });
 
     it('lets the options passed win over the fields and slots it copies', () => {

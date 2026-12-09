@@ -6,7 +6,7 @@ category: scene
 
 # Batched meshes
 
-A {@link BatchedMesh3D} draws many meshes from one scene node. Each mesh is a slot: a geometry, a material and a matrix that places it, with no {@link Mesh3D} of its own. [Choosing a node for many objects](./scene.md#choosing-a-node-for-many-objects) says when to pick it over meshes, sprites or particles. A slot is rigid. It can't bend with bones or morph targets, so keep animated characters as {@link Model3D}s.
+A {@link BatchedMesh3D} draws many meshes from one scene node. Each mesh is a slot: a geometry, a material and a matrix that places it, with no {@link Mesh3D} of its own. [Choosing a node for many objects](./scene.md#choosing-a-node-for-many-objects) says when to pick it over meshes, sprites or particles. A slot is rigid. It can't bend with bones or morph targets, so keep animated characters as {@link Model3D}s. Pointer events never reach a single slot, so keep anything people click one by one as a {@link Mesh3D}.
 
 [BatchedMesh3D](/3d/examples?example=instancing_batched-mesh) draws a ring of up to 100,000 clay shapes from one batch.
 
@@ -44,13 +44,13 @@ for (let i = 0; i < COUNT; i++) {
 view3d.root.addChild(forest);
 ```
 
-- **A slot doesn't take its passes from its material**, as a mesh does. Give it {@link RenderPassBit} flags with {@link BatchedMesh3D#setPassesAt | setPassesAt} to match the material, such as `OPAQUE` for an {@link BaseMaterial3D#alphaMode | alphaMode} of `'opaque'` or `'mask'` and `TRANSPARENT` for `'blend'`. A {@link Material3D} with {@link Material3DOptions#transmission | transmission} takes `TRANSMISSION` instead. Add `SHADOW` to cast shadows. No flag puts a slot in a [mesh pass](../../post-processing/__docs__/post-processing.md#mesh-passes), such as an outline, so a slot can't have one.
+- **A slot doesn't take its passes from its material**, as a mesh does. Give it {@link RenderPassBit} flags with {@link BatchedMesh3D#setPassesAt | setPassesAt} to match the material, such as `OPAQUE` for an {@link BaseMaterial3D#alphaMode | alphaMode} of `'opaque'` or `'mask'` and `TRANSPARENT` for `'blend'`. A {@link Material3D} with {@link Material3DOptions#transmission | transmission} takes `TRANSMISSION` instead. Add `SHADOW` to cast shadows. {@link RenderPassBit} has no flag for a [mesh pass](../../post-processing/__docs__/post-processing.md#mesh-passes), such as an outline.
 - **A slot in a pass needs a geometry and a material**, even while it's hidden. Spare slots that are in no pass can stay empty.
 - **A new slot's matrix is all zeros**, so it draws nothing until you set one. The matrix places the slot relative to the `BatchedMesh3D`. {@link Matrix4#compose | compose} builds one from a position, a rotation and a scale.
 - **An object made of parts**, such as a trunk and a crown, takes a slot per part, so count parts when you size the batch. A part's matrix is the object's matrix times the part's offset on the object. {@link Matrix4#multiply | tree.multiply(offset, part)} writes it into `part`, and the part turns and scales with the tree.
 - **Moving, turning or hiding the `BatchedMesh3D`** does the same to every slot at once. On WebGPU, though, `'blend'` slots can overlap in the wrong order once the batch or a parent moves, turns or scales. Keep a batch of them at the origin, unturned and unscaled, and place the slots with their matrices.
 
-Slots can mix geometries and materials, and they share draw calls by the same rules as meshes. [What makes a draw call](../../__docs__/concepts/performance.md#draw-calls) lists those rules. A slot has no `tint` like a 2D sprite's, and changing a material changes every slot that uses it. To recolour one slot, give it another material with {@link BatchedMesh3D#setMaterialAt | setMaterialAt}, which on WebGPU costs a draw call per material. Or give it [a value of your own](#instance-data), which keeps one draw call.
+Slots can mix geometries and materials, and they share draw calls by the same rules as meshes. [What makes a draw call](../../__docs__/concepts/performance.md#draw-calls) lists those rules. A slot has no `tint` like a 2D sprite's, and changing a material changes every slot that uses it. To recolour one slot, give it another material with {@link BatchedMesh3D#setMaterialAt | setMaterialAt}, which can cost a draw call per material. Or give it [a value of your own](#instance-data), which keeps one draw call.
 
 ## Moving slots
 

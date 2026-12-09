@@ -88,6 +88,64 @@ export type AlphaMode = 'opaque' | 'mask' | 'blend';
 export type ColorSpace = 'linear' | 'display';
 
 /**
+ * Which of a geometry's UV sets a texture samples: `0` for its `uvs`, `1` for its `uvs1`
+ *
+ * {@link TextureWithUvSet} pairs a texture with one.
+ * @category materials
+ * @advanced
+ */
+export type UvSet = 0 | 1;
+
+/**
+ * A texture paired with the geometry UV set it samples, for any option typed {@link TextureInput}
+ *
+ * Pass a plain `Texture` for the usual case, which samples `uvs`. Pair it to sample the second set,
+ * {@link Geometry3DOptions#uvs1 | uvs1}. The {@link loadGltf | glTF loader} pairs each texture from
+ * its `texCoord`.
+ * @example
+ * ```ts
+ * new Material3D({ baseColorTexture: crate, occlusionTexture: { texture: bakedOcclusion, uvSet: 1 } });
+ * ```
+ * @category materials
+ * @standard
+ */
+export interface TextureWithUvSet {
+  /**
+   * The texture
+   * @example
+   * ```ts
+   * new Material3D({ occlusionTexture: { texture: bakedOcclusion, uvSet: 1 } });
+   * ```
+   */
+  texture: Texture;
+  /**
+   * `0` samples the geometry's `uvs`, `1` its `uvs1`
+   *
+   * On a geometry without `uvs1`, set 1 samples `uvs`, so one material can serve both.
+   * {@link BaseMaterial3D#uvTransform} moves set 0 only. Fixed for the material's lifetime: a swap
+   * through {@link BaseMaterial3D#textures} keeps it, and {@link BaseMaterial3D#clone | clone} takes
+   * it from each texture you pass, as `0` for a plain `Texture`.
+   * @example
+   * ```ts
+   * new Material3D({ emissive: { texture: { texture: bakedGlow, uvSet: 1 } } });
+   * ```
+   */
+  uvSet: UvSet;
+}
+
+/**
+ * A material texture option: a `Texture`, which samples the geometry's `uvs`, or a
+ * {@link TextureWithUvSet} that picks the UV set
+ * @example
+ * ```ts
+ * const occlusion: TextureInput = { texture: bakedOcclusion, uvSet: 1 };
+ * ```
+ * @category materials
+ * @standard
+ */
+export type TextureInput = Texture | TextureWithUvSet;
+
+/**
  * Constructor options shared by every {@link BaseMaterial3D} subclass
  * @example
  * ```ts
@@ -132,7 +190,7 @@ export interface BaseMaterial3DOptions {
    * new Material3D({ baseColorTexture: crateTexture });
    * ```
    */
-  baseColorTexture?: Texture;
+  baseColorTexture?: TextureInput;
 
   /**
    * Textures by slot name, for the slots a `descriptor` or `extraBits` declares
@@ -149,7 +207,7 @@ export interface BaseMaterial3DOptions {
    * ```
    * @advanced
    */
-  textures?: Record<string, Texture | undefined>;
+  textures?: Record<string, TextureInput | undefined>;
 
   /**
    * Extra shader bits composed into the material's shader, fixed for its lifetime
@@ -290,7 +348,7 @@ export interface BaseMaterial3DOptions {
   topology?: Topology;
 
   /**
-   * UV transform for every texture of the material; see {@link BaseMaterial3D#uvTransform}
+   * UV transform for every texture of the material on the first UV set; see {@link BaseMaterial3D#uvTransform}
    *
    * Leave it out to let a framed (spritesheet) base colour texture set the transform.
    * @example
@@ -659,6 +717,12 @@ export class BaseMaterial3D<
    */
   public label?: string;
 
+  /**
+   * Each slot's UV set, indexed like `_textures`
+   * @internal
+   */
+  public readonly _textureUvSets: UvSet[] = [];
+
   /** `undefined` when the bits have no `uvTransformBit` */
   private _uvTransformRow0?: Float32Array;
 
@@ -891,12 +955,13 @@ export class BaseMaterial3D<
    * built. `data` and `textures` are cast to `TData` and `TTextures` unchecked, so the type
    * arguments must match what the bits declare. A raw `descriptor` is laid out for you.
    * @param bits - The bits that declare the material's fields and textures
-   * @param textures - Slot contents by texture name; the rest get `Texture.WHITE`
+   * @param textures - Slot contents by texture name, each a texture or a {@link TextureWithUvSet}; the rest get
+   *   `Texture.WHITE`
    * @throws If two bits declare the same texture name.
    */
   protected _deriveLayoutFromBits(
     bits: readonly ShaderBit[],
-    textures: Record<string, Texture | undefined> = {},
+    textures: Record<string, TextureInput | undefined> = {},
   ): void {
     const _textures = this._textures;
     _textures.length = 0;
@@ -936,6 +1001,8 @@ export class BaseMaterial3D<
     }
 
     const slotNames: string[] = [];
+    const uvSets = this._textureUvSets;
+    uvSets.length = 0;
     for (const bit of layoutBits) {
       if (!bit.textures) continue;
       for (const name of bit.textures) {
@@ -945,8 +1012,12 @@ export class BaseMaterial3D<
               `bit in this material already claimed.`,
           );
         }
+        const input = textures[name];
+        const paired = input !== undefined && !(input instanceof Texture);
+
         this._slotByName[name] = _textures.length;
-        _textures.push(textures[name] ?? Texture.WHITE);
+        _textures.push((paired ? input.texture : input) ?? Texture.WHITE);
+        uvSets.push(paired ? input.uvSet : 0);
         slotNames.push(name);
       }
     }
@@ -1198,10 +1269,10 @@ export class BaseMaterial3D<
    * The UV transform you set, or `undefined` while the base colour texture's frame sets it
    *
    * One transform, as glTF's `KHR_texture_transform` defines it, applies to every texture of the
-   * material. Setting a matrix takes over from a framed (spritesheet) base colour texture, and a
-   * framed texture assigned while it's set warns that its frame is ignored; setting `undefined`
-   * hands it back. Either is a data write, never a shader rebuild. On a material whose bits lack
-   * {@link uvTransformBit}, setting a matrix warns and does nothing.
+   * material on the first UV set; a {@link TextureWithUvSet} on set 1 takes none. Setting a matrix takes over from a
+   * framed (spritesheet) base colour texture, and a framed texture assigned while it's set warns that its frame is
+   * ignored; setting `undefined` hands it back. Either is a data write, never a shader rebuild. On a material whose
+   * bits lack {@link uvTransformBit}, setting a matrix warns and does nothing.
    *
    * A UV `(u, v)` becomes `(a * u + b * v + tx, c * u + d * v + ty)`, transposed from pixi's
    * `Matrix.apply`, so `new Matrix().rotate(rotation).scale(sx, sy).translate(x, y)` gives the
@@ -1257,6 +1328,18 @@ export class BaseMaterial3D<
   }
 
   /**
+   * The slot's texture as an option takes it, paired when it isn't on set 0, so `clone` keeps its UV set
+   * @internal
+   */
+  public _textureInput(name: string): TextureInput | undefined {
+    const slot = this._slotByName[name];
+    const texture = this._textures[slot];
+    const uvSet = this._textureUvSets[slot];
+
+    return uvSet ? { texture, uvSet } : texture;
+  }
+
+  /**
    * Call after changing the base colour texture's frame in place; rounds to float32 so an unchanged
    * frame queues no upload
    * @internal
@@ -1268,7 +1351,7 @@ export class BaseMaterial3D<
 
     const slot = this._slotByName.baseColor;
     const texture = slot === undefined ? undefined : this._textures[slot];
-    const framed = texture !== undefined && !isFullFrame(texture);
+    const framed = texture !== undefined && !isFullFrame(texture) && this._textureUvSets[slot] === 0;
 
     if (this._uvTransformExplicit) {
       if (framed) {
@@ -1359,7 +1442,8 @@ export class BaseMaterial3D<
    *
    * Textures are shared, not copied. Everything else belongs to the copy: assign it to meshes and
    * `destroy()` it when you're done, which leaves the shared textures alive. Materials with the same
-   * bits share compiled shaders, so a copy compiles nothing new unless its bits are new.
+   * bits and {@link UvSet | UV sets} share compiled shaders, so a copy compiles nothing new unless
+   * one of those is new.
    * @param options - Constructor options to change on the copy; left out, it's a plain copy.
    * @returns The copy, of the same class.
    * @example
@@ -1400,6 +1484,7 @@ export class BaseMaterial3D<
         const index = copy._slotByName[name];
         const named = name === 'baseColor' ? (overrides.baseColorTexture ?? textures.baseColor) : textures[name];
         if (index !== undefined && named === undefined) {
+          copy._textureUvSets[index] = this._textureUvSets[this._slotByName[name]];
           copy._setTextureSlot(index, this._textures[this._slotByName[name]]);
         }
       }
@@ -1446,15 +1531,15 @@ export class BaseMaterial3D<
       if (name) passes[name] = this._passes[bit] ?? true;
     }
 
-    const textures: Record<string, Texture> = {};
-    for (const name of collectTextureNames(this.extraBits)) textures[name] = this._textures[this._slotByName[name]];
+    const textures: Record<string, TextureInput | undefined> = {};
+    for (const name of collectTextureNames(this.extraBits)) textures[name] = this._textureInput(name);
 
     const options: BaseMaterial3DOptions = {
       label: this.label,
       descriptor: this._descriptorOptions,
       baseColor: this.baseColor,
       alpha: this.alpha,
-      baseColorTexture: this._textures[this._slotByName.baseColor],
+      baseColorTexture: this._textureInput('baseColor'),
       textures,
       alphaMode: this.alphaMode,
       alphaCutoff: this.alphaCutoff,

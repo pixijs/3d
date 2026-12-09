@@ -96,7 +96,7 @@ app.ticker.add((ticker) => {
 
 ## Fixed at construction vs changeable later
 
-`doubleSided`, `flatShading`, `fog` and which extension groups exist (`emissive`, `specular`, `clearcoat`, `sheen`, `transmission`, `iridescence`, `anisotropy`) are fixed when the material is built. A material built without `emissive` has `material.emissive === undefined`, so pass the group up front, even at strength 0, if it will glow later; for a material that already exists, `clone` with the group (below). Passing a group, even `clearcoat: {}`, turns the feature on at full strength.
+`doubleSided`, `flatShading`, `fog`, the UV set each texture samples and which extension groups exist (`emissive`, `specular`, `clearcoat`, `sheen`, `transmission`, `iridescence`, `anisotropy`, `lightMap`) are fixed when the material is built. A material built without `emissive` has `material.emissive === undefined`, so pass the group up front, even at strength 0, if it will glow later; for a material that already exists, `clone` with the group (below). Passing a group, even `clearcoat: {}`, turns the feature on at full strength.
 
 ```ts
 const warning = new Material3D({ baseColor: 0x222222, emissive: { color: 0xff3300, strength: 0 } });
@@ -121,7 +121,7 @@ ghost.destroy(); // when done; the shared textures stay alive
 - Options merge one level deep: a group you pass keeps the fields you leave out, and a group the material lacks (`clearcoat: {}`) adds the feature. `descriptor` is replaced whole.
 - `extraBits` adds to the material's own `extraBits`. A new bit's `material.data` fields start at 0 and its texture slots hold `Texture.WHITE`: set them on the copy.
 - Textures are shared, not copied. `label`, `colorSpace`, `state` changes and passes joined with `enablePass` come across. Colours read back as 8-bit hex.
-- A copy with the same bits compiles no new shader. One copy can serve many meshes; destroy the copies you make.
+- A copy with the same bits and UV sets compiles no new shader. One copy can serve many meshes; destroy the copies you make.
 - To give one loaded model copies of all its materials, assign `model.materials` ([models-and-animation](models-and-animation.md)).
 
 ## Transparency: blend vs mask
@@ -152,7 +152,8 @@ mat.textures.baseColor = await Assets.load<Texture>('https://pixijs.com/assets/b
 ```
 
 - Option names are `baseColorTexture`, `normalTexture` (green up, as glTF), `metallicRoughnessTexture` (roughness in G, metalness in B, as glTF), `occlusionTexture`, and `emissive: { texture }`. Runtime slots are `material.textures.baseColor`, `.normal`, `.metallicRoughness`, `.occlusion`, `.emissive`, ...
-- Textures clamp by default. To tile, set `texture.source.style.addressMode = 'repeat'`, call `texture.source.style.update()`, and scale UVs with `uvTransform: new Matrix().scale(4, 4)` (`Matrix` from `pixi.js`). One `uvTransform` applies to every texture of the material.
+- Textures clamp by default. To tile, set `texture.source.style.addressMode = 'repeat'`, call `texture.source.style.update()`, and scale UVs with `uvTransform: new Matrix().scale(4, 4)` (`Matrix` from `pixi.js`). One `uvTransform` moves every texture that samples the geometry's `uvs`, and none that samples `uvs1`.
+- To use a second UV set, as baked occlusion maps often do, pass `uvs1` to the `Geometry3D` and pair the texture at construction: `occlusionTexture: { texture: ao, uvSet: 1 }` or `emissive: { texture: { texture: glow, uvSet: 1 } }`. The glTF loader pairs textures from the file. On a geometry without `uvs1`, the texture samples `uvs`, with no warning. Assigning to `material.textures` keeps the slot's UV set, but a plain texture passed to `clone` goes back to `uvs`, so pass the pair again.
 - A spritesheet frame as `baseColorTexture` sets the UV transform from its frame, so assigning the next frame to `material.textures.baseColor` plays a flipbook. An explicit `uvTransform` overrides the frame.
 - `PlaneGeometry` puts UV `v = 0` at the bottom, so an image shows upside down. Pass `flipV: true` when the plane shows a picture.
 

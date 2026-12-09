@@ -15,7 +15,7 @@ function pcfBody(taps: readonly ShadowTap[]): string {
   const tap = ([x, y]: ShadowTap): string =>
     x === 0 && y === 0 ? 'uv' : `uv + vec2(${fmt(x)}, ${fmt(y)}) * texelSize`;
 
-  const lines: string[] = ['      float currentDepth = depth - params.x;'];
+  const lines: string[] = ['      float currentDepth = depth - params.x / lightSpacePos.w;'];
   if (spread) lines.push('      float texelSize = 1.0 / params.z;');
   lines.push('      float fl = float(layer);', '');
 
@@ -29,9 +29,35 @@ function pcfBody(taps: readonly ShadowTap[]): string {
   return lines.join('\n');
 }
 
+function cascadeBlend(fraction: number): string {
+  if (fraction === 0) return '      return shadow;';
+
+  return /*glsl*/ `      if (cascadeIndex == last) {
+        return shadow;
+      }
+
+      vec3 hot = vec3(float(cascadeIndex == 0), float(cascadeIndex == 1), float(cascadeIndex == 2));
+      float splitFar = dot(splits, hot);
+      float splitNear = dot(splits, vec3(hot.y, hot.z, 0.0));
+
+      float band = max((splitFar - splitNear) * ${fmt(fraction)}, 1e-4);
+      float blend = clamp((viewDepth - splitFar + band) / band, 0.0, 1.0);
+
+      if (blend <= 0.0) {
+        return shadow;
+      }
+
+      ShadowData nd = getShadowData(idx + 1);
+      float next = sampleShadowLayer(idx + 1, nd.lightSpaceMatrix, worldPos, normal, nd.shadowParams.xyz, NdotL);
+
+      return mix(shadow, next, blend);`;
+}
+
 /**
  * The GLSL twin of `createShadowBitGpu`. Light-space depth is in [-1, 1], since `ShadowRenderPassGl` keeps GL's
  * clip range, so it maps to [0, 1]; GL's texture and clip `y` agree, so unlike WebGPU there's no flip.
+ * Dividing the bias by `w` makes it a fraction of the surface's distance from a spot light only
+ * while `updateSpotShadowMatrices` keeps the near plane at 1.
  */
 function createShadowBitGl(filter: ShadowFilter): ShaderBit {
   return {
@@ -107,25 +133,7 @@ ${pcfBody(SHADOW_TAPS[filter])}
       ShadowData sd = getShadowData(idx);
       float shadow = sampleShadowLayer(idx, sd.lightSpaceMatrix, worldPos, normal, sd.shadowParams.xyz, NdotL);
 
-      if (cascadeIndex == last) {
-        return shadow;
-      }
-
-      vec3 hot = vec3(float(cascadeIndex == 0), float(cascadeIndex == 1), float(cascadeIndex == 2));
-      float splitFar = dot(splits, hot);
-      float splitNear = dot(splits, vec3(hot.y, hot.z, 0.0));
-
-      float band = max((splitFar - splitNear) * ${fmt(CASCADE_BLEND_FRACTION)}, 1e-4);
-      float blend = clamp((viewDepth - splitFar + band) / band, 0.0, 1.0);
-
-      if (blend <= 0.0) {
-        return shadow;
-      }
-
-      ShadowData nd = getShadowData(idx + 1);
-      float next = sampleShadowLayer(idx + 1, nd.lightSpaceMatrix, worldPos, normal, nd.shadowParams.xyz, NdotL);
-
-      return mix(shadow, next, blend);
+${cascadeBlend(CASCADE_BLEND_FRACTION[filter])}
     }
   `,
     },

@@ -13,7 +13,7 @@ import { ShaderDescriptor } from '../../core/shader/ShaderDescriptor';
 import { NORMAL_MAP } from '../../core/textures/DefaultTextures';
 import type { View3D } from '../../scene/View3D';
 import { BaseMaterial3D, writeLinearRgb } from '../BaseMaterial3D';
-import type { BaseMaterial3DOptions } from '../BaseMaterial3D';
+import type { BaseMaterial3DOptions, TextureInput } from '../BaseMaterial3D';
 import { createFeaturePropsClass, readFeatureProps } from '../utils/createFeaturePropsClass';
 import type { MaterialData } from '../utils/createMaterialDataClass';
 import type { MaterialTextures } from '../utils/createMaterialTexturesClass';
@@ -22,6 +22,7 @@ import type { EmissiveOptions, EmissiveProps } from '../utils/emissiveProps';
 import { clearcoatBit, clearcoatNormalMapBit } from './bits/clearcoatBit';
 import { iblBit } from './bits/iblBit';
 import { iridescenceBit } from './bits/iridescenceBit';
+import { lightMapBit } from './bits/lightMapBit';
 import { pbrLightingBit } from './bits/pbrLightingBit';
 import { pbrMaterialBit } from './bits/pbrMaterialBit';
 import { sheenBit } from './bits/sheenBit';
@@ -66,7 +67,7 @@ export interface SpecularOptions {
    * const worn = new Material3D({ specular: { texture: wearMask } });
    * ```
    */
-  texture?: Texture;
+  texture?: TextureInput;
   /**
    * Tint in RGB and strength in alpha, the packed image; used over `texture` when both are given
    * @example
@@ -74,7 +75,7 @@ export interface SpecularOptions {
    * const packed = new Material3D({ specular: { colorTexture: specularMap } });
    * ```
    */
-  colorTexture?: Texture;
+  colorTexture?: TextureInput;
 }
 
 /**
@@ -135,7 +136,7 @@ export interface IridescenceOptions {
    * const packed = new Material3D({ iridescence: { texture: iridescenceMap } });
    * ```
    */
-  texture?: Texture;
+  texture?: TextureInput;
   /**
    * Thickness map, read from green; used only when there is no `texture`
    *
@@ -145,7 +146,7 @@ export interface IridescenceOptions {
    * const swirl = new Material3D({ iridescence: { thicknessTexture: swirlMap } });
    * ```
    */
-  thicknessTexture?: Texture;
+  thicknessTexture?: TextureInput;
 }
 
 /**
@@ -181,7 +182,7 @@ export interface TransmissionOptions {
    * const stainedGlass = new Material3D({ transmission: { texture: leadingMask } });
    * ```
    */
-  texture?: Texture;
+  texture?: TextureInput;
   /**
    * Thickness of the volume in the mesh's own units, scaled with the mesh
    *
@@ -200,7 +201,7 @@ export interface TransmissionOptions {
    * const bottle = new Material3D({ transmission: { thickness: 0.3, thicknessTexture: wallThickness } });
    * ```
    */
-  thicknessTexture?: Texture;
+  thicknessTexture?: TextureInput;
   /**
    * Distance in world units that light travels through the volume before it takes on
    * `attenuationColor`
@@ -272,7 +273,7 @@ export interface ClearcoatOptions {
    * const chipped = new Material3D({ clearcoat: { texture: chipMask } });
    * ```
    */
-  texture?: Texture;
+  texture?: TextureInput;
   /**
    * Map whose green channel scales `roughness`
    * @example
@@ -280,7 +281,7 @@ export interface ClearcoatOptions {
    * const smudged = new Material3D({ clearcoat: { roughness: 1, roughnessTexture: smudgeMap } });
    * ```
    */
-  roughnessTexture?: Texture;
+  roughnessTexture?: TextureInput;
   /**
    * Normal map for the coat alone, green up like {@link Material3DOptions#normalTexture}
    *
@@ -292,7 +293,7 @@ export interface ClearcoatOptions {
    * const dimpled = new Material3D({ clearcoat: { normalTexture: dimpleNormals } });
    * ```
    */
-  normalTexture?: Texture;
+  normalTexture?: TextureInput;
 }
 
 /**
@@ -332,7 +333,7 @@ export interface SheenOptions {
    * const fabric = new Material3D({ sheen: { texture: sheenMap } });
    * ```
    */
-  texture?: Texture;
+  texture?: TextureInput;
   /**
    * Roughness map, read from alpha; used only when there is no `texture`
    *
@@ -342,7 +343,7 @@ export interface SheenOptions {
    * const worn = new Material3D({ sheen: { roughnessTexture: wearMap } });
    * ```
    */
-  roughnessTexture?: Texture;
+  roughnessTexture?: TextureInput;
 }
 
 /**
@@ -384,7 +385,44 @@ export interface AnisotropyOptions {
    * const carbonFibre = new Material3D({ anisotropy: { texture: weaveDirections } });
    * ```
    */
-  texture?: Texture;
+  texture?: TextureInput;
+}
+
+/**
+ * Options for a {@link Material3D}'s `lightMap` group: light baked into a texture, usually on the geometry's second UV
+ * set, `uvs1`
+ *
+ * The baked light adds to the light from the surroundings, so occlusion darkens it, and it doesn't light metal. Each
+ * texel is linear light, as Three.js reads a light map. {@link LightMapOptions#intensity | intensity} sets how bright
+ * it shows.
+ * @example
+ * ```ts
+ * const floor = new Material3D({ lightMap: { texture: { texture: bakedLight, uvSet: 1 }, intensity: Math.PI } });
+ * ```
+ * @category materials
+ * @standard
+ */
+export interface LightMapOptions {
+  /**
+   * The baked light, linear; pair it with `uvSet: 1` to read the geometry's second UV set
+   * @example
+   * ```ts
+   * const wall = new Material3D({ lightMap: { texture: { texture: bakedLight, uvSet: 1 } } });
+   * ```
+   */
+  texture: TextureInput;
+  /**
+   * How strongly the baked light shows
+   *
+   * A white texel at 1 gives about a third of the base colour in linear light, as in Three.js. `Math.PI` gives all
+   * of it.
+   * @default 1
+   * @example
+   * ```ts
+   * const room = new Material3D({ lightMap: { texture: { texture: bakedLight, uvSet: 1 }, intensity: Math.PI } });
+   * ```
+   */
+  intensity?: number;
 }
 
 /**
@@ -392,8 +430,9 @@ export interface AnisotropyOptions {
  *
  * Each extension (`emissive`, `specular`, `iridescence`, `transmission`, `clearcoat`, `sheen`,
  * `anisotropy`) is a group that turns the feature on when passed, even empty: `clearcoat: {}` adds a
- * full-strength coat. Inside a group, each factor and strength defaults to 1 and each colour to
- * white; the glTF loader passes each extension's own defaults instead.
+ * full-strength coat. `lightMap` turns on the same way but needs its `texture`. Inside a group, each
+ * factor and strength defaults to 1 and each colour to white; the glTF loader passes each extension's
+ * own defaults instead.
  * @example
  * ```ts
  * const options: Material3DOptions = { baseColor: 0x8c1c13, roughness: 0.4, clearcoat: {} };
@@ -414,7 +453,7 @@ export interface Material3DOptions extends Omit<BaseMaterial3DOptions, 'descript
    * const bricks = new Material3D({ baseColorTexture: brickColour, normalTexture: brickNormals });
    * ```
    */
-  normalTexture?: Texture;
+  normalTexture?: TextureInput;
   /**
    * Strength of the normal map's bumps
    * @default 1
@@ -451,7 +490,7 @@ export interface Material3DOptions extends Omit<BaseMaterial3DOptions, 'descript
    * const rusty = new Material3D({ metallic: 1, metallicRoughnessTexture: rustMap });
    * ```
    */
-  metallicRoughnessTexture?: Texture;
+  metallicRoughnessTexture?: TextureInput;
 
   /**
    * Ambient occlusion map, read from red; it darkens ambient and environment light only
@@ -460,7 +499,7 @@ export interface Material3DOptions extends Omit<BaseMaterial3DOptions, 'descript
    * const crate = new Material3D({ baseColorTexture: crateColour, occlusionTexture: crateOcclusion });
    * ```
    */
-  occlusionTexture?: Texture;
+  occlusionTexture?: TextureInput;
   /**
    * Multiplier on the occlusion, see {@link Material3D#occlusionStrength}
    * @default 1
@@ -537,6 +576,14 @@ export interface Material3DOptions extends Omit<BaseMaterial3DOptions, 'descript
    * ```
    */
   anisotropy?: AnisotropyOptions;
+  /**
+   * Light baked into a texture; passing the group turns it on, and it needs its `texture`
+   * @example
+   * ```ts
+   * const room = new Material3D({ lightMap: { texture: { texture: bakedLight, uvSet: 1 }, intensity: Math.PI } });
+   * ```
+   */
+  lightMap?: LightMapOptions;
 }
 
 /**
@@ -838,6 +885,37 @@ export interface AnisotropyProps {
   readonly texture?: Texture;
 }
 
+/**
+ * Runtime controls for a material's `lightMap` group, as `material.lightMap`
+ * @example
+ * ```ts
+ * const material = new Material3D({ lightMap: { texture: { texture: bakedLight, uvSet: 1 } } });
+ * material.lightMap!.intensity = Math.PI;
+ * ```
+ * @category materials
+ * @standard
+ */
+export interface LightMapProps {
+  /**
+   * How strongly the baked light shows
+   *
+   * {@link LightMapOptions#intensity} gives the scale.
+   * @example
+   * ```ts
+   * material.lightMap!.intensity = 2;
+   * ```
+   */
+  intensity: number;
+  /**
+   * The baked light; a texture assigned here keeps the slot's UV set
+   * @example
+   * ```ts
+   * material.lightMap!.texture = await Assets.load('night-bake.png');
+   * ```
+   */
+  texture: Texture;
+}
+
 const SpecularPropsClass = createFeaturePropsClass<SpecularProps>({
   factor: { kind: 'lane', field: 'specularParams', lane: 3 },
   color: { kind: 'colour', field: 'specularParams' },
@@ -880,6 +958,11 @@ const AnisotropyPropsClass = createFeaturePropsClass<AnisotropyProps>({
   strength: { kind: 'lane', field: 'anisotropyParams', lane: 0 },
   rotation: { kind: 'lane', field: 'anisotropyParams', lane: 1 },
   texture: { kind: 'texture', slot: 'anisotropy', readonly: true },
+});
+
+const LightMapPropsClass = createFeaturePropsClass<LightMapProps>({
+  intensity: { kind: 'scalar', field: 'lightMapIntensity' },
+  texture: { kind: 'texture', slot: 'lightMap' },
 });
 
 /**
@@ -1009,6 +1092,14 @@ export interface Material3DTextures extends MaterialTextures {
    * ```
    */
   anisotropy?: Texture;
+  /**
+   * Baked light, stored linear
+   * @example
+   * ```ts
+   * material.textures.lightMap = await Assets.load('room-bake.png');
+   * ```
+   */
+  lightMap?: Texture;
 }
 
 /**
@@ -1046,12 +1137,14 @@ export interface Material3DData extends MaterialData {
   sheenParams?: Float32Array;
   /** Lanes: strength, rotation, unused, unused */
   anisotropyParams?: Float32Array;
+  /** The `lightMap` group's intensity */
+  lightMapIntensity?: number;
 }
 
 /**
  * The standard physically based (PBR) material
  *
- * Base colour, metalness and roughness, with normal, occlusion and emissive maps, plus the glTF
+ * Base colour, metalness and roughness, with normal, occlusion, emissive and light maps, plus the glTF
  * extensions for specular, iridescence, transmission and volume, clearcoat, sheen and anisotropy.
  * glTF materials load into it, except unlit ones, which load as {@link FlatMaterial}.
  *
@@ -1142,6 +1235,14 @@ export class Material3D extends BaseMaterial3D<Material3DData, Material3DTexture
    * ```
    */
   public readonly anisotropy?: AnisotropyProps;
+  /**
+   * Runtime light map controls; present only when the material was built with a `lightMap` group
+   * @example
+   * ```ts
+   * if (material.lightMap) material.lightMap.intensity = Math.PI;
+   * ```
+   */
+  public readonly lightMap?: LightMapProps;
 
   /**
    * In shader order: `specularBit` sets the F0 and `f90` that `iridescenceBit` and `transmissionBit`
@@ -1150,7 +1251,7 @@ export class Material3D extends BaseMaterial3D<Material3DData, Material3DTexture
   private readonly _featureBits: ShaderBit[] = [];
 
   constructor(options: Material3DOptions = {}) {
-    const { emissive, specular, iridescence, transmission, clearcoat, sheen, anisotropy } = options;
+    const { emissive, specular, iridescence, transmission, clearcoat, sheen, anisotropy, lightMap } = options;
 
     super({
       ...options,
@@ -1162,7 +1263,7 @@ export class Material3D extends BaseMaterial3D<Material3DData, Material3DTexture
       this._passBit = (this._passBit & ~RenderPassBit.MATERIAL_PASS_MASK) | RenderPassBit.TRANSMISSION;
     }
 
-    const textures: Record<string, Texture | undefined> = {
+    const textures: Record<string, TextureInput | undefined> = {
       baseColor: options.baseColorTexture,
       metallicRoughness: options.metallicRoughnessTexture,
       occlusion: options.occlusionTexture,
@@ -1214,6 +1315,11 @@ export class Material3D extends BaseMaterial3D<Material3DData, Material3DTexture
       } else {
         this._featureBits.push(anisotropyBit);
       }
+    }
+
+    if (lightMap) {
+      textures.lightMap = lightMap.texture;
+      this._featureBits.push(lightMapBit);
     }
 
     this._deriveLayoutFromBits(
@@ -1280,6 +1386,11 @@ export class Material3D extends BaseMaterial3D<Material3DData, Material3DTexture
       props.strength = anisotropy.strength ?? 1;
       props.rotation = anisotropy.rotation ?? 0;
     }
+
+    if (lightMap) {
+      const props = (this.lightMap = new LightMapPropsClass(this));
+      props.intensity = lightMap.intensity ?? 1;
+    }
   }
 
   /**
@@ -1336,7 +1447,7 @@ export class Material3D extends BaseMaterial3D<Material3DData, Material3DTexture
    * @advanced
    */
   protected override _toOptions(): Material3DOptions {
-    const { emissive, specular, iridescence, transmission, clearcoat, sheen, anisotropy, textures } = this;
+    const { emissive, specular, iridescence, transmission, clearcoat, sheen, anisotropy, lightMap } = this;
 
     return {
       ...super._toOptions(),
@@ -1345,9 +1456,9 @@ export class Material3D extends BaseMaterial3D<Material3DData, Material3DTexture
       occlusionStrength: this.occlusionStrength,
       ior: this.ior,
       normalScale: this.normalScale,
-      normalTexture: textures.normal,
-      metallicRoughnessTexture: textures.metallicRoughness,
-      occlusionTexture: textures.occlusion,
+      normalTexture: this._textureInput('normal'),
+      metallicRoughnessTexture: this._textureInput('metallicRoughness'),
+      occlusionTexture: this._textureInput('occlusion'),
       emissive: emissive && readFeatureProps(emissive),
       specular: specular && readFeatureProps(specular),
       iridescence: iridescence && readFeatureProps(iridescence),
@@ -1355,6 +1466,7 @@ export class Material3D extends BaseMaterial3D<Material3DData, Material3DTexture
       clearcoat: clearcoat && readFeatureProps(clearcoat),
       sheen: sheen && readFeatureProps(sheen),
       anisotropy: anisotropy && readFeatureProps(anisotropy),
+      lightMap: lightMap && readFeatureProps(lightMap),
     };
   }
 
@@ -1494,6 +1606,7 @@ export class Material3D extends BaseMaterial3D<Material3DData, Material3DTexture
       clearcoat?: ClearcoatProps;
       sheen?: SheenProps;
       anisotropy?: AnisotropyProps;
+      lightMap?: LightMapProps;
     };
     features.emissive = undefined;
     features.specular = undefined;
@@ -1502,5 +1615,6 @@ export class Material3D extends BaseMaterial3D<Material3DData, Material3DTexture
     features.clearcoat = undefined;
     features.sheen = undefined;
     features.anisotropy = undefined;
+    features.lightMap = undefined;
   }
 }

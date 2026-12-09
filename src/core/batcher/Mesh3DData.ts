@@ -13,7 +13,7 @@ import type { Skeleton } from '../../scene/Skeleton';
  */
 export class MeshPassCache {
   public shader: Shader;
-  /** WebGPU only: the merged-run form of `shader`, `null` until a run merges and whenever `shader` is rebuilt */
+  /** The merged-run form of `shader`, `null` until a run merges and whenever `shader` is rebuilt */
   public mergedShader: Shader | null = null;
   public state: State;
   public topology: Topology;

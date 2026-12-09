@@ -1,6 +1,6 @@
 ---
 title: PBR materials
-description: Base colour, metalness and roughness, normal and occlusion maps, glow, and tiled or sprite-sheet textures on a Material3D.
+description: Base colour, metalness and roughness, normal, occlusion and light maps, glow, and tiled or sprite-sheet textures on a Material3D.
 category: materials
 ---
 
@@ -13,7 +13,7 @@ const gold = new Material3D({ baseColor: 0xffc356, metallic: 1, roughness: 0.25 
 const rubber = new Material3D({ baseColor: 0x222222, roughness: 0.9 });
 ```
 
-A `Material3D` is lit. With no lights and no environment, a solid one draws black apart from its own glow. An environment is sky colours or a cube map that light the scene from all around. A metal shows little but its reflections, so it needs an environment to reflect. [Environment and IBL](../../scene/__docs__/environment.md) shows how to add one.
+A `Material3D` is lit. With no lights and no environment, a solid one draws black apart from its own glow and any [baked lighting](#baked-lighting). An environment is sky colours or a cube map that light the scene from all around. A metal shows little but its reflections, so it needs an environment to reflect. [Environment and IBL](../../scene/__docs__/environment.md) shows how to add one.
 
 ## Metalness and roughness
 
@@ -53,7 +53,7 @@ const bricks = new Material3D({
 
 ## Ambient occlusion
 
-An ambient occlusion map darkens creases and cavities that light from the surroundings can't reach. Pass it as {@link Material3DOptions#occlusionTexture | occlusionTexture}. The shader reads its red channel. It darkens light from the view's environment and from an {@link AmbientLight}, never from direct lights such as the sun.
+An ambient occlusion map darkens creases and cavities that light from the surroundings can't reach. Pass it as {@link Material3DOptions#occlusionTexture | occlusionTexture}. The shader reads its red channel. It darkens light from the view's environment and from an {@link AmbientLight}, never from direct lights such as the sun. The map can have texture coordinates, or UVs, of its own, so each part of the model gets its own place on the image. Pass them to the geometry as {@link Geometry3DOptions#uvs1 | uvs1}, and pair the map with them, as {@link TextureWithUvSet} describes: `occlusionTexture: { texture, uvSet: 1 }`. The glTF loader pairs it from the file.
 
 Some texture sets pack occlusion, roughness and metalness into the red, green and blue channels of one image. Pass that image as both maps:
 
@@ -67,6 +67,33 @@ const crate = new Material3D({
 ```
 
 A roughness map that comes as its own grey image works too. Pass it as `metallicRoughnessTexture` and leave `metallic` at 0, so its blue channel has no effect. A separate metalness map has no slot of its own. Copy it into the roughness image's blue channel and set `metallic` to 1.
+
+## Baked lighting
+
+A light map is light baked into a texture by a baker such as Blender's, usually on the geometry's second UV set, `uvs1`, so a scene looks lit without lights. Pass it as the {@link Material3DOptions#lightMap | lightMap} group, paired with that UV set:
+
+```ts
+const floor = new Material3D({
+  baseColorTexture: planks,
+  lightMap: { texture: { texture: bakedLight, uvSet: 1 }, intensity: Math.PI },
+});
+```
+
+The baked light adds to the light from the surroundings, so the occlusion map darkens it, and it doesn't light metal. Each texel is linear light, the way Three.js reads a light map. A white texel at intensity 1 lights the surface to about a third of its base colour, which looks about 60% as bright on screen. Intensity `Math.PI` lights it fully. {@link Material3D#lightMap | material.lightMap} changes the intensity later.
+
+In Blender, bake Cycles' Diffuse pass with Direct and Indirect on and Color off, and save it as Non-Color. At intensity `Math.PI` it shows as Cycles renders it with the Standard view transform. A PNG holds nothing above 1. If the bake passes 1, divide every light's strength and the world's strength by the same number before baking, then multiply `intensity` by that number: halve them all and use `2 * Math.PI`. Blender's glTF exporter writes the mesh's second UV map as `TEXCOORD_1` but leaves the light map out, so add it when you build the model. A function passed as {@link Model3DOptions#materials | materials} gives the model a copy of each material with the light map. Only a `Material3D` takes one:
+
+```ts
+const room = new Model3D({
+  source,
+  materials: (material) =>
+    material instanceof Material3D
+      ? material.clone({ lightMap: { texture: { texture: bakedLight, uvSet: 1 }, intensity: Math.PI } })
+      : material,
+});
+```
+
+[Light map](/3d/examples?example=materials_lightmap) lights a room baked in Blender, with no lights.
 
 ## Emissive glow
 
@@ -92,7 +119,7 @@ With `strength` above 1, the glow can be brighter than the screen can show. The 
 
 ## Tiling and moving textures
 
-{@link BaseMaterial3D#uvTransform | uvTransform} scales, rotates and moves the texture coordinates, or UVs, of a `Material3D`, a {@link PhongMaterial} or a {@link FlatMaterial}. It's one matrix for all of the material's textures. Scaling the coordinates by 4 fits the texture in 4 times across. That's the opposite of a `TilingSprite`'s `tileScale`, where a bigger scale makes each tile bigger.
+{@link BaseMaterial3D#uvTransform | uvTransform} scales, rotates and moves the texture coordinates of a `Material3D`, a {@link PhongMaterial} or a {@link FlatMaterial}. It's one matrix for all of the material's textures, except those that sample [`uvs1`](#ambient-occlusion). Scaling the coordinates by 4 fits the texture in 4 times across. That's the opposite of a `TilingSprite`'s `tileScale`, where a bigger scale makes each tile bigger.
 
 An image you load with `Assets.load`, such as a PNG or JPG, clamps at its edges, so past the first tile its edge pixels smear across the surface. It also has no mipmaps, the smaller copies of the image that the GPU reads for distant surfaces, so a tiled floor seen from low down shimmers in the distance. Ask for repeating and mipmaps when you load it:
 
@@ -141,7 +168,7 @@ view3d.root.addChild(tile);
 
 When a material shows a sprite-sheet frame:
 
-- The frame's UV transform applies to all of the material's textures. Lay out the other maps, such as a normal map, in the same frames as the base colour sheet, or they show the wrong part of their image.
+- The frame's UV transform moves the material's other textures too, except those that sample [`uvs1`](#ambient-occlusion). Lay out the maps it moves, such as a normal map, in the same frames as the base colour sheet, or they show the wrong part of their image.
 - Pack sheets for 3D without trimming. A mesh can't apply a frame's trim, and the material warns when its base colour texture has one.
 - Setting `uvTransform` yourself overrides the frame. Set it to `undefined` to go back to the frame's transform.
 

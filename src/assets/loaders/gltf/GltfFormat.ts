@@ -269,6 +269,10 @@ export namespace GltfFormat {
     visible?: boolean;
   }
   /** @internal */
+  export interface EXTMeshGpuInstancing {
+    attributes: { TRANSLATION?: Id; ROTATION?: Id; SCALE?: Id };
+  }
+  /** @internal */
   export interface Node {
     camera?: Id;
     children?: Id[];
@@ -283,6 +287,7 @@ export namespace GltfFormat {
     extensions?: {
       KHR_lights_punctual?: { light: Id };
       KHR_node_visibility?: KHRNodeVisibility;
+      EXT_mesh_gpu_instancing?: EXTMeshGpuInstancing;
     };
   }
   /** @internal */

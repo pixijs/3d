@@ -5,9 +5,9 @@ data. A frame is a list of render passes run in order, and each scene pass keeps
 moving or hiding a mesh reuses them, while adding or removing one, swapping its material or making it see-through
 repacks them: the draws stay and only their ranges move. A mesh of a kind no draw has gets a draw of its own at the end,
 and about a second later the pass rebuilds to sort it in. Each capture says which, and why. The picture shows the logo
-over a sphere, a puck and an octahedron, with a pink twin at the left. On WebGL the twin shares the sphere's draw, so the
-opaque pass draws 10 meshes in 9 draws; WebGPU gives each material its own draw until a run of them would pass 16, so
-it draws 10.
+over a sphere, a puck and an octahedron, with a pink twin at the left. The twin has the sphere's geometry but its own
+material. Each material draws on its own until a run of them would pass 16 draws, so the opaque pass draws 10 meshes in
+10 draws.
 
 ![The pink PixiJS logo over a purple sphere, a lilac puck and a pale sky octahedron on the light checker floor, with a pink twin sphere floating at the left; the dark RenderGraph Debugger panel in the top-right corner says it's ready beside a Record button, and the pane under it shows the last capture: captureId 3, passes shadow, depthClear, background and opaque, meshes 10, draws 10, drawn 10, status reused and no causes, with twin and twin.visible on, puck.material lilac and octahedron clay](reference.png)
 
@@ -22,8 +22,8 @@ it draws 10.
 - `GraphDebugOverlay` from `@pixi/3d/extras`, with `view`, `renderer` and `maxRecordedFrames`: the panel pinned to the
   page's top-right corner. Without `renderer`, Record captures nothing unless you call `overlay.refresh()` after each
   render. `destroy()` takes it off the page.
-- `Mesh3D` with a `label`, which the overlay and the snapshot show. Meshes that share a geometry and a shader share a
-  draw on WebGL, and on WebGPU once a run of their materials would pass 16 draws. `visible = false` keeps a mesh in its
+- `Mesh3D` with a `label`, which the overlay and the snapshot show. Meshes that share a geometry and a shader draw once
+  per material, or as one draw when a run would pass 16. `visible = false` keeps a mesh in its
   draw, which skips it; `removeFromParent()`, `addChild` and a new `material` repack the draws, and a mesh of a kind no
   draw has rebuilds them about a second later; a see-through clay (`alphaMode: 'blend'`) moves to the transparent pass,
   which sorts back to front every frame and rebuilds its draws only when that order changes.

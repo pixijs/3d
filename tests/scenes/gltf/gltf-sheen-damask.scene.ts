@@ -9,8 +9,7 @@ export const scene: TestScene = {
   assets: [URL],
   app: { backgroundColor: 0x191919 },
   skip: true,
-  skipReason:
-    'The sheen draws a hard bright-blue outline where three.js shows a soft rim; TEXCOORD_1 occlusion reads UV0',
+  skipReason: 'The sheen draws a hard bright-blue outline where three.js shows a soft rim',
   create: async (app) => {
     await renderGltfModel(app, { url: URL });
   },

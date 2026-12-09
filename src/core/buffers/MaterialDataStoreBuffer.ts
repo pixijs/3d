@@ -57,7 +57,7 @@ export class MaterialDataStoreBuffer implements MaterialUploadQueue {
   /** Bumped when growth replaces the GPU views, so whatever bound the old ones must bind again */
   public bufferVersion = 0;
 
-  /** Per-call fee for uniform writes; `Infinity` on WebGL, where pixi uploads only the last range set before a bind */
+  /** Per-call fee for uniform writes; `Infinity` makes WebGL upload one span */
   private readonly _bufferCallBytes: number = 0;
 
   constructor(options: MaterialDataStoreBufferOptions) {

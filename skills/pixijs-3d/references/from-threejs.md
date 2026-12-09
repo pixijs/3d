@@ -19,7 +19,7 @@ Most often hit first. Each line is the fix.
 - HemisphereLight intensity: three divides it by π and the view's `environment` doesn't, so pass `intensity: i / Math.PI`. Directional, point, spot and ambient intensities port 1:1.
 - No light targets: lights shine down their local −Z, so call `light.lookAt(target)` after setting the position and again after every move. An unrotated `DirectionalLight` shines horizontally; three's default shines straight down.
 - Shadows are on by default: `Mesh3D` and `Model3D` cast and receive. Set `castShadow: false` on floors and terrain, which otherwise also stretch the auto-fitted shadow box.
-- `shadow.bias` has the opposite sign: negate three's value or keep the default +0.001. `shadow.mapSize` is the view's `shadowQuality`; the shadow camera box is `shadow.bounds`, a world-space `Box`.
+- `shadow.bias` has the opposite sign: negate three's value or keep the default +0.001. On a spot light it scales with distance, not three's distance squared, so keep the default there. `shadow.mapSize` is the view's `shadowQuality`; the shadow camera box is `shadow.bounds`, a world-space `Box`.
 
 **Time and updates**
 
@@ -42,7 +42,7 @@ Most often hit first. Each line is the fix.
 - `'blend'` turns depth writes off; for `transparent` with depthWrite: true, set `material.state.depthMask = true` after `alphaMode`, then `mesh.invalidate()`.
 - Images upload without three's `flipY`: `PlaneGeometry({ flipV: true })`; on `CubeGeometry`, `uvTransform: new Matrix(1, 0, 0, -1, 0, 1)`. A `RenderTexture` feed also needs `flipV: true`.
 - Mipmaps are off by default: load tiled or distant textures with `Assets.load({ src, data: { autoGenerateMipmaps: true } })`, or they shimmer.
-- `colorSpace` has no equivalent: base colour and emissive textures always decode as sRGB, every other slot as linear. `repeat` and `offset` become one `material.uvTransform` (a pixi.js `Matrix`) for every texture of that material.
+- `colorSpace` has no equivalent: base colour and emissive textures always decode as sRGB, every other slot as linear. `repeat` and `offset` become one `material.uvTransform` (a pixi.js `Matrix`) for every texture on `uvs`. A texture with `channel = 1` becomes a pair on its option, such as `occlusionTexture: { texture, uvSet: 1 }`, and needs three's `uv1` attribute passed as `uvs1`, or it samples `uvs`.
 - side: BackSide (`state.cullMode = 'front'`) keeps outward normals, so a lit interior goes dark: use `doubleSided: true`.
 
 **Scene graph and models**
@@ -223,7 +223,7 @@ grass.source.style.update();
 view.root.addChild(
   new Mesh3D({
     geometry: new PlaneGeometry({ width: 40, height: 40 }),
-    // texture.repeat lives on the material, for all its textures
+    // texture.repeat lives on the material, for every texture on uvs
     material: new Material3D({ baseColorTexture: grass, roughness: 0.95, uvTransform: new Matrix().scale(8, 8) }),
     rotation: { x: -Math.PI / 2, y: 0, z: 0 },
     castShadow: false, // meshes cast and receive by default

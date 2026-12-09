@@ -20,8 +20,8 @@ cross its letters, and a square bottle of pink liquid beside it tints the bars b
 - Glass shows only the opaque meshes drawn before it, never other glass, and casts no shadow: the bars stand behind,
   the two subjects stay apart on screen, and the bottle has no glass wall, which would hide the liquid.
 - `BatchedMesh3D` (`setGeometryAt`, `setMaterialAt`, `setMatrixAt`, `setPassesAt`) with `RenderPassBit.OPAQUE` and
-  `RenderPassBit.SHADOW`: the twelve bars as slots of one batch, a draw per clay colour on WebGPU and one for the fence
-  on WebGL, placed with `Matrix4` `makeTranslation`.
+  `RenderPassBit.SHADOW`: the twelve bars as slots of one batch, a draw per clay colour in the opaque pass and one for
+  the fence in the shadow pass, placed with `Matrix4` `makeTranslation`.
 - `Mesh3D` and `Container3D`: the bottle's liquid and cork under one root.
 - `View3D`: the 3D scene inside pixi's stage, and its `camera`.
 - `OrbitCamera` from `@pixi/3d/extras`: drag to orbit, never so far round that the logo and the bottle overlap on

@@ -81,6 +81,8 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, Shado
           list: list,
           globalBindGroup: bindGroup,
           passBit: this.bit,
+          batch,
+          view3d,
         });
       }
     }

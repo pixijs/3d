@@ -16,12 +16,12 @@ const CC_FACE_NORMAL_GL = /*glsl*/ `normalize(gl_FrontFacing ? vNormal : -vNorma
 function createClearcoatBit(withNormalMap: boolean): ShaderBit {
   const gpuNormal = withNormalMap
     ? /*wgsl*/ `
-  let ccTangentNormal = sampleClearcoatNormal(input.vUV).rgb * 2.0 - 1.0;
+  let ccTangentNormal = sampleClearcoatNormal(clearcoatNormalUV).rgb * 2.0 - 1.0;
   let ccScaledNormal = vec3<f32>(
     ccTangentNormal.xy * material.clearcoatParams.z,
     ccTangentNormal.z,
   );
-  let ccTBN = calculateTBN(${CC_FACE_NORMAL_GPU}, input.vPosition, input.vUV);
+  let ccTBN = calculateTBN(${CC_FACE_NORMAL_GPU}, input.vPosition, clearcoatNormalUV);
   let ccNormal = normalize(ccTBN * ccScaledNormal);
 `
     : /*wgsl*/ `
@@ -30,9 +30,9 @@ function createClearcoatBit(withNormalMap: boolean): ShaderBit {
 
   const glNormal = withNormalMap
     ? /*glsl*/ `
-  vec3 ccTangentNormal = sampleClearcoatNormal(vUV).rgb * 2.0 - 1.0;
+  vec3 ccTangentNormal = sampleClearcoatNormal(clearcoatNormalUV).rgb * 2.0 - 1.0;
   vec3 ccScaledNormal = vec3(ccTangentNormal.xy * material.clearcoatParams.z, ccTangentNormal.z);
-  mat3 ccTBN = calculateTBN(${CC_FACE_NORMAL_GL}, vPosition, vUV);
+  mat3 ccTBN = calculateTBN(${CC_FACE_NORMAL_GL}, vPosition, clearcoatNormalUV);
   vec3 ccNormal = normalize(ccTBN * ccScaledNormal);
 `
     : /*glsl*/ `
@@ -59,8 +59,8 @@ function createClearcoatBit(withNormalMap: boolean): ShaderBit {
 
       fragment: {
         lobePreLighting: /*wgsl*/ `
-  let ccFactor = material.clearcoatParams.x * sampleClearcoat(input.vUV).r;
-  let ccRoughnessRaw = material.clearcoatParams.y * sampleClearcoatRoughness(input.vUV).g;
+  let ccFactor = material.clearcoatParams.x * sampleClearcoat(clearcoatUV).r;
+  let ccRoughnessRaw = material.clearcoatParams.y * sampleClearcoatRoughness(clearcoatRoughnessUV).g;
   let ccRoughnessIBL = clamp(ccRoughnessRaw, 0.0, 1.0);
   let ccRoughness = min(max(ccRoughnessIBL, 0.04) + geometricRoughness, 1.0);
 ${gpuNormal}
@@ -110,8 +110,8 @@ ${gpuNormal}
 #define CLEARCOAT_F0 0.04
 `,
         lobePreLighting: /*glsl*/ `
-  float ccFactor = material.clearcoatParams.x * sampleClearcoat(vUV).r;
-  float ccRoughnessRaw = material.clearcoatParams.y * sampleClearcoatRoughness(vUV).g;
+  float ccFactor = material.clearcoatParams.x * sampleClearcoat(clearcoatUV).r;
+  float ccRoughnessRaw = material.clearcoatParams.y * sampleClearcoatRoughness(clearcoatRoughnessUV).g;
   float ccRoughnessIBL = clamp(ccRoughnessRaw, 0.0, 1.0);
   float ccRoughness = min(max(ccRoughnessIBL, 0.04) + geometricRoughness, 1.0);
 ${glNormal}
