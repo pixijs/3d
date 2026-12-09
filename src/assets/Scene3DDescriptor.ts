@@ -41,6 +41,8 @@ export interface Scene3DNode {
   geometry?: number;
   /** Indices into `Scene3DSource.materials`, one per primitive */
   materials?: number[];
+  /** One column-major matrix per `EXT_mesh_gpu_instancing` instance, 16 floats each, relative to the node */
+  instances?: Float32Array;
   light?: number;
   skin?: number;
   weights?: number[];
