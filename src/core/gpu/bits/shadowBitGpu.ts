@@ -53,6 +53,8 @@ function cascadeBlend(fraction: number): string {
 /**
  * Reads `uShadowData` as `ShadowDataList` lays it out. `calculateShadow` takes two floats, not the
  * `Light` struct, which an Adreno 8xx phone in Chrome misread when passed by value, drawing black.
+ * Dividing the bias by `w` makes it a fraction of the surface's distance from a spot light only
+ * while `updateSpotShadowMatrices` keeps the near plane at 1.
  */
 function createShadowBitGpu(filter: ShadowFilter): ShaderBit {
   return {
@@ -91,7 +93,7 @@ function createShadowBitGpu(filter: ShadowFilter): ShaderBit {
         return 1.0;
       }
 
-      let d = proj.z - sp.x;
+      let d = proj.z - sp.x / lsp.w;
 
 ${pcfBody(SHADOW_TAPS[filter])}
     }
