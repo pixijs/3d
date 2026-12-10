@@ -54,6 +54,14 @@ const POINTER_EVENT_TYPES = [
 
 type Forwarded3DPointerType = (typeof POINTER_EVENT_TYPES)[number];
 
+/** Sent by pixi without propagation, still carrying the stop flags the `pointerup` before them left */
+const UP_OUTSIDE_TYPES: ReadonlySet<Forwarded3DPointerType> = new Set([
+  'pointerupoutside',
+  'mouseupoutside',
+  'rightupoutside',
+  'touchendoutside',
+]);
+
 /** The repeat-click window 2D's `EventBoundary` hard-codes */
 const MULTI_CLICK_INTERVAL_MS = 200;
 
@@ -603,10 +611,18 @@ export class EventBoundary3D {
   /**
    * `mouseupoutside`, `rightupoutside` and `touchendoutside` do nothing here: `_emitUpOutsideWalk`
    * already sent them, node by node
+   *
+   * A stop from the View's capture listeners keeps the event from the 3D scene and the View's plain
+   * listeners, even when this is the View's only listener, which pixi would still run.
    * @param type - Emitter key, which for an alias differs from `event.type`.
    * @param event - The event.
    */
   private _dispatch3DEvent(type: Forwarded3DPointerType, event: FederatedPointerEvent): void {
+    if ((event.propagationStopped || event.propagationImmediatelyStopped) && !UP_OUTSIDE_TYPES.has(type)) {
+      this._stopViewPropagation(event);
+      return;
+    }
+
     switch (type) {
       case 'pointerout': {
         const record = this._pointerRecords.get(event.pointerId);

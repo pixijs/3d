@@ -497,6 +497,12 @@ it. Pane: snap to grid.
 `View3D.raycast` with a reused `createRaycastHit3D` result, for hover picking every frame without allocating. Scene:
 a clay field that lights up under the pointer. Pane: hit info as read-only rows.
 
+### interaction_transform-gizmo: Transform gizmo
+
+`TransformGizmo` from extras: move, rotate and scale handles over the scene, `mode`, `space`, the three snaps and
+`size`, a tap to pick the `target`, and the `start` and `end` events. Scene: clay shapes, one turned so its own axes
+part from the world's. Show: a ghost of the pose a drag started from. Pane: mode, space, snap, size.
+
 ## Post-processing and passes
 
 ### post_bloom: Bloom

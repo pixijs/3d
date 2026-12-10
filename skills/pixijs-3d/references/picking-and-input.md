@@ -251,3 +251,23 @@ for (const mesh of shapes) mesh.on('pointerdown', (e) => startDrag(mesh, e));
 ```
 
 Without a drag handler, an orbit drag that starts and ends on one mesh still fires `pointertap`. To tell a tap from an orbit, store `e.global` on `pointerdown` and act on `pointerup` only when the pointer moved under about 6 px.
+
+### Move, rotate and scale handles
+
+For editor handles, `TransformGizmo` from `@pixi/3d/extras` does the drag for you. It draws arrows, squares and rings over the whole scene at a constant size on screen, and claims a press on a handle, so the `OrbitCamera` and the scene never see it:
+
+```ts
+import { TransformGizmo } from '@pixi/3d/extras';
+
+const gizmo = new TransformGizmo({ view: view3d, target: crate, translationSnap: 0.5 });
+
+gizmo.mode = 'rotate'; // 'translate' | 'rotate' | 'scale'
+gizmo.space = 'local'; // handles follow the target's own axes
+gizmo.colors = { active: 0xffffff }; // three.js's setColors: x, y, z and active, drawn unlit and untouched by tone mapping
+gizmo.fixedSize = false; // `size` in world units, so it grows and shrinks with the scene (Babylon's updateScale off)
+gizmo.size = 1.5;
+gizmo.on('start', () => undo.push(crate.position.clone()));
+view3d.on('pointertap', (e) => (gizmo.target = e.target3D)); // apply the 6 px tap check above
+```
+
+A turn writes the target's `quaternion`; its `rotation` and `angle` keep their old values.

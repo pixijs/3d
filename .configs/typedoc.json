@@ -102,6 +102,7 @@
     "maths",
     "geometry",
     "extras:camera",
+    "extras:gizmo",
     "extras:materials",
     "extras:geometry",
     "extras:debug",
