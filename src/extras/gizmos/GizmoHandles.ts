@@ -1,3 +1,5 @@
+import type { ColorSource } from 'pixi.js';
+
 import { ConeGeometry } from '../../geometry/ConeGeometry';
 import { CubeGeometry } from '../../geometry/CubeGeometry';
 import { CylinderGeometry } from '../../geometry/CylinderGeometry';
@@ -11,8 +13,9 @@ import { Quaternion } from '../../math/rotation/Quaternion';
 import { Vector3 } from '../../math/vector/Vector3';
 import { Container3D } from '../../scene/Container3D';
 import { Mesh3D } from '../../scene/Mesh3D';
+import { noExposureBit } from './noExposureBit';
 import type { GizmoHandleShape } from './pickGizmoHandle';
-import type { TransformGizmoAxis, TransformGizmoMode } from './TransformGizmo';
+import type { TransformGizmoAxis, TransformGizmoColors, TransformGizmoMode } from './TransformGizmo';
 
 /**
  * One grabbable part of a {@link TransformGizmo}
@@ -27,7 +30,7 @@ export interface GizmoHandle {
   readonly axes: readonly number[];
   readonly node: Container3D;
   readonly material: FlatMaterial;
-  readonly color: number;
+  /** Opacity while not lit by the pointer */
   readonly alpha: number;
   /** Refreshed by `pose`, which also moves the node to match */
   readonly shape: GizmoHandleShape;
@@ -54,12 +57,12 @@ const PLANE_HIDE_DOT = 0.2;
 /** Past this a ring is seen nearly face on, and shows whole rather than only its half toward the camera */
 const RING_WHOLE_DOT = 0.95;
 
-const AXIS_COLORS = [0xf0435a, 0x6cc53a, 0x3a8bfd];
-const NEUTRAL_COLOR = 0xa9adb5;
-const ACTIVE_COLOR = 0xffc93c;
-const PLANE_ALPHA = 0.55;
-/** The other handles fade to this while one is held, as three.js's and PlayCanvas's gizmos do */
-const IDLE_ALPHA = 0.15;
+/** three.js's colours and opacities for the parts {@link TransformGizmoColors} leaves out */
+const CENTER_COLOR = 0xffffff;
+const CENTER_ALPHA = 0.25;
+const OUTLINE_COLOR = 0x787878;
+const PLANE_ALPHA = 0.5;
+const VIEW_RING_ALPHA = 0.25;
 
 const AXIS_NAMES = ['x', 'y', 'z'] as const;
 const PLANE_NAMES = ['yz', 'xz', 'xy'] as const;
@@ -97,18 +100,24 @@ interface GizmoGeometries {
 export class GizmoHandles {
   private readonly _sets: Record<TransformGizmoMode, { node: Container3D; handles: GizmoHandle[] }>;
   private readonly _geometries: GizmoGeometries;
+  /**
+   * The circle in `'rotate'` mode that faces the camera at the rings' radius, as three.js's grey
+   * one does, joining the ends of the rings' halves; it takes no press
+   */
+  private readonly _outline: Mesh3D;
 
   constructor(root: Container3D) {
     const geometries = createGeometries();
 
     this._geometries = geometries;
+    this._outline = handleMesh(geometries.wholeRing, handleMaterial(OUTLINE_COLOR, 1));
     this._sets = {
       translate: createSet(root, [
         ...axisHandles(geometries.shaft, AXIS_END - HEAD_LENGTH, geometries.head, HEAD_LENGTH),
         ...planeHandles(geometries),
         centerHandle(geometries.sphere, CENTER_RADIUS),
       ]),
-      rotate: createSet(root, [...ringHandles(geometries), viewRingHandle(geometries)]),
+      rotate: createSet(root, [...ringHandles(geometries), viewRingHandle(geometries)], this._outline),
       scale: createSet(root, [
         ...axisHandles(geometries.scaleShaft, AXIS_END - SCALE_TIP, geometries.tip, SCALE_TIP),
         ...planeHandles(geometries),
@@ -138,6 +147,8 @@ export class GizmoHandles {
 
     const handles = this._sets[mode].handles;
 
+    if (mode === 'rotate') faceCamera(this._outline, toCamera);
+
     for (let i = 0; i < handles.length; i++) {
       const handle = handles[i];
       const facing = handle.index >= 0 ? componentOf(toCamera, handle.index) : 0;
@@ -163,21 +174,22 @@ export class GizmoHandles {
   }
 
   /**
-   * Colours one mode's handles: the active one in the highlight colour and, while it's held, the
-   * rest faded
+   * Colours one mode's handles, lighting the active one solid in `colors.active`; as in three.js, a
+   * square or the centre also lights the arrows or rings of the axes in its name
    * @param mode - The mode whose handles to colour.
    * @param active - The handle under the pointer or held, or `null`.
-   * @param held - Whether `active` is being dragged.
+   * @param colors - The gizmo's colours.
    */
-  public paint(mode: TransformGizmoMode, active: TransformGizmoAxis | null, held: boolean): void {
+  public paint(mode: TransformGizmoMode, active: TransformGizmoAxis | null, colors: TransformGizmoColors): void {
     const handles = this._sets[mode].handles;
 
     for (let i = 0; i < handles.length; i++) {
       const handle = handles[i];
-      const isActive = handle.axis === active;
+      const lit =
+        active !== null && (handle.axis === active || (handle.axis.length === 1 && active.includes(handle.axis)));
 
-      handle.material.baseColor = isActive ? ACTIVE_COLOR : handle.color;
-      handle.material.alpha = isActive ? 1 : held ? IDLE_ALPHA : handle.alpha;
+      handle.material.baseColor = lit ? colors.active : restColor(handle, colors);
+      handle.material.alpha = lit ? 1 : handle.alpha;
     }
   }
 
@@ -230,23 +242,47 @@ function createGeometries(): GizmoGeometries {
   };
 }
 
-/** An unlit material that draws over the whole scene: in the transparent pass, with no depth test or write */
+/**
+ * A flat colour that draws over the whole scene, as three.js's gizmo material does: unlit, with no
+ * fog, exposure or tone curve, in the transparent pass with no depth test or write
+ */
 function handleMaterial(color: number, alpha: number): FlatMaterial {
-  const material = new FlatMaterial({ baseColor: color, alpha, alphaMode: 'blend', doubleSided: true, fog: false });
+  const material = new FlatMaterial({
+    baseColor: color,
+    alpha,
+    alphaMode: 'blend',
+    doubleSided: true,
+    fog: false,
+    extraBits: [noExposureBit],
+  });
 
+  material._skipsToneCurve = true;
   material.state.depthTest = false;
   material.state.depthMask = false;
 
   return material;
 }
 
+function restColor(handle: GizmoHandle, colors: TransformGizmoColors): ColorSource {
+  if (handle.kind === 'center') return CENTER_COLOR;
+  if (handle.kind === 'viewRing') return colors.active;
+
+  return colors[AXIS_NAMES[handle.index]];
+}
+
 function handleMesh(geometry: Geometry3D, material: FlatMaterial, parent?: Container3D): Mesh3D {
   return new Mesh3D({ geometry, material, castShadow: false, receiveShadow: false, parent });
 }
 
-function createSet(root: Container3D, handles: GizmoHandle[]): { node: Container3D; handles: GizmoHandle[] } {
+/** `under` joins first, so where it and a handle meet at the same distance, the handle draws on top */
+function createSet(
+  root: Container3D,
+  handles: GizmoHandle[],
+  under?: Container3D,
+): { node: Container3D; handles: GizmoHandle[] } {
   const node = new Container3D({ visible: false, parent: root });
 
+  if (under) node.addChild(under);
   for (const handle of handles) node.addChild(handle.node);
 
   return { node, handles };
@@ -255,7 +291,7 @@ function createSet(root: Container3D, handles: GizmoHandle[]): { node: Container
 /** Arrows for translate, or sticks ending in a cube for scale: a shaft from near the centre, then a tip */
 function axisHandles(shaft: Geometry3D, shaftEnd: number, tip: Geometry3D, tipLength: number): GizmoHandle[] {
   return UNIT_AXES.map((axis, index): GizmoHandle => {
-    const material = handleMaterial(AXIS_COLORS[index], 1);
+    const material = handleMaterial(0, 1);
     const node = new Container3D();
     const alongAxis = new Quaternion().setFromUnitVectors(UP, axis);
 
@@ -274,7 +310,6 @@ function axisHandles(shaft: Geometry3D, shaftEnd: number, tip: Geometry3D, tipLe
       axes: [index],
       node,
       material,
-      color: AXIS_COLORS[index],
       alpha: 1,
       shape: {
         kind: 'segment',
@@ -290,7 +325,7 @@ function planeHandles(geometries: GizmoGeometries): GizmoHandle[] {
   return UNIT_AXES.map((normal, index): GizmoHandle => {
     const u = UNIT_AXES[(index + 1) % 3];
     const v = UNIT_AXES[(index + 2) % 3];
-    const material = handleMaterial(AXIS_COLORS[index], PLANE_ALPHA);
+    const material = handleMaterial(0, PLANE_ALPHA);
     const node = handleMesh(geometries.square, material);
 
     node.quaternion.setFromUnitVectors(FACING, normal);
@@ -302,7 +337,6 @@ function planeHandles(geometries: GizmoGeometries): GizmoHandle[] {
       axes: [(index + 1) % 3, (index + 2) % 3],
       node,
       material,
-      color: AXIS_COLORS[index],
       alpha: PLANE_ALPHA,
       shape: { kind: 'square', center: new Vector3(), u: u.clone(), v: v.clone(), halfSize: PLANE_SIZE / 2 },
     };
@@ -310,7 +344,7 @@ function planeHandles(geometries: GizmoGeometries): GizmoHandle[] {
 }
 
 function centerHandle(geometry: Geometry3D, radius: number): GizmoHandle {
-  const material = handleMaterial(NEUTRAL_COLOR, 1);
+  const material = handleMaterial(CENTER_COLOR, CENTER_ALPHA);
 
   return {
     axis: 'xyz',
@@ -319,15 +353,14 @@ function centerHandle(geometry: Geometry3D, radius: number): GizmoHandle {
     axes: [0, 1, 2],
     node: handleMesh(geometry, material),
     material,
-    color: NEUTRAL_COLOR,
-    alpha: 1,
+    alpha: CENTER_ALPHA,
     shape: { kind: 'sphere', center: new Vector3(), radius },
   };
 }
 
 function ringHandles(geometries: GizmoGeometries): GizmoHandle[] {
   return UNIT_AXES.map((_, index): GizmoHandle => {
-    const material = handleMaterial(AXIS_COLORS[index], 1);
+    const material = handleMaterial(0, 1);
 
     return {
       axis: AXIS_NAMES[index],
@@ -336,7 +369,6 @@ function ringHandles(geometries: GizmoGeometries): GizmoHandle[] {
       axes: [index],
       node: handleMesh(geometries.halfRing, material),
       material,
-      color: AXIS_COLORS[index],
       alpha: 1,
       shape: { kind: 'arc', u: new Vector3(), v: new Vector3(), radius: RING_RADIUS, arc: Math.PI },
     };
@@ -345,7 +377,7 @@ function ringHandles(geometries: GizmoGeometries): GizmoHandle[] {
 
 /** The outer ring, which always faces the camera and turns the target about the line of sight */
 function viewRingHandle(geometries: GizmoGeometries): GizmoHandle {
-  const material = handleMaterial(NEUTRAL_COLOR, 1);
+  const material = handleMaterial(0, VIEW_RING_ALPHA);
 
   return {
     axis: 'view',
@@ -354,8 +386,7 @@ function viewRingHandle(geometries: GizmoGeometries): GizmoHandle {
     axes: [],
     node: handleMesh(geometries.viewRing, material),
     material,
-    color: NEUTRAL_COLOR,
-    alpha: 1,
+    alpha: VIEW_RING_ALPHA,
     shape: { kind: 'arc', u: new Vector3(), v: new Vector3(), radius: VIEW_RING_RADIUS, arc: Math.PI * 2 },
   };
 }
@@ -372,13 +403,19 @@ function posePlane(handle: GizmoHandle, toCamera: Vector3): void {
 
 function poseViewRing(handle: GizmoHandle, toCamera: Vector3): void {
   const shape = handle.shape as Extract<GizmoHandleShape, { kind: 'arc' }>;
+
+  faceCamera(handle.node, toCamera);
+  shape.u.copyFrom(_side);
+  shape.v.copyFrom(_front);
+}
+
+/** Turns a ring built around +Y to face the camera, leaving its in-plane axes in `_side` and `_front` */
+function faceCamera(node: Container3D, toCamera: Vector3): void {
   const reference = Math.abs(toCamera.y) < 0.9 ? UP : UNIT_AXES[0];
 
   toCamera.cross(reference, _side).normalize();
   _side.cross(toCamera, _front);
-  turnToBasis(handle.node, _side, toCamera, _front);
-  shape.u.copyFrom(_side);
-  shape.v.copyFrom(_front);
+  turnToBasis(node, _side, toCamera, _front);
 }
 
 /** Turns a node built around +Y so its x, y and z axes lie along the given unit vectors */

@@ -1,5 +1,6 @@
 import 'pixi.js/browser';
-import type { FederatedPointerEvent } from 'pixi.js';
+import { getApp, renderFrame } from '@test-utils';
+import type { FederatedPointerEvent, Renderer } from 'pixi.js';
 import { Container, EventBoundary, FederatedPointerEvent as PixiPointerEvent, Rectangle } from 'pixi.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,6 +12,7 @@ import { CubeGeometry } from '~/geometry/CubeGeometry';
 import type { Geometry3D } from '~/geometry/Geometry3D';
 import type { BaseMaterial3D } from '~/materials/BaseMaterial3D';
 import { Material3D } from '~/materials/pbr/Material3D';
+import type { PointData3D } from '~/math/vector/PointData3D';
 import { Container3D } from '~/scene/Container3D';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { updateView3DTransforms } from '~/scene/utils/updateView3DTransforms';
@@ -61,6 +63,40 @@ function onZRing(degrees: number, radius = ARROW): { x: number; y: number } {
 function screenOf(view: View3D, node: Container3D): { x: number; y: number } {
   return view.worldToScreen(node.getGlobalPosition())!;
 }
+
+function shown(node: Container3D, root: Container3D): boolean {
+  for (let at: Container3D | null = node; at && at !== root; at = at.parent) {
+    if (!at.visible) return false;
+  }
+
+  return true;
+}
+
+function paintAt(gizmo: TransformGizmo, point: PointData3D): { color: number; alpha: number } {
+  let nearest: Mesh3D | null = null;
+  let best = Infinity;
+
+  gizmo.update();
+  gizmo.root.traverse((node) => {
+    if (!(node instanceof Mesh3D) || !shown(node, gizmo.root)) return;
+    const at = gizmo.root.toLocal(node.getGlobalPosition());
+    const distance = Math.hypot(at.x - point.x, at.y - point.y, at.z - point.z);
+
+    if (distance < best) {
+      best = distance;
+      nearest = node;
+    }
+  });
+
+  const { baseColor, alpha } = nearest!.material;
+
+  return { color: baseColor, alpha };
+}
+
+const X_HEAD = { x: 0.9, y: 0, z: 0 };
+const Y_HEAD = { x: 0, y: 0.9, z: 0 };
+const XY_SQUARE = { x: 0.33, y: 0.33, z: 0 };
+const MIDDLE = { x: 0, y: 0, z: 0 };
 
 describe('TransformGizmo', () => {
   const created: TransformGizmo[] = [];
@@ -271,6 +307,84 @@ describe('TransformGizmo', () => {
       expect(target.position.x).toBe(0);
       expect(gizmo.dragging).toBe(false);
     });
+  });
+
+  describe('colours', () => {
+    it("draws three.js's colours: solid red and green arrows, a half-opacity square and a faint white centre", () => {
+      const { gizmo } = make();
+
+      expect(paintAt(gizmo, X_HEAD)).toEqual({ color: 0xff0000, alpha: 1 });
+      expect(paintAt(gizmo, Y_HEAD)).toEqual({ color: 0x00ff00, alpha: 1 });
+      expect(paintAt(gizmo, XY_SQUARE)).toEqual({ color: 0x0000ff, alpha: 0.5 });
+      expect(paintAt(gizmo, MIDDLE)).toEqual({ color: 0xffffff, alpha: 0.25 });
+    });
+
+    it('lights a hovered square solid yellow, with the arrows it moves along, as three.js does', () => {
+      const { gizmo } = make();
+
+      gizmo.view.emit('globalpointermove', pointer(433, 267));
+
+      expect(gizmo.axis).toBe('xy');
+      expect(paintAt(gizmo, XY_SQUARE)).toEqual({ color: 0xffff00, alpha: 1 });
+      expect(paintAt(gizmo, X_HEAD)).toEqual({ color: 0xffff00, alpha: 1 });
+      expect(paintAt(gizmo, Y_HEAD)).toEqual({ color: 0xffff00, alpha: 1 });
+      expect(paintAt(gizmo, MIDDLE)).toEqual({ color: 0xffffff, alpha: 0.25 });
+    });
+
+    it('keeps the other handles as they are while one is held', () => {
+      const { gizmo } = make();
+
+      gizmo.view.emit('pointerdowncapture', pointer(460, 300));
+
+      expect(gizmo.dragging).toBe(true);
+      expect(paintAt(gizmo, X_HEAD)).toEqual({ color: 0xffff00, alpha: 1 });
+      expect(paintAt(gizmo, Y_HEAD)).toEqual({ color: 0x00ff00, alpha: 1 });
+      expect(paintAt(gizmo, XY_SQUARE)).toEqual({ color: 0x0000ff, alpha: 0.5 });
+    });
+
+    it('takes colours from the option and the property, keeping those left out', () => {
+      const { gizmo } = make({ colors: { x: 'white' } });
+
+      expect(paintAt(gizmo, X_HEAD).color).toBe(0xffffff);
+      expect(paintAt(gizmo, Y_HEAD).color).toBe(0x00ff00);
+
+      gizmo.colors = { active: 0xff8800 };
+      gizmo.view.emit('globalpointermove', pointer(400, 240));
+
+      expect(paintAt(gizmo, Y_HEAD).color).toBe(0xff8800);
+      expect(gizmo.colors).toEqual({ x: 'white', y: 0x00ff00, z: 0x0000ff, active: 0xff8800 });
+    });
+
+    for (const preference of ['webgl', 'webgpu'] as const) {
+      it(`draws them exactly under the view's ACES curve and exposure 2 on ${preference}`, async () => {
+        const size = 256;
+        const app = await getApp<Renderer>({
+          id: `gizmo-colours-${preference}`,
+          appOptions: { preference, width: size, height: size, resolution: 1, backgroundColor: 0x000000 },
+        });
+        const view3d = new View3D({ width: size, height: size, toneMapping: 'aces', exposure: 2 });
+        const target = new Container3D({ parent: view3d.root });
+        const gizmo = new TransformGizmo({ view: view3d, target, size: 80, autoUpdate: false });
+
+        try {
+          app.stage.addChild(view3d);
+          view3d.camera.position.set(0, 0, 10);
+          app.render();
+          gizmo.update();
+
+          const pixels = await renderFrame(app);
+          const rgb = (x: number, y: number) => [...pixels.subarray((y * size + x) * 4, (y * size + x) * 4 + 3)];
+
+          expect(rgb(193, 128), 'x arrow head').toEqual([255, 0, 0]);
+          expect(rgb(128, 62), 'y arrow head').toEqual([0, 255, 0]);
+          expect(rgb(154, 101)[2], 'xy square, half over black').toBeCloseTo(128, -0.5);
+        } finally {
+          gizmo.destroy();
+          view3d.destroy({ children: true });
+          app.destroy(true);
+        }
+      });
+    }
   });
 
   describe('a press on a handle through the real event boundary', () => {

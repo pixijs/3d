@@ -1,12 +1,12 @@
 # Transform gizmo
 
 Moving, turning and stretching a shape with the handles of a `TransformGizmo`, as in an editor. The picture shows three
-clay shapes on the floor with the gizmo on the orange cube, turned 30°: red, green and blue arrows along the world's
-axes, a square for each pair of axes and a grey ball in the middle. The handles keep their size on screen at any
-distance and draw over the cube. A press on a handle belongs to the gizmo, so the camera stays still while it's held;
+clay shapes on the floor with the gizmo on the orange cube, turned 30°, in three.js's colours: pure red, green and blue
+arrows along the world's axes, a see-through square for each pair of axes and a faint white ball in the middle. The
+handles keep their size on screen at any distance, draw over the cube and take no light from the scene. A press on a handle belongs to the gizmo, so the camera stays still while it's held;
 a press anywhere else still selects or orbits.
 
-![Three clay shapes on the light checker floor seen from above and to the right: a sky pyramid on the left, a lilac torus on the right, and in the middle an orange cube turned 30° carrying the gizmo, a red arrow pointing right, a green arrow up and a blue arrow toward the viewer, with small red, green and blue squares between them and a grey ball at the cube's centre; the pane in the top right shows mode translate, space world, snap off and size 100](reference.png)
+![Three clay shapes on the light checker floor seen from above and to the right: a sky pyramid on the left, a lilac torus on the right, and in the middle an orange cube turned 30° carrying the gizmo, a red arrow pointing right, a green arrow up and a blue arrow toward the viewer, with small see-through red, green and blue squares between them and a faint white ball at the cube's centre; the pane in the top right shows mode translate, space world, snap off and size 100](reference.png)
 
 ## API
 
@@ -31,7 +31,8 @@ a press anywhere else still selects or orbits.
 
 ## Controls
 
-- Drag a handle to move, turn or stretch the selected shape; a hovered handle turns yellow. Tap a shape to select it,
+- Drag a handle to move, turn or stretch the selected shape; a hovered handle turns yellow, with the arrows a square
+  moves along. Tap a shape to select it,
   tap the floor to clear the selection, and drag anywhere else to orbit. W, E and R pick translate, rotate and scale.
 - Pane: `mode`, `space`, `Snap` (half a unit, 15° and a quarter, all at once) and `size` (60 to 160 px).
 

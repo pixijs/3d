@@ -263,6 +263,7 @@ const gizmo = new TransformGizmo({ view: view3d, target: crate, translationSnap:
 
 gizmo.mode = 'rotate'; // 'translate' | 'rotate' | 'scale'
 gizmo.space = 'local'; // handles follow the target's own axes
+gizmo.colors = { active: 0xffffff }; // three.js's setColors: x, y, z and active, drawn unlit and untouched by tone mapping
 gizmo.on('start', () => undo.push(crate.position.clone()));
 view3d.on('pointertap', (e) => (gizmo.target = e.target3D)); // apply the 6 px tap check above
 ```

@@ -10,6 +10,7 @@ export * from './debug/VelocityViewer';
 export * from './geometry/ribbonBit';
 export * from './geometry/RibbonGeometry';
 export * from './gizmos/GizmoHandles';
+export * from './gizmos/noExposureBit';
 export * from './gizmos/pickGizmoHandle';
 export * from './gizmos/TransformGizmo';
 export * from './materials/bits/dissolveBit';

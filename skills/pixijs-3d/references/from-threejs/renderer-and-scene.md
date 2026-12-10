@@ -187,6 +187,6 @@ const view = new View3D({ autoResize: true, passes: [new BloomEffect(), new Vign
 - VSMShadowMap: none.
 - CSS3DRenderer: a `ContainerTexture` on a plane (Pixi content, not DOM).
 - OrbitControls listenToKeyEvents, `keys`, keyPanSpeed, minTargetRadius, `cursor`: call `orbit.rotate` / `orbit.pan` from your own `keydown`.
-- FirstPersonControls, FlyControls, TrackballControls, ArcballControls, TransformControls: none. DragControls: pointer events plus `view.screenToWorld` ([picking-and-input](../picking-and-input.md)).
+- FirstPersonControls, FlyControls, TrackballControls, ArcballControls: none. TransformControls: `TransformGizmo` from `@pixi/3d/extras`, with `mode`, `space`, the three snaps and `colors` for `setColors` ([picking-and-input](../picking-and-input.md)). DragControls: pointer events plus `view.screenToWorld` (same reference).
 - SMAA, TAA, SSR, GTAO, SAO, Film, Glitch, Halftone, DotScreen, LUT, Afterimage, RenderPixelated: write a `PostEffect`.
 - `renderer.compile`, compileAsync, `renderer.info`, WebXR: none.

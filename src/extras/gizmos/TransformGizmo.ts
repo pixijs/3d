@@ -1,4 +1,4 @@
-import type { FederatedPointerEvent, PointData } from 'pixi.js';
+import type { ColorSource, FederatedPointerEvent, PointData } from 'pixi.js';
 import { definedProps, EventEmitter, Point, Ticker, UPDATE_PRIORITY } from 'pixi.js';
 
 import { Matrix4 } from '../../math/matrix/Matrix4';
@@ -58,6 +58,60 @@ export type TransformGizmoSpace = 'world' | 'local';
  * @standard
  */
 export type TransformGizmoAxis = 'x' | 'y' | 'z' | 'xy' | 'yz' | 'xz' | 'xyz' | 'view';
+
+/**
+ * The colours of a {@link TransformGizmo}'s handles, as in three.js's `TransformControls.setColors`
+ *
+ * They draw as set: the view's lights, shadows, fog, exposure and tone curve leave them alone. A
+ * post effect at its default `'beforeToneMapping'` stage, such as bloom, still runs over them with
+ * the rest of the frame. The centre stays white and the circle round the rings grey.
+ * @example
+ * ```ts
+ * const colors: Partial<TransformGizmoColors> = { x: 0xe5484d, y: 0x46a758, z: 0x3e63dd };
+ * const gizmo = new TransformGizmo({ view: view3d, colors });
+ * ```
+ * @category extras:gizmo
+ * @standard
+ */
+export interface TransformGizmoColors {
+  /**
+   * The x arrow, scale handle and ring, and the square that faces along x
+   * @default 0xff0000
+   * @example
+   * ```ts
+   * gizmo.colors = { x: 'tomato' };
+   * ```
+   */
+  x: ColorSource;
+  /**
+   * The y arrow, scale handle and ring, and the square that faces along y
+   * @default 0x00ff00
+   * @example
+   * ```ts
+   * gizmo.colors = { y: 'limegreen' };
+   * ```
+   */
+  y: ColorSource;
+  /**
+   * The z arrow, scale handle and ring, and the square that faces along z
+   * @default 0x0000ff
+   * @example
+   * ```ts
+   * gizmo.colors = { z: 'dodgerblue' };
+   * ```
+   */
+  z: ColorSource;
+  /**
+   * The handle under the pointer or held, drawn solid, and the outer ring in `'rotate'` mode at a
+   * quarter opacity
+   * @default 0xffff00
+   * @example
+   * ```ts
+   * gizmo.colors = { active: 0xffffff };
+   * ```
+   */
+  active: ColorSource;
+}
 
 /**
  * Constructor options for {@link TransformGizmo}
@@ -162,6 +216,15 @@ export interface TransformGizmoOptions {
    * ```
    */
   autoUpdate?: boolean;
+  /**
+   * The handles' colours; those left out keep three.js's
+   * @default { x: 0xff0000, y: 0x00ff00, z: 0x0000ff, active: 0xffff00 }
+   * @example
+   * ```ts
+   * const gizmo = new TransformGizmo({ view: view3d, colors: { active: 0xffffff } });
+   * ```
+   */
+  colors?: Partial<TransformGizmoColors>;
 }
 
 /** How far from a handle, in pixels, a press still grabs it */
@@ -267,6 +330,7 @@ export class TransformGizmo extends EventEmitter<{
     scaleSnap: null,
     enabled: true,
     autoUpdate: true,
+    colors: { x: 0xff0000, y: 0x00ff00, z: 0x0000ff, active: 0xffff00 },
   };
 
   /**
@@ -361,6 +425,7 @@ export class TransformGizmo extends EventEmitter<{
   private _autoUpdate = false;
   private _axis: TransformGizmoAxis | null = null;
   private _paintedMode: TransformGizmoMode | null = null;
+  private readonly _colors: TransformGizmoColors = { x: 0, y: 0, z: 0, active: 0 };
   private readonly _handles: GizmoHandles;
 
   private readonly _center = new Vector3();
@@ -425,6 +490,7 @@ export class TransformGizmo extends EventEmitter<{
     this.root.eventMode = 'none';
     this._handles = new GizmoHandles(this.root);
     this._target = opts.target!;
+    this.colors = { ...TransformGizmo.defaultOptions.colors, ...options.colors };
 
     const view = this.view;
 
@@ -472,6 +538,28 @@ export class TransformGizmo extends EventEmitter<{
    */
   public get axis(): TransformGizmoAxis | null {
     return this._axis;
+  }
+
+  /**
+   * The handles' colours
+   *
+   * Setting it changes the colours given and keeps the rest.
+   * @example
+   * ```ts
+   * gizmo.colors = { active: 0xffffff };
+   * ```
+   */
+  public get colors(): Readonly<TransformGizmoColors> {
+    return this._colors;
+  }
+
+  /**
+   * Sets some or all of the handles' colours
+   * @param value - The colours to change; those left out stay as they are.
+   */
+  public set colors(value: Partial<TransformGizmoColors>) {
+    Object.assign(this._colors, definedProps(value));
+    this._paint();
   }
 
   /**
@@ -649,7 +737,7 @@ export class TransformGizmo extends EventEmitter<{
 
   private _paint(): void {
     this._paintedMode = this.mode;
-    this._handles.paint(this.mode, this._axis, this.dragging);
+    this._handles.paint(this.mode, this._axis, this._colors);
   }
 
   /** Stops the event, and remembers its native event so the aliases and the tap pixi makes from it are stopped too */
