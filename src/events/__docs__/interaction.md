@@ -97,6 +97,8 @@ An event travels through the 3D hierarchy the same way it does through the 2D on
 
 Plain `view3d.on()` listeners run after the 3D listeners and can read the 3D fields. On empty space, `target3D` is `null`. The view takes pointer events by default, so you don't need to set its `eventMode`.
 
+A view's capture listeners, such as `view3d.on('pointerdowncapture', …)`, run before any 3D listener. Calling `stopPropagation()` there keeps the event from every 3D node and from the view's plain listeners, so a tool that claims a press, as a {@link TransformGizmo} does on its handles, keeps it from the scene and the camera.
+
 ## Clicks, hover and cursors
 
 These work as in 2D:

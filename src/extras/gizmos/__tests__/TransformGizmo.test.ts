@@ -1,0 +1,377 @@
+import 'pixi.js/browser';
+import type { FederatedPointerEvent } from 'pixi.js';
+import { Container, EventBoundary, FederatedPointerEvent as PixiPointerEvent, Rectangle } from 'pixi.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { updateCameraProjectionForView } from '~/core/prepareCamera';
+import { OrbitCamera } from '~/extras/cameras/OrbitCamera';
+import type { TransformGizmoOptions } from '~/extras/gizmos/TransformGizmo';
+import { TransformGizmo } from '~/extras/gizmos/TransformGizmo';
+import { CubeGeometry } from '~/geometry/CubeGeometry';
+import type { Geometry3D } from '~/geometry/Geometry3D';
+import type { BaseMaterial3D } from '~/materials/BaseMaterial3D';
+import { Material3D } from '~/materials/pbr/Material3D';
+import { Container3D } from '~/scene/Container3D';
+import { Mesh3D } from '~/scene/Mesh3D';
+import { updateView3DTransforms } from '~/scene/utils/updateView3DTransforms';
+import { View3D } from '~/scene/View3D';
+
+const SIZE = { width: 800, height: 600 };
+const CENTER = { x: 400, y: 300 };
+const ARROW = 100;
+
+function makeView(): View3D {
+  const view = new View3D({ ...SIZE });
+
+  view.camera.position.set(0, 0, 10);
+
+  return view;
+}
+
+let nativeId = 0;
+
+function pointer(x: number, y: number, overrides: Partial<FederatedPointerEvent> = {}): FederatedPointerEvent {
+  return {
+    pointerId: 1,
+    pointerType: 'mouse',
+    button: 0,
+    buttons: 0,
+    global: { x, y },
+    nativeEvent: { id: nativeId++ },
+    stopPropagation: () => {},
+    ...overrides,
+  } as unknown as FederatedPointerEvent;
+}
+
+function drag(gizmo: TransformGizmo, from: { x: number; y: number }, ...to: { x: number; y: number }[]): void {
+  const view = gizmo.view;
+
+  view.emit('pointerdowncapture', pointer(from.x, from.y));
+  for (const point of to) view.emit('globalpointermove', pointer(point.x, point.y, { buttons: 1 }));
+  const end = to[to.length - 1] ?? from;
+  view.emit('pointerupcapture', pointer(end.x, end.y));
+}
+
+function onZRing(degrees: number, radius = ARROW): { x: number; y: number } {
+  const radians = (degrees * Math.PI) / 180;
+
+  return { x: CENTER.x + radius * Math.cos(radians), y: CENTER.y - radius * Math.sin(radians) };
+}
+
+function screenOf(view: View3D, node: Container3D): { x: number; y: number } {
+  return view.worldToScreen(node.getGlobalPosition())!;
+}
+
+describe('TransformGizmo', () => {
+  const created: TransformGizmo[] = [];
+  const make = (options: Partial<TransformGizmoOptions> = {}): { gizmo: TransformGizmo; target: Container3D } => {
+    const view = makeView();
+    const target = new Container3D({ parent: view.root });
+    const gizmo = new TransformGizmo({ view, target, size: ARROW, autoUpdate: false, ...options });
+
+    created.push(gizmo);
+
+    return { gizmo, target };
+  };
+
+  afterEach(() => {
+    for (const gizmo of created) gizmo.destroy();
+    created.length = 0;
+  });
+
+  describe('size on screen', () => {
+    function arrowLength(gizmo: TransformGizmo): number {
+      gizmo.update();
+      const tip = gizmo.view.worldToScreen(gizmo.root.toGlobal({ x: 1, y: 0, z: 0 }))!;
+      const center = gizmo.view.worldToScreen(gizmo.root.toGlobal({ x: 0, y: 0, z: 0 }))!;
+
+      return Math.hypot(tip.x - center.x, tip.y - center.y);
+    }
+
+    it('keeps an arrow `size` pixels long however far the camera is', () => {
+      const { gizmo } = make();
+
+      expect(arrowLength(gizmo)).toBeCloseTo(ARROW, 3);
+      gizmo.view.camera.position.set(0, 0, 60);
+      expect(arrowLength(gizmo)).toBeCloseTo(ARROW, 3);
+    });
+
+    it('keeps an arrow `size` pixels long under an orthographic camera at any zoom', () => {
+      const { gizmo } = make();
+      const camera = gizmo.view.camera;
+
+      camera.useOrthographic(4);
+      expect(arrowLength(gizmo)).toBeCloseTo(ARROW, 3);
+      camera.zoom = 3;
+      expect(arrowLength(gizmo)).toBeCloseTo(ARROW, 3);
+    });
+
+    it('hides while it has no target, and shows once it gets one', () => {
+      const { gizmo, target } = make({ target: null });
+
+      gizmo.update();
+      expect(gizmo.root.visible).toBe(false);
+      gizmo.target = target;
+      gizmo.update();
+      expect(gizmo.root.visible).toBe(true);
+    });
+  });
+
+  describe('translate', () => {
+    it('moves the target along x alone, keeping it under the pointer, and reports start, change and end', () => {
+      const { gizmo, target } = make();
+      const events: string[] = [];
+
+      gizmo.on('start', () => events.push('start'));
+      gizmo.on('change', () => events.push('change'));
+      gizmo.on('end', () => events.push('end'));
+
+      drag(gizmo, { x: 460, y: 300 }, { x: 510, y: 340 });
+
+      expect(target.position.y).toBe(0);
+      expect(target.position.z).toBe(0);
+      expect(screenOf(gizmo.view, target).x).toBeCloseTo(CENTER.x + 50, 3);
+      expect(events).toEqual(['start', 'change', 'end']);
+    });
+
+    it("follows the target's own axes in local space", () => {
+      const { gizmo, target } = make({ space: 'local' });
+
+      target.rotation.z = Math.PI / 2;
+      drag(gizmo, { x: 400, y: 240 }, { x: 430, y: 190 });
+
+      expect(target.position.x).toBeCloseTo(0, 6);
+      expect(screenOf(gizmo.view, target).y).toBeCloseTo(CENTER.y - 50, 3);
+    });
+
+    it('moves a target under a moved parent by the same world distance', () => {
+      const { gizmo, target } = make();
+      const parent = new Container3D({ parent: gizmo.view.root, position: { x: 0, y: 0, z: 0 }, scale: 2 });
+
+      parent.addChild(target);
+      drag(gizmo, { x: 460, y: 300 }, { x: 510, y: 300 });
+
+      expect(screenOf(gizmo.view, target).x).toBeCloseTo(CENTER.x + 50, 3);
+    });
+
+    it('moves across the screen from the centre handle', () => {
+      const { gizmo, target } = make();
+
+      drag(gizmo, CENTER, { x: 430, y: 280 });
+
+      const at = screenOf(gizmo.view, target);
+
+      expect(at.x).toBeCloseTo(430, 3);
+      expect(at.y).toBeCloseTo(280, 3);
+      expect(target.position.z).toBeCloseTo(0, 6);
+    });
+
+    it('lands the world position on the translationSnap grid', () => {
+      const { gizmo, target } = make({ translationSnap: 0.5 });
+
+      drag(gizmo, { x: 460, y: 300 }, { x: 517, y: 300 });
+
+      expect(target.position.x / 0.5).toBeCloseTo(Math.round(target.position.x / 0.5), 6);
+      expect(target.position.x).toBeGreaterThan(0);
+    });
+  });
+
+  describe('rotate', () => {
+    it('turns the target about z as the pointer goes round the z ring', () => {
+      const { gizmo, target } = make({ mode: 'rotate' });
+
+      drag(gizmo, onZRing(45), onZRing(90), onZRing(135));
+
+      expect(target.quaternion.x).toBeCloseTo(0, 6);
+      expect(target.quaternion.y).toBeCloseTo(0, 6);
+      expect(target.quaternion.z).toBeCloseTo(Math.SQRT1_2, 3);
+      expect(target.quaternion.w).toBeCloseTo(Math.SQRT1_2, 3);
+    });
+
+    it('turns in whole rotationSnap steps from where the drag began', () => {
+      const { gizmo, target } = make({ mode: 'rotate', rotationSnap: Math.PI / 4 });
+
+      target.rotation.z = 0.1;
+      drag(gizmo, onZRing(45), onZRing(85));
+
+      const turned = 2 * Math.atan2(target.quaternion.z, target.quaternion.w) - 0.1;
+
+      expect(turned).toBeCloseTo(Math.PI / 4, 6);
+    });
+
+    it('turns an edge-on ring by dragging along it', () => {
+      const { gizmo, target } = make({ mode: 'rotate' });
+
+      drag(gizmo, { x: 400, y: 230 }, { x: 400, y: 260 });
+
+      expect(target.quaternion.x).toBeGreaterThan(0.05);
+      expect(target.quaternion.y).toBeCloseTo(0, 6);
+      expect(target.quaternion.z).toBeCloseTo(0, 6);
+    });
+
+    it('turns about the line of sight from the outer ring', () => {
+      const { gizmo, target } = make({ mode: 'rotate' });
+      const outer = 1.22 * ARROW;
+
+      drag(gizmo, onZRing(0, outer), onZRing(90, outer));
+
+      expect(target.quaternion.z).toBeCloseTo(Math.SQRT1_2, 2);
+    });
+  });
+
+  describe('scale', () => {
+    it('scales x by how much farther from the centre the pointer is than where it pressed', () => {
+      const { gizmo, target } = make({ mode: 'scale' });
+
+      drag(gizmo, { x: 460, y: 300 }, { x: 520, y: 300 });
+
+      expect(target.scale.x).toBeCloseTo(2, 3);
+      expect(target.scale.y).toBe(1);
+      expect(target.scale.z).toBe(1);
+    });
+
+    it('scales every axis evenly from the centre, doubling for each `size` dragged right or up', () => {
+      const { gizmo, target } = make({ mode: 'scale' });
+
+      drag(gizmo, CENTER, { x: CENTER.x + ARROW / 2, y: CENTER.y - ARROW / 2 });
+
+      expect(target.scale.x).toBeCloseTo(2, 6);
+      expect(target.scale.y).toBeCloseTo(2, 6);
+      expect(target.scale.z).toBeCloseTo(2, 6);
+    });
+
+    it('snaps to scaleSnap steps and never to zero', () => {
+      const { gizmo, target } = make({ mode: 'scale', scaleSnap: 0.25 });
+
+      drag(gizmo, { x: 460, y: 300 }, { x: 503, y: 300 });
+      expect(target.scale.x).toBe(1.75);
+
+      drag(gizmo, { x: 470, y: 300 }, { x: 401, y: 300 });
+      expect(target.scale.x).toBe(0.25);
+    });
+  });
+
+  describe('pointer', () => {
+    it('names the handle under a mouse, and nothing once it leaves', () => {
+      const { gizmo } = make();
+
+      gizmo.view.emit('globalpointermove', pointer(400, 240));
+      expect(gizmo.axis).toBe('y');
+      gizmo.view.emit('globalpointermove', pointer(250, 450));
+      expect(gizmo.axis).toBeNull();
+    });
+
+    it('ignores presses while disabled, and presses away from every handle', () => {
+      const { gizmo, target } = make({ enabled: false });
+
+      drag(gizmo, { x: 460, y: 300 }, { x: 510, y: 300 });
+      gizmo.enabled = true;
+      drag(gizmo, { x: 250, y: 450 }, { x: 300, y: 450 });
+
+      expect(target.position.x).toBe(0);
+      expect(gizmo.dragging).toBe(false);
+    });
+  });
+
+  describe('a press on a handle through the real event boundary', () => {
+    function makeScene() {
+      const view3d = makeView();
+      const behind = new Mesh3D({
+        geometry: new CubeGeometry({ width: 10, height: 10, depth: 1 }),
+        material: new Material3D(),
+        position: { x: 0, y: 0, z: -2 },
+        eventMode: 'static',
+        parent: view3d.root,
+      });
+      const target = new Container3D({ parent: view3d.root });
+      const gizmo = new TransformGizmo({ view: view3d, target, size: ARROW, autoUpdate: false });
+      const orbit = new OrbitCamera({ view: view3d, autoUpdate: false });
+      const root = new Container();
+
+      created.push(gizmo);
+      root.addChild(view3d);
+      updateCameraProjectionForView(view3d, view3d.camera, new Rectangle(0, 0, SIZE.width, SIZE.height), {
+        x: 0,
+        y: 0,
+      });
+      updateView3DTransforms(view3d);
+
+      const heard: string[] = [];
+
+      behind.on('pointerdown', () => heard.push('mesh pointerdown'));
+      behind.on('pointertap', () => heard.push('mesh pointertap'));
+      view3d.on('pointerdown', () => heard.push('view pointerdown'));
+      view3d.on('pointertap', () => heard.push('view pointertap'));
+      orbit.on('start', () => heard.push('orbit start'));
+
+      const boundary = new EventBoundary(root);
+      const send = (type: string, x: number, y: number): void => {
+        const event = new PixiPointerEvent(boundary);
+
+        event.type = type;
+        event.pointerId = 1;
+        event.button = 0;
+        event.pointerType = 'mouse';
+        event.nativeEvent = { type } as PointerEvent;
+        event.global.set(x, y);
+        boundary.mapEvent(event);
+      };
+
+      return { gizmo, orbit, target, heard, send };
+    }
+
+    it('reaches neither the mesh behind it, the view nor an OrbitCamera, nor do its release and tap', () => {
+      const { gizmo, orbit, target, heard, send } = makeScene();
+
+      send('pointerdown', 460, 300);
+      send('pointerup', 460, 300);
+
+      expect(heard).toEqual([]);
+      expect(gizmo.dragging).toBe(false);
+      expect(target.position.x).toBe(0);
+      orbit.destroy();
+    });
+
+    it('lets a press away from the handles through to the scene and the camera', () => {
+      const { orbit, heard, send } = makeScene();
+
+      send('pointerdown', 250, 450);
+      send('pointerup', 250, 450);
+
+      expect(heard).toEqual([
+        'mesh pointerdown',
+        'orbit start',
+        'view pointerdown',
+        'mesh pointertap',
+        'view pointertap',
+      ]);
+      orbit.destroy();
+    });
+  });
+
+  it('destroys its geometries and materials and leaves the scene', () => {
+    const { gizmo } = make({ mode: 'rotate' });
+    const geometries = new Set<Geometry3D>();
+    const materials = new Set<BaseMaterial3D>();
+
+    for (const mode of ['translate', 'rotate', 'scale'] as const) {
+      gizmo.mode = mode;
+      gizmo.update();
+    }
+    gizmo.root.traverse((node) => {
+      if (node instanceof Mesh3D) {
+        geometries.add(node.geometry);
+        materials.add(node.material);
+      }
+    });
+    const destroys = [...geometries].map((geometry) => vi.spyOn(geometry, 'destroy'));
+    const view = gizmo.view;
+
+    gizmo.destroy();
+    created.length = 0;
+
+    expect(view.root.children).not.toContain(gizmo.root);
+    for (const spy of destroys) expect(spy).toHaveBeenCalled();
+    for (const material of materials) expect(material.destroyed).toBe(true);
+  });
+});

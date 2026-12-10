@@ -1,0 +1,131 @@
+/**
+ * Move, rotate and scale a shape with the handles of a `TransformGizmo`, as in an editor
+ *
+ * A `TransformGizmo` from `@pixi/3d/extras` sits on its `target` and draws its handles over the whole scene, the same
+ * size on screen however far off the camera is. In `'translate'` mode an arrow moves the shape along one axis, a
+ * square across two and the centre across the screen; in `'rotate'` a ring turns it about one axis and the outer ring
+ * about the line of sight; in `'scale'` a handle stretches it along its axes and the centre grows it evenly. `space`
+ * picks whether the handles follow the world's axes or the shape's own, which part here because the cube is turned.
+ * A press on a handle belongs to the gizmo, so the `OrbitCamera` and the view's tap listener never hear it; a tap
+ * anywhere else picks the shape under it, and a drag still orbits. While a handle is held, a ghost holds the pose
+ * the drag started from.
+ *
+ * Controls: drag a handle to move, turn or stretch the selected shape; tap a shape to select it and the floor to
+ * clear; drag anywhere else to orbit. W, E and R pick the mode. The pane sets `mode`, `space`, snapping and `size`.
+ * URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
+ */
+
+import { View3D } from '@pixi/3d';
+import { OrbitCamera, TransformGizmo } from '@pixi/3d/extras';
+import type { TransformGizmoMode } from '@pixi/3d/extras';
+import { Application } from 'pixi.js';
+
+import { rendererPreference } from '../../playground/src/getPreference';
+import { fitPortrait } from '../shared/theme/fitPortrait';
+import { LoadingScreen } from '../shared/theme/LoadingScreen';
+import { THEMES, themeFromUrl } from '../shared/theme/palette';
+import { ThemePane } from '../shared/theme/ThemePane';
+import { ThemeStage } from '../shared/theme/ThemeStage';
+import { createShapes } from './scene';
+import { createVisuals } from './visuals';
+
+/** The narrowest view, width over height, that shows the three shapes and the cube's handles whole */
+const FIT_ASPECT = 1.3;
+/** Px a press can move and still count as a tap: pixi sends `pointertap` at the end of an orbit drag too */
+const TAP_SLOP = 6;
+/** The steps the Snap row turns on: half a unit, 15° and a quarter of the shape's size */
+const SNAP = { translation: 0.5, rotation: Math.PI / 12, scale: 0.25 };
+/** The editor keys most tools share for the three modes */
+const MODE_KEYS: Readonly<Record<string, TransformGizmoMode>> = { w: 'translate', e: 'rotate', r: 'scale' };
+
+const theme = themeFromUrl();
+// Up before the renderer, so the page is never blank.
+const loading = new LoadingScreen({ theme, label: 'Transform gizmo' });
+const app = new Application();
+
+await app.init({
+  preference: rendererPreference,
+  resizeTo: window,
+  background: THEMES[theme].haze,
+  antialias: true,
+  autoStart: false,
+  resolution: Math.min(window.devicePixelRatio, 2),
+  autoDensity: true,
+});
+loading.progress(0.2);
+
+const view3d = new View3D({ autoResize: true, width: app.screen.width, height: app.screen.height });
+const stage = new ThemeStage(view3d, { theme });
+
+app.stage.addChild(view3d);
+
+const shapes = createShapes(view3d.root);
+const cube = shapes[1];
+
+// The gizmo listens on the view and adds its handles to `view3d.root`. It opens on the cube, in the default
+// 'translate' mode and 'world' space, 100 px from the centre to an arrow's tip.
+const gizmo = new TransformGizmo({ view: view3d, target: cube });
+
+const visuals = createVisuals({ shapes, parent: view3d.root });
+
+// 'start' comes as a handle is grabbed, before the shape moves, so it's where an editor would note the pose for undo.
+gizmo.on('start', () => visuals.showStart(gizmo.target));
+gizmo.on('end', () => visuals.hideStart());
+
+// A tap selects the shape under the pointer, or clears the selection on the floor. The gizmo claims a press on its
+// handles, so a tap there never gets here; nor does the end of a drag, which moves past the slop.
+const pressedAt = { x: 0, y: 0 };
+
+view3d.on('pointerdown', (e) => {
+  pressedAt.x = e.global.x;
+  pressedAt.y = e.global.y;
+});
+view3d.on('pointertap', (e) => {
+  if (Math.hypot(e.global.x - pressedAt.x, e.global.y - pressedAt.y) >= TAP_SLOP) return;
+  gizmo.target = shapes.find((shape) => shape === e.target3D) ?? null;
+});
+
+// Raised and off to the right, so all three axes of the gizmo part on screen and no plane square is seen edge on.
+view3d.camera.fov = 40;
+view3d.camera.position.set(2.6, 3.6, 6.6);
+
+const orbit = new OrbitCamera({ view: view3d, target: { x: 0, y: 0.5, z: 0.2 }, enableDamping: true });
+
+// A portrait screen is narrower than the row of shapes, so the camera and the fog back off until it fits.
+fitPortrait({ renderer: app.renderer, orbit, stage, minAspect: FIT_ASPECT });
+
+const pane = new ThemePane({ title: 'Transform gizmo', stage });
+const params = { snap: false };
+
+pane.addBinding(gizmo, 'mode', { options: { translate: 'translate', rotate: 'rotate', scale: 'scale' } });
+// 'scale' always follows the shape's own axes, since a stretch along a world axis would shear a turned shape.
+pane.addBinding(gizmo, 'space', { options: { world: 'world', local: 'local' } });
+pane.addBinding(params, 'snap', { label: 'Snap' }).on('change', applySnap);
+pane.addBinding(gizmo, 'size', { min: 60, max: 160, step: 1 });
+
+/** Each snap is a step, or `null` for none, and each mode reads its own */
+function applySnap(): void {
+  gizmo.translationSnap = params.snap ? SNAP.translation : null;
+  gizmo.rotationSnap = params.snap ? SNAP.rotation : null;
+  gizmo.scaleSnap = params.snap ? SNAP.scale : null;
+}
+
+window.addEventListener('keydown', (e) => {
+  const mode = MODE_KEYS[e.key.toLowerCase()];
+  if (!mode) return;
+  gizmo.mode = mode;
+  pane.refresh();
+});
+
+app.ticker.add((ticker) => {
+  stage.update(Math.min(ticker.deltaMS / 1000, 1 / 15));
+});
+
+// The canvas joins with its first frame already drawn, then the loading screen dissolves onto it. The gizmo places
+// itself on `Ticker.shared` after the camera does; placed here once, it's in that first frame too.
+orbit.update();
+gizmo.update();
+app.render();
+document.body.appendChild(app.canvas);
+await loading.finish();
+app.start();
