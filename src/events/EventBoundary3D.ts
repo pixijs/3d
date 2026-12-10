@@ -522,6 +522,7 @@ export class EventBoundary3D {
       out.normal.set(0, 0, 0);
     }
     out.target = bestNode;
+    out.node = bestSurfaceNode!;
     out.distance = bestDistance;
     return true;
   }

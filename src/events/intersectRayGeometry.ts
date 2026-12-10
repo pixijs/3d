@@ -1,4 +1,7 @@
+import type { Attribute } from 'pixi.js';
+
 import type { Geometry3D } from '../geometry/Geometry3D';
+import type { RayTriangleHits } from '../geometry/RayTriangleHits';
 import type { Ray } from '../math/shapes/Ray';
 import type { HitResult3D } from './HitResult3D';
 
@@ -11,12 +14,106 @@ const BVH_MIN_TRIANGLES = 64;
 const EPSILON = 1e-7;
 
 /**
+ * Whether the attribute's values sit one vertex after another, as the triangle loops read them, not interleaved; a
+ * stride of 0 means packed, as it does to the GPU
+ */
+function isPacked(attribute: Attribute, bytesPerVertex: number): boolean {
+  return (!attribute.stride || attribute.stride === bytesPerVertex) && !attribute.offset;
+}
+
+/**
  * Back faces hit too, so meshes with inverted winding still pick. A ray starting inside the bounds
  * always runs the triangle loop, since `intersectBoxT` then gives the exit distance, not the entry.
  * @returns The `t` of the closest hit, or `-1` for a miss.
  * @internal
  */
 export function intersectRayGeometry(localRay: Ray, geom: Geometry3D, out: HitResult3D, maxT = Infinity): number {
+  return findTriangles(localRay, geom, maxT, null, out);
+}
+
+/**
+ * As {@link intersectRayGeometry}, but finds every triangle the ray crosses before `maxT`, in no order;
+ * {@link writeTriangleHit} turns each into a hit
+ * @returns How many hits `hits` holds.
+ * @internal
+ */
+export function intersectRayGeometryAll(localRay: Ray, geom: Geometry3D, hits: RayTriangleHits, maxT: number): number {
+  hits.count = 0;
+  findTriangles(localRay, geom, maxT, hits, null);
+  return hits.count;
+}
+
+/**
+ * Fills `out`, in the geometry's space, with hit `index` of the hits {@link intersectRayGeometryAll} found
+ * @internal
+ */
+export function writeTriangleHit(
+  localRay: Ray,
+  geom: Geometry3D,
+  hits: RayTriangleHits,
+  index: number,
+  out: HitResult3D,
+): void {
+  const data = hits.data;
+  const t = data[index * 4];
+  const triangle = data[index * 4 + 1];
+  const u = data[index * 4 + 2];
+  const v = data[index * 4 + 3];
+  const positions = geom.attributes.aPosition.buffer.data as Float32Array;
+  const indices = geom.indexBuffer ? (geom.indexBuffer.data as Uint16Array | Uint32Array) : null;
+  const i0 = indices ? indices[triangle * 3] : triangle * 3;
+  const i1 = indices ? indices[triangle * 3 + 1] : triangle * 3 + 1;
+  const i2 = indices ? indices[triangle * 3 + 2] : triangle * 3 + 2;
+
+  const ax = positions[i0 * 3];
+  const ay = positions[i0 * 3 + 1];
+  const az = positions[i0 * 3 + 2];
+  const e1x = positions[i1 * 3] - ax;
+  const e1y = positions[i1 * 3 + 1] - ay;
+  const e1z = positions[i1 * 3 + 2] - az;
+  const e2x = positions[i2 * 3] - ax;
+  const e2y = positions[i2 * 3 + 1] - ay;
+  const e2z = positions[i2 * 3 + 2] - az;
+  const nx = e1y * e2z - e1z * e2y;
+  const ny = e1z * e2x - e1x * e2z;
+  const nz = e1x * e2y - e1y * e2x;
+
+  const nLen = Math.sqrt(nx * nx + ny * ny + nz * nz);
+  if (nLen > 0) {
+    out.normal.set(nx / nLen, ny / nLen, nz / nLen);
+  } else {
+    out.normal.set(0, 0, 0);
+  }
+
+  const origin = localRay.origin;
+  const direction = localRay.direction;
+  out.point.set(origin.x + direction.x * t, origin.y + direction.y * t, origin.z + direction.z * t);
+  out.distance = t;
+  out.triangleIndex = triangle;
+
+  const uvAttr = geom.attributes.aUV;
+  const uvData = uvAttr && isPacked(uvAttr, 8) ? uvAttr.buffer.data : null;
+  if (uvData instanceof Float32Array) {
+    const w = 1 - u - v;
+    out.uv.x = uvData[i0 * 2] * w + uvData[i1 * 2] * u + uvData[i2 * 2] * v;
+    out.uv.y = uvData[i0 * 2 + 1] * w + uvData[i1 * 2 + 1] * u + uvData[i2 * 2 + 1] * v;
+  } else {
+    out.uv.x = u;
+    out.uv.y = v;
+  }
+}
+
+/**
+ * With `out`, fills it with the nearest hit; with `hits`, records every hit there instead
+ * @returns The nearest `t` with `out`, else `-1`; `-1` for a miss either way.
+ */
+function findTriangles(
+  localRay: Ray,
+  geom: Geometry3D,
+  maxT: number,
+  hits: RayTriangleHits | null,
+  out: HitResult3D | null,
+): number {
   if (geom.topology !== 'triangle-list') return -1;
 
   const bounds = geom.bounds3D;
@@ -25,14 +122,15 @@ export function intersectRayGeometry(localRay: Ray, geom: Geometry3D, out: HitRe
   if (boundsT >= maxT && !bounds.containsPoint(localRay.origin)) return -1;
 
   const positionAttr = geom.attributes.aPosition;
-  if (!positionAttr) return -1;
+  if (!positionAttr || !isPacked(positionAttr, 12)) return -1;
 
   const positions = positionAttr.buffer.data;
   if (!(positions instanceof Float32Array)) return -1;
 
   const indexBuffer = geom.indexBuffer;
   const indices = indexBuffer ? (indexBuffer.data as Uint16Array | Uint32Array) : null;
-  const triangleCount = Math.floor(indices ? indices.length / 3 : positions.length / 9);
+  const drawnIndices = geom.dynamic && geom.indexCount > 0 ? geom.indexCount : Infinity;
+  const triangleCount = Math.floor(indices ? Math.min(indices.length, drawnIndices) / 3 : positions.length / 9);
 
   const ox = localRay.origin.x;
   const oy = localRay.origin.y;
@@ -51,6 +149,10 @@ export function intersectRayGeometry(localRay: Ray, geom: Geometry3D, out: HitRe
 
   const bvh = !geom.dynamic && triangleCount >= BVH_MIN_TRIANGLES ? geom.bvh : null;
   if (bvh) {
+    if (hits !== null) {
+      bvh._raycastAll(localRay, maxT, hits);
+      return -1;
+    }
     bestT = bvh.raycast(localRay, maxT);
     bestTri = bvh.triangle;
     bestU = bvh.u;
@@ -105,6 +207,10 @@ export function intersectRayGeometry(localRay: Ray, geom: Geometry3D, out: HitRe
       const t = f * (e2x * qx + e2y * qy + e2z * qz);
       if (!(t >= EPSILON && t < bestT)) continue;
 
+      if (hits !== null) {
+        hits.push(t, i, u, v);
+        continue;
+      }
       bestT = t;
       bestTri = i;
       bestU = u;
@@ -116,6 +222,7 @@ export function intersectRayGeometry(localRay: Ray, geom: Geometry3D, out: HitRe
   }
 
   if (bestTri < 0) return -1;
+  const hit = out!;
 
   const i0 = indices ? indices[bestTri * 3] : bestTri * 3;
   const i1 = indices ? indices[bestTri * 3 + 1] : bestTri * 3 + 1;
@@ -138,25 +245,24 @@ export function intersectRayGeometry(localRay: Ray, geom: Geometry3D, out: HitRe
 
   const nLen = Math.sqrt(bestNx * bestNx + bestNy * bestNy + bestNz * bestNz);
   if (nLen > 0) {
-    out.normal.set(bestNx / nLen, bestNy / nLen, bestNz / nLen);
+    hit.normal.set(bestNx / nLen, bestNy / nLen, bestNz / nLen);
   } else {
-    out.normal.set(0, 0, 0);
+    hit.normal.set(0, 0, 0);
   }
 
-  out.point.set(ox + dx * bestT, oy + dy * bestT, oz + dz * bestT);
-  out.distance = bestT;
-  out.triangleIndex = bestTri;
+  hit.point.set(ox + dx * bestT, oy + dy * bestT, oz + dz * bestT);
+  hit.distance = bestT;
+  hit.triangleIndex = bestTri;
 
   const uvAttr = geom.attributes.aUV;
-  const uvData = uvAttr?.buffer.data;
+  const uvData = uvAttr && isPacked(uvAttr, 8) ? uvAttr.buffer.data : null;
   if (uvData instanceof Float32Array) {
     const w = 1 - bestU - bestV;
-    out.uv.x = uvData[i0 * 2] * w + uvData[i1 * 2] * bestU + uvData[i2 * 2] * bestV;
-    out.uv.y = uvData[i0 * 2 + 1] * w + uvData[i1 * 2 + 1] * bestU + uvData[i2 * 2 + 1] * bestV;
+    hit.uv.x = uvData[i0 * 2] * w + uvData[i1 * 2] * bestU + uvData[i2 * 2] * bestV;
+    hit.uv.y = uvData[i0 * 2 + 1] * w + uvData[i1 * 2 + 1] * bestU + uvData[i2 * 2 + 1] * bestV;
   } else {
-    out.uv.x = bestU;
-    out.uv.y = bestV;
+    hit.uv.x = bestU;
+    hit.uv.y = bestV;
   }
-
   return bestT;
 }

@@ -1,3 +1,4 @@
+import { Buffer, BufferUsage } from 'pixi.js';
 import { describe, expect, test, vi } from 'vitest';
 
 import { createHitResult3D } from '~/events/HitResult3D';
@@ -85,6 +86,70 @@ describe('intersectRayGeometry', () => {
     const hit = createHitResult3D();
 
     expect(intersectRayGeometry(ray, geom, hit)).toBe(-1);
+  });
+
+  test('interleaved float32 positions are a miss rather than misread as packed ones', () => {
+    const quadInZ0WithThreePaddingFloatsAVertex = new Float32Array([
+      -1, -1, 0, 5, 5, 5, 1, -1, 0, 5, 5, 5, 1, 1, 0, 5, 5, 5, -1, 1, 0, 5, 5, 5,
+    ]);
+    const geom = new Geometry3D({
+      attributes: {
+        aPosition: {
+          buffer: new Buffer({ data: quadInZ0WithThreePaddingFloatsAVertex, usage: BufferUsage.VERTEX }),
+          format: 'float32x3',
+          stride: 24,
+          offset: 0,
+        },
+      },
+      indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
+      bounds3D: new Box(new Vector3(-1, -1, 0), new Vector3(1, 1, 0)),
+    });
+    const hit = createHitResult3D();
+
+    expect(intersectRayGeometry(new Ray(new Vector3(0.5, 0.5, 5), new Vector3(0, 0, -1)), geom, hit)).toBe(-1);
+  });
+
+  test('positions with a stride of 0 are packed, as the GPU reads them', () => {
+    const geom = new Geometry3D({
+      attributes: {
+        aPosition: {
+          buffer: new Buffer({
+            data: new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]),
+            usage: BufferUsage.VERTEX,
+          }),
+          format: 'float32x3',
+          stride: 0,
+          offset: 0,
+        },
+      },
+      indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
+      bounds3D: new Box(new Vector3(-1, -1, 0), new Vector3(1, 1, 0)),
+    });
+    const hit = createHitResult3D();
+
+    expect(intersectRayGeometry(new Ray(new Vector3(0.5, 0.5, 5), new Vector3(0, 0, -1)), geom, hit)).toBeCloseTo(5);
+  });
+
+  test('a dynamic geometry is tested only as far as its indexCount, as it draws', () => {
+    const drawnQuadThenUndrawnQuad = new Float32Array([
+      2, -1, 0, 4, -1, 0, 4, 1, 0, 2, 1, 0, -1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0,
+    ]);
+    const indices = new Uint16Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    const dynamic = new Geometry3D({
+      positions: drawnQuadThenUndrawnQuad.slice(),
+      indices,
+      indexCount: 6,
+      dynamic: true,
+    });
+    const whole = new Geometry3D({ positions: drawnQuadThenUndrawnQuad.slice(), indices, indexCount: 6 });
+    const hit = createHitResult3D();
+    const down = (x: number) => new Ray(new Vector3(x, 0, 5), new Vector3(0, 0, -1));
+
+    expect(intersectRayGeometry(down(3), dynamic, hit)).toBeCloseTo(5);
+    expect(intersectRayGeometry(down(0), dynamic, hit), 'the quad past indexCount is not drawn').toBe(-1);
+    expect(intersectRayGeometry(down(0), whole, hit), 'a geometry that is not dynamic draws every index').toBeCloseTo(
+      5,
+    );
   });
 
   test('a triangle with a NaN vertex never hits, and the triangle behind it does', () => {

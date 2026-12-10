@@ -150,8 +150,9 @@ export interface IHitVolume3D {
  *   describes, an edit made in place to the geometry's arrays shows only after
  *   {@link Geometry3D#unload | unload}.
  * - Per-triangle tests need `'triangle-list'` topology and float32 positions. Line, strip and
- *   point geometry, quantised positions (KHR_mesh_quantization), and interleaved geometry
- *   (`interleave: true`) never hit; use `'box'` or a stand-in geometry for those.
+ *   point geometry, quantised positions (KHR_mesh_quantization), and interleaved positions
+ *   (`interleave: true`, or an `attributes` layout with a stride) never hit; use `'box'` or a
+ *   stand-in geometry for those.
  * - `'geometry'` on a plain `Container3D` warns and is ignored, since it has no geometry.
  * @see {@link View3D#raycast} For querying a hit directly rather than through events
  * @category events
@@ -266,7 +267,9 @@ export interface RaycastHit3D {
    * The node the hit is reported to
    *
    * That is the node the ray struck, or its nearest interactive ancestor when the struck node
-   * isn't interactive (`'auto'` or `'passive'`). The other fields still describe the struck node.
+   * isn't interactive (`'auto'` or `'passive'`). The other fields still describe the struck node,
+   * {@link RaycastHit3D#node | node}. {@link View3D#raycastAll} reports to no one, so its hits have
+   * `node` here too.
    * @example
    * ```ts
    * const hit = view3d.raycast(e.global);
@@ -274,6 +277,21 @@ export interface RaycastHit3D {
    * ```
    */
   target: Container3D;
+  /**
+   * The node the ray struck, whatever its `eventMode`
+   *
+   * It differs from {@link RaycastHit3D#target | target} when the struck node isn't interactive,
+   * such as one mesh of a model whose root takes the events.
+   * @example
+   * ```ts
+   * // The model's root takes the click; the mesh under the pointer is the part to highlight.
+   * model.eventMode = 'static';
+   * model.on('pointertap', (e) => {
+   *   if (e.hit3D) highlight(e.hit3D.node);
+   * });
+   * ```
+   */
+  node: Container3D;
   /**
    * Hit point, in world space
    * @example
@@ -337,7 +355,7 @@ export interface RaycastHit3D {
 /**
  * Creates an empty {@link RaycastHit3D}, for {@link View3D#raycast} to fill again and again
  *
- * `target` is unset until a raycast hits, so read it only after one returns the hit.
+ * `target` and `node` are unset until a raycast hits, so read them only after one returns the hit.
  * @returns The new hit
  * @example
  * ```ts
@@ -352,6 +370,7 @@ export interface RaycastHit3D {
 export function createRaycastHit3D(): RaycastHit3D {
   return {
     target: null!,
+    node: null!,
     point: new Vector3(),
     localPoint: new Vector3(),
     normal: new Vector3(),
@@ -364,6 +383,7 @@ export function createRaycastHit3D(): RaycastHit3D {
 /** @internal */
 export function copyRaycastHit3D(from: RaycastHit3D, to: RaycastHit3D): void {
   to.target = from.target;
+  to.node = from.node;
   to.point.copyFrom(from.point);
   to.localPoint.copyFrom(from.localPoint);
   to.normal.copyFrom(from.normal);

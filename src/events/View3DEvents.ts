@@ -1,7 +1,10 @@
 import type { Cursor, IHitArea, PointData } from 'pixi.js';
 
+import type { Ray } from '../math/shapes/Ray';
 import type { View3D } from '../scene/View3D';
 import type { RaycastHit3D } from './HitResult3D';
+import type { Raycast3DOptions } from './raycastMeshes';
+import { raycastMeshes } from './raycastMeshes';
 
 /**
  * The pointer-event members of {@link View3D}
@@ -107,8 +110,60 @@ export interface IView3DEvents {
    * });
    * ```
    * @see {@link View3D#screenToRay} For the ray on its own, without a scene pick.
+   * @see {@link View3D#raycastAll} For every hit along any ray, on any mesh.
    */
   raycast(position: PointData, out?: RaycastHit3D): RaycastHit3D | null;
+
+  /**
+   * Casts a world-space ray through every visible mesh and writes each triangle it crosses into
+   * `out`, nearest first, like three.js's `Raycaster.intersectObjects`
+   *
+   * Unlike {@link View3D#raycast}, any ray works, not only one from the camera, and a mesh needs no
+   * `eventMode`: a ray down from a character's feet, an editor click that cycles through what is
+   * under the pointer, line of sight between two points.
+   * @remarks
+   * - Each triangle hit is a separate entry, so a ray through a closed mesh hits it on the way in
+   *   and again on the way out, and a ray through an edge two triangles share hits both. Back
+   *   faces hit too; `normal` follows the triangle's winding, so there it points along the ray. A
+   *   negative scale reverses the winding, and the normal with it.
+   * - `out` grows as needed and is never shortened. Read the first `count` entries; the rest are
+   *   spare hits it reuses next call, so passing the same array every frame makes no garbage.
+   * - Every hit has a `triangleIndex`, and `target` is the same as `node`, the mesh struck.
+   * - It tests each mesh's triangles as stored, as a `'geometry'` {@link HitVolume3DInput | hit volume}
+   *   does: skinning and morph targets don't move them, and a geometry that hit volume can't test,
+   *   such as one with quantised positions, never hits. The mesh's own
+   *   {@link Container3D#hitVolume | hitVolume} is ignored.
+   * - Billboarded meshes never hit, which includes a {@link Sprite3D} at its default
+   *   {@link Mesh3D#billboardMode | billboardMode}, and nor do {@link BatchedMesh3D} slots or a mesh
+   *   scaled to 0 along an axis.
+   * - It uses the transforms and visibility from the last render, as {@link View3D#raycast} does.
+   *   Hidden meshes neither hit nor block what is behind them.
+   * - A geometry of 64 triangles or more that isn't dynamic builds its {@link Geometry3D#bvh | bvh} the
+   *   first time a ray reaches its bounding box; {@link Geometry3D#buildBvh | buildBvh} builds it sooner.
+   * @param {Ray} ray - World-space ray with a unit-length direction, such as one from
+   * {@link View3D#screenToRay}.
+   * @param {RaycastHit3D[]} out - Array to write the hits into, from its start.
+   * @param {Raycast3DOptions} [options] - Which meshes to test, and how far.
+   * @returns How many hits it wrote, `0` on a miss.
+   * @example
+   * ```ts
+   * const ray = new Ray();
+   * const hits: RaycastHit3D[] = [];
+   * const order: Container3D[] = []; // each mesh once, nearest first
+   * let selected: Container3D | null = null;
+   *
+   * // Each click on the same spot selects the next mesh back along the ray.
+   * view3d.on('pointertap', (e) => {
+   *   const count = view3d.raycastAll(view3d.screenToRay(e.global, ray), hits);
+   *   order.length = 0;
+   *   for (let i = 0; i < count; i++) if (!order.includes(hits[i].node)) order.push(hits[i].node);
+   *   const at = selected ? order.indexOf(selected) : -1;
+   *   selected = order.length > 0 ? order[(at + 1) % order.length] : null;
+   * });
+   * ```
+   * @see {@link Raycast3DOptions} For layers, a filter and a distance limit.
+   */
+  raycastAll(ray: Ray, out: RaycastHit3D[], options?: Raycast3DOptions): number;
 }
 
 /** @internal */
@@ -140,6 +195,10 @@ export const View3DEvents: IView3DEvents & ThisType<View3D> = {
 
   raycast(position: PointData, out?: RaycastHit3D): RaycastHit3D | null {
     return this.events._raycast(position, out);
+  },
+
+  raycastAll(ray: Ray, out: RaycastHit3D[], options?: Raycast3DOptions): number {
+    return raycastMeshes(this, ray, out, options, false);
   },
 };
 

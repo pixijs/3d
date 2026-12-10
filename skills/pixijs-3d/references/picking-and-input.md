@@ -113,7 +113,7 @@ A class with `boundingRadiusSq` and `raycast(localRay, out)` (`IHitVolume3D`) pl
 
 ### Raycast without an event, and clicks on empty space
 
-`view3d.raycast(point)` returns the closest `RaycastHit3D` or `null`; hidden nodes (`visible = false`) are skipped and don't block hits behind them: `target`, `point` (world space), `localPoint` (the struck node's space), `normal`, `uv`, `distance` (from the camera) and `triangleIndex`. An event's `hit3D` has the same shape and belongs to the event object, which pixi reuses, so copy what you keep: `lastHit.copyFrom(e.hit3D.point)`.
+`view3d.raycast(point)` returns the closest `RaycastHit3D` or `null`; hidden nodes (`visible = false`) are skipped and don't block hits behind them: `target` (the node the event would go to), `node` (the node struck, such as one mesh of a model whose root is interactive), `point` (world space), `localPoint` (the struck node's space), `normal`, `uv`, `distance` (from the camera) and `triangleIndex`. An event's `hit3D` has the same shape and belongs to the event object, which pixi reuses, so copy what you keep: `lastHit.copyFrom(e.hit3D.point)`.
 
 Its argument is a point in `event.global` space, and pixi keeps the live pointer at `app.renderer.events.pointer.global`. Pass an `out` from `createRaycastHit3D()` to pick every frame without garbage. It uses transforms from the last render:
 
@@ -131,9 +131,35 @@ view3d.on('pointerdown', (e) => {
 
 Use `view3d.on(...)`, not `view3d.onpointerdown`: the View's `on*` handlers run before the 3D dispatch and see `null` 3D fields.
 
-### A ray from anywhere: ground height, line of sight
+### A ray from anywhere, every hit: ground height, click-through
 
-`view3d.raycast` only casts from the camera. Cast any other ray at one mesh's `geometry.bvh`, in that mesh's local space:
+`view3d.raycast` casts only from the camera and finds only interactive nodes. `view3d.raycastAll(ray, hits, options?)` takes any world ray with a unit direction, tests the triangles of every visible mesh whatever its `eventMode`, writes every triangle it crosses into `hits`, nearest first, and returns how many. A closed mesh is hit going in and again coming out. `hits` grows and is never shortened, so pass the same array each time and read only the first `count`. Each hit's `node` is the mesh struck. The options narrow it: `layers` (matched against each mesh's `layers` bit mask, default 1; the option defaults to every bit), `filter(node)` and `maxDistance` (world units):
+
+```ts
+const TERRAIN = 1 << 1;
+terrain.layers = TERRAIN;
+const down = new Ray(new Vector3(), new Vector3(0, -1, 0)); // world space, unit direction
+const hits: RaycastHit3D[] = [];
+
+app.ticker.add(() => {
+  down.origin.set(player.position.x, player.position.y + 2, player.position.z);
+  if (view3d.raycastAll(down, hits, { layers: TERRAIN, maxDistance: 10 }) > 0) player.position.y = hits[0].point.y;
+});
+
+// Clicking the same spot again selects the next mesh back along the ray.
+const pickRay = new Ray();
+const order: Container3D[] = []; // each mesh once, by its nearest hit: a closed mesh is hit going in and coming out
+let selected: Container3D | null = null;
+view3d.on('pointertap', (e) => {
+  const count = view3d.raycastAll(view3d.screenToRay(e.global, pickRay), hits);
+  order.length = 0;
+  for (let i = 0; i < count; i++) if (!order.includes(hits[i].node)) order.push(hits[i].node);
+  const at = selected ? order.indexOf(selected) : -1;
+  selected = order.length > 0 ? order[(at + 1) % order.length] : null;
+});
+```
+
+`raycastAll` ignores `hitVolume`, tests triangles as stored, before skinning and morph targets, and never hits billboarded meshes (a `Sprite3D` by default) or `BatchedMesh3D` slots. For one mesh in its own space, cast at its `geometry.bvh`:
 
 ```ts
 const localToWorld = terrain.getGlobalTransform(); // redo both matrices if the terrain moves

@@ -210,7 +210,7 @@ Each line is the fix; its link owns the rule. These run without errors and draw 
 | GLTFLoader, `Model.from`                                 | `Assets.load<Scene3DSource>` + `new Model3D({ source })`           |
 | AnimationMixer                                           | `model.player`                                                     |
 | InstancedMesh                                            | `BatchedMesh3D`                                                    |
-| Raycaster                                                | pointer events on meshes, or `view.raycast`                        |
+| Raycaster                                                | `view.raycastAll(ray, hits)`, pointer events, or `view.raycast`    |
 | three-mesh-bvh                                           | `geometry.bvh`, built in                                           |
 | Box3                                                     | `node.getLocalBounds()`                                            |
 | EffectComposer                                           | `view.passes` with effects from extras                             |
