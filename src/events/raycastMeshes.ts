@@ -167,11 +167,15 @@ function toLocalRay(ray: Ray, inverse: Matrix4): number {
 }
 
 /**
- * The inverse transpose of the mesh's world transform, negated when that mirrors, since a mirror reverses each
- * triangle's winding and the normal follows the winding the triangle has in the world
+ * The matrix that turns a triangle's local normal into its world normal: the inverse transpose of the node's world
+ * transform, negated when that mirrors, since a mirror reverses each triangle's winding and the normal follows the
+ * winding the triangle has in the world. Every call returns the same matrix, so use it before the next call.
+ * @param node - The node whose triangle was hit.
+ * @param determinant - The determinant of the node's world transform, not 0.
+ * @internal
  */
-function normalMatrixOf(mesh: Mesh3D, determinant: number): Matrix4 {
-  const normalMatrix = mesh._getInverseWorldTransform().transpose(_normalMatrix);
+export function normalMatrixOf(node: Container3D, determinant: number): Matrix4 {
+  const normalMatrix = node._getInverseWorldTransform().transpose(_normalMatrix);
   return determinant < 0 ? normalMatrix.multiplyScalar(-1) : normalMatrix;
 }
 
