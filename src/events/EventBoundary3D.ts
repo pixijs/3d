@@ -10,7 +10,7 @@ import type {
 } from 'pixi.js';
 
 import { Geometry3D } from '../geometry/Geometry3D';
-import { Matrix4 } from '../math/matrix/Matrix4';
+import type { Matrix4 } from '../math/matrix/Matrix4';
 import { Box } from '../math/shapes/Box';
 import { Ray } from '../math/shapes/Ray';
 import { Sphere } from '../math/shapes/Sphere';
@@ -22,6 +22,7 @@ import type { HitResult3D, RaycastHit3D } from './HitResult3D';
 import { copyRaycastHit3D, createHitResult3D, createRaycastHit3D } from './HitResult3D';
 import { hitVolumeBoundingRadiusSq, intersectRayHitVolume } from './intersectRayHitVolume';
 import { ensurePick3D, TOKEN_NONE } from './Pointer3DEvent';
+import { normalMatrixOf } from './raycastMeshes';
 
 /**
  * Each type gets its own listener: pixi fires alias events (`mousedown`, `tap`, …) with `event.type`
@@ -284,7 +285,6 @@ export class EventBoundary3D {
   private readonly _scratchWorldRay = new Ray();
   private readonly _scratchGlobal = new Vector2();
   private readonly _scratchLocalRay = new Ray();
-  private readonly _scratchNormalMatrix = new Matrix4();
   private readonly _scratchWorldPoint = new Vector3();
   private readonly _scratchHit: HitResult3D = createHitResult3D();
   /** Apart from the pick loop's scratch, which holds live values while the clip tests run */
@@ -452,7 +452,8 @@ export class EventBoundary3D {
   /**
    * Compares hits by world distance, since each node's local `t` is in its own units; the ancestor
    * walk runs last, only for a hit that beats the best so far. The bounds test inlines
-   * `Ray#distanceSqToPoint`, as it runs for every listed node
+   * `Ray#distanceSqToPoint`, as it runs for every listed node. A node scaled to 0 along an axis has
+   * no inverse transform, so it is skipped
    */
   private _pickWithWorldRay(worldRay: Ray, out: RaycastHit3D): boolean {
     const list = this._interactiveList;
@@ -468,6 +469,7 @@ export class EventBoundary3D {
     let bestNode: Container3D | null = null;
     let bestSurfaceNode: Container3D | null = null;
     let bestHasSurface = false;
+    let bestDeterminant = 1;
 
     for (let i = 0; i < list.length; i++) {
       const node = list[i];
@@ -487,6 +489,9 @@ export class EventBoundary3D {
 
       if (clipStamp !== 0 && !this._passesClipPrefilter(node, worldRay, clipStamp)) continue;
 
+      const determinant = node.worldTransform.determinant();
+      if (determinant === 0) continue;
+
       const localPerWorld = this._toLocalRay(worldRay, node._getInverseWorldTransform());
       const t = intersectRayHitVolume(this._scratchLocalRay, volume, this._scratchHit, bestDistance * localPerWorld);
       if (t < 0) continue;
@@ -505,6 +510,7 @@ export class EventBoundary3D {
       bestNode = target;
       bestSurfaceNode = node;
       bestHasSurface = this._scratchHit.triangleIndex !== -1;
+      bestDeterminant = determinant;
 
       out.point.copyFrom(this._scratchWorldPoint);
       out.localPoint.copyFrom(this._scratchHit.point);
@@ -516,8 +522,7 @@ export class EventBoundary3D {
     if (!bestNode) return false;
 
     if (bestHasSurface) {
-      bestSurfaceNode!._getInverseWorldTransform().transpose(this._scratchNormalMatrix);
-      out.normal.transformDirection(this._scratchNormalMatrix);
+      out.normal.transformDirection(normalMatrixOf(bestSurfaceNode!, bestDeterminant));
     } else {
       out.normal.set(0, 0, 0);
     }
