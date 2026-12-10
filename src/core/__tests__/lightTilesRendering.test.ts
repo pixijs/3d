@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest';
 import type { PassBuilder } from '~/core/render-graph/PassBuilder';
 import type { RenderGraph } from '~/core/render-graph/RenderGraph';
 import type { ColorHandle, DepthHandle } from '~/core/render-graph/ResourceHandle';
-import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
-import type { ForwardRenderPassOptions } from '~/core/render-passes/ForwardRenderPass';
 import type { RenderSession } from '~/core/render-passes/RenderSession';
+import { ShadedRenderPass } from '~/core/render-passes/ShadedRenderPass';
+import type { ShadedRenderPassOptions } from '~/core/render-passes/ShadedRenderPass';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
 import { Pass3D } from '~/post-processing/Pass3D';
@@ -37,11 +37,11 @@ function wallView(size: number): View3D {
   return view3d;
 }
 
-class TargetForwardPass extends ForwardRenderPass {
+class TargetForwardPass extends ShadedRenderPass {
   public center: number[] = [];
 
   constructor(
-    options: ForwardRenderPassOptions,
+    options: ShadedRenderPassOptions,
     private readonly _color: ColorHandle,
     private readonly _depth: DepthHandle,
     private readonly _size: number,
@@ -134,7 +134,7 @@ describe('light tile rendering (WebGL)', () => {
     }
   });
 
-  it('uses the live viewport when a forward pass writes a smaller custom target', async () => {
+  it('uses the live viewport when a shaded pass writes a smaller custom target', async () => {
     const size = 512;
     const app = await getApp<WebGLRenderer>({
       id: 'light-tiles-custom-target',

@@ -11,9 +11,6 @@ import { CullResult } from './CullResult';
  * @internal
  */
 export class CullResults {
-  /** The frame its pass last drew, which the backend's `IdleFreeMap` frees the results by */
-  public usedFrame = 0;
-
   private readonly _byBatch: Record<number, CullResult | undefined> = Object.create(null);
   private _lastMeshBatchesDirtyId = -1;
 

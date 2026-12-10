@@ -110,6 +110,8 @@ export interface MeshPipeBackend {
 
   draw(draw: PipeDrawOptions, session: RenderSession): void;
 
+  releasePass?(passUid: number): void;
+
   destroy(): void;
 }
 
@@ -300,6 +302,10 @@ export class MeshPipe implements DrawPipe {
 
   public draw(draw: PipeDrawOptions, session: RenderSession): void {
     this.backend?.draw(draw, session);
+  }
+
+  public releasePass(passUid: number): void {
+    this.backend?.releasePass?.(passUid);
   }
 
   public hasDraws(passBit: number): boolean {

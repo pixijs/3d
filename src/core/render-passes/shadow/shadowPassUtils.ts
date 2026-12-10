@@ -4,6 +4,7 @@ import type { Matrix4 } from '../../../math/matrix/Matrix4';
 import type { Light, ShadowData } from '../../../scene/lights/Light';
 import type { SpotLight } from '../../../scene/lights/SpotLight';
 import type { CameraData } from '../../CameraData';
+import type { DrawPipe } from '../../DrawPipe';
 import { MAX_CASCADES } from './csmUtils';
 
 const MAX_SHADOW_LIGHTS = 4;
@@ -59,7 +60,7 @@ export type ShadowFilter = 'hard' | 'pcf' | 'pcf-high';
  * @internal
  */
 export interface CascadeSlot {
-  /** From the counter `ForwardRenderPass.uid` uses, so no pass and cascade share a `PipeDrawOptions.passUid` */
+  /** From the counter `ShadedRenderPass.uid` uses, so no pass and cascade share a `PipeDrawOptions.passUid` */
   readonly uid: number;
   cameraData: CameraData;
   bias: number;
@@ -85,14 +86,21 @@ export function castsShadowThisFrame(light: Light): boolean {
 }
 
 /**
- * Frees a light's cascade camera buffers, which pixi's GC skips on WebGPU. The mesh pipe frees each
- * cascade's cull once it has gone unused for 120 frames
+ * Frees a light's cascade camera buffers, which pixi's GC skips on WebGPU, and calls `releasePass` on the view's
+ * pipes for each cascade, so the mesh pipe frees its cull
  * @internal
  */
-export function releaseShadowCascades(data: ShadowData): void {
+export function releaseShadowCascades(data: ShadowData, pipes?: readonly DrawPipe[]): void {
   const cascades = data.cascades;
-  if (cascades) {
-    for (let i = 0; i < cascades.length; i++) cascades[i]?.cameraData.destroy();
+  if (!cascades) return;
+
+  for (let i = 0; i < cascades.length; i++) {
+    const slot = cascades[i];
+    if (!slot) continue;
+
+    slot.cameraData.destroy();
+    if (!pipes) continue;
+    for (let p = 0; p < pipes.length; p++) pipes[p].releasePass?.(slot.uid);
   }
 }
 

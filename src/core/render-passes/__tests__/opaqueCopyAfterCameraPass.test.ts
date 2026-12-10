@@ -3,6 +3,9 @@ import { RenderTexture } from 'pixi.js';
 import type { Application, Renderer, RenderTarget, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { getCameraData } from '~/core/CameraData';
+import { DrawModeBit } from '~/core/DrawPipe';
+import type { DrawPipe, PipeDrawOptions } from '~/core/DrawPipe';
 import type { RenderGraph } from '~/core/render-graph/RenderGraph';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
@@ -27,9 +30,15 @@ interface GlassScene {
 
 function buildScene(
   app: Application<Renderer>,
-  options: { feedMode: FeedMode; composite: boolean; feedMips?: boolean },
+  options: { feedMode: FeedMode; composite: boolean; feedMips?: boolean; pipes?: DrawPipe[] },
 ): GlassScene {
-  const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, composite: options.composite });
+  const view3d = new View3D({
+    toneMapping: 'none',
+    width: SIZE,
+    height: SIZE,
+    composite: options.composite,
+    pipes: options.pipes,
+  });
   view3d.position.set(SIZE, 0);
   view3d.camera.position.set(0, 0, 3);
 
@@ -278,26 +287,25 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         let feed: RenderTexture | null = null;
         try {
-          const scene = buildScene(app, { feedMode: 'beforeOpaque', composite });
-          feed = scene.feed;
-          const { view3d, feedCamera } = scene;
-
           const events: string[] = [];
           let drawnTarget: RenderTarget | null = null;
           let copiedTarget: RenderTarget | null = null;
-          const pipe = (app.renderer as WebGLRenderer | WebGPURenderer).renderPipes.view3d;
-          const renderForward = pipe.renderForward.bind(pipe);
-          const copyColor = pipe.copyColor.bind(pipe);
           const renderTargetSystem = app.renderer.renderTarget;
-          const bind = renderTargetSystem.bind.bind(renderTargetSystem);
-          vi.spyOn(pipe, 'renderForward').mockImplementation((desc, session) => {
-            if (desc.camera === feedCamera) events.push('feed draw');
-            else if (desc.bit === RenderPassBit.OPAQUE) {
+          const recordDraw = (draw: PipeDrawOptions): void => {
+            if (draw.cameraData === getCameraData(feedCamera)) events.push('feed draw');
+            else if (draw.passBit === RenderPassBit.OPAQUE) {
               events.push('opaque draw');
               drawnTarget = renderTargetSystem.renderTarget;
             }
-            renderForward(desc, session);
-          });
+          };
+          const pipes: DrawPipe[] = [{ modes: DrawModeBit.SHADED, hasDraws: () => false, draw: recordDraw }];
+          const scene = buildScene(app, { feedMode: 'beforeOpaque', composite, pipes });
+          feed = scene.feed;
+          const { view3d, feedCamera } = scene;
+
+          const pipe = (app.renderer as WebGLRenderer | WebGPURenderer).renderPipes.view3d;
+          const copyColor = pipe.copyColor.bind(pipe);
+          const bind = renderTargetSystem.bind.bind(renderTargetSystem);
           vi.spyOn(pipe, 'copyColor').mockImplementation((source, dest, session) => {
             const isFeed = dest === feed;
             events.push(isFeed ? 'feed copy' : 'opaque copy');
@@ -340,23 +348,22 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         let feed: RenderTexture | null = null;
         try {
-          const scene = buildScene(app, { feedMode: 'afterOpaque', composite });
+          let drawnTarget: RenderTarget | null = null;
+          let copiedTarget: RenderTarget | null = null;
+          const recordDraw = (draw: PipeDrawOptions): void => {
+            if (draw.cameraData !== getCameraData(feedCamera) && draw.passBit === RenderPassBit.OPAQUE) {
+              drawnTarget = app.renderer.renderTarget.renderTarget;
+            }
+          };
+          const pipes: DrawPipe[] = [{ modes: DrawModeBit.SHADED, hasDraws: () => false, draw: recordDraw }];
+          const scene = buildScene(app, { feedMode: 'afterOpaque', composite, pipes });
           feed = scene.feed;
           const { view3d, feedCamera } = scene;
           view3d.position.set(0, 0);
           view3d.passes = [...view3d.passes, new ReadsOpaqueDepth()];
 
-          let drawnTarget: RenderTarget | null = null;
-          let copiedTarget: RenderTarget | null = null;
           const pipe = (app.renderer as WebGLRenderer | WebGPURenderer).renderPipes.view3d;
-          const renderForward = pipe.renderForward.bind(pipe);
           const copyDepth = pipe.copyDepth.bind(pipe);
-          vi.spyOn(pipe, 'renderForward').mockImplementation((desc, session) => {
-            if (desc.camera !== feedCamera && desc.bit === RenderPassBit.OPAQUE) {
-              drawnTarget = app.renderer.renderTarget.renderTarget;
-            }
-            renderForward(desc, session);
-          });
           const copies = vi.spyOn(pipe, 'copyDepth').mockImplementation((source, dest, session) => {
             copiedTarget = source.target;
             if (preference === 'webgpu') copyDepth(source, dest, session);

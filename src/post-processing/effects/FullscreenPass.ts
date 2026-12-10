@@ -268,7 +268,11 @@ export class FullscreenPass extends RenderPass {
     this._shader!.groups[2] = this._fxBindGroup;
     this._shader!.groups[3] = this._fxhBindGroup;
 
-    this.pipe.renderGeometry(fullscreenTriangleGeometry(), this._shader!, this._state);
+    session.renderer.encoder.draw({
+      geometry: fullscreenTriangleGeometry(),
+      shader: this._shader!,
+      state: this._state,
+    });
   }
 
   /**

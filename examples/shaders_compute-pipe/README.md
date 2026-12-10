@@ -56,7 +56,8 @@ From the theme kit (`examples/shared/theme/README.md`): `ThemeStage`, `clayGeome
 ## See also
 
 - [Your own draw pipe](../shaders_custom-pipe/README.md): the same kind of pipe with no compute, a grid of lines.
-- [Grass](../instancing_grass/README.md): `GrassPipe` culls its patches in a compute pass per camera, in `prepare`.
+- [Grass](../instancing_grass/README.md): `GrassPipe` culls its patches in a compute pass per pass, in `prepare`, and
+  frees each pass's buffers in `releasePass`.
 
 ## Reference image
 

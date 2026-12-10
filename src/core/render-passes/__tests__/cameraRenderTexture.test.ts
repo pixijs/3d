@@ -4,11 +4,13 @@ import type { BindOptions, Renderer, WebGLRenderer, WebGPURenderer } from 'pixi.
 import { describe, expect, it, vi } from 'vitest';
 
 import { getCameraData } from '~/core/CameraData';
+import { DrawModeBit } from '~/core/DrawPipe';
+import type { DrawPipe } from '~/core/DrawPipe';
 import { updateCameraProjectionForTarget } from '~/core/prepareCamera';
 import type { RenderGraph } from '~/core/render-graph/RenderGraph';
 import { CopyDepthPass } from '~/core/render-passes/copy-depth/CopyDepthPass';
-import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
+import { ShadedRenderPass } from '~/core/render-passes/ShadedRenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
@@ -33,7 +35,7 @@ class FeedPass extends Pass3D {
   }
 
   public build(graph: RenderGraph, ctx: PassContext): void {
-    graph.addPass(new ForwardRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera }));
+    graph.addPass(new ShadedRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera }));
   }
 }
 
@@ -50,7 +52,7 @@ class FeedDepthCopyPass extends Pass3D {
     const { width, height } = camera.renderTexture!;
     const opaqueDepthHandle = graph.createDepth({ width, height, resolution: 1, label: 'feedOpaqueDepth' });
 
-    graph.addPass(new ForwardRenderPass({ renderer, name: 'opaque', sort: 'key', camera }));
+    graph.addPass(new ShadedRenderPass({ renderer, name: 'opaque', sort: 'key', camera }));
     graph.addPass(new CopyDepthPass({ renderer, camera, opaqueDepthHandle }));
     graph.addPass({
       name: 'feedDepthReader',
@@ -73,12 +75,15 @@ class InsetPass extends Pass3D {
   }
 
   public build(graph: RenderGraph, ctx: PassContext): void {
-    graph.addPass(new ForwardRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera }));
+    graph.addPass(new ShadedRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera }));
   }
 }
 
-function buildScene(display: RenderTexture): { view3d: View3D; feedCamera: Camera3D; insetCamera: Camera3D } {
-  const view3d = new View3D({ width: 128, height: 128 });
+function buildScene(
+  display: RenderTexture,
+  pipes: DrawPipe[] = [],
+): { view3d: View3D; feedCamera: Camera3D; insetCamera: Camera3D } {
+  const view3d = new View3D({ width: 128, height: 128, pipes });
   const mesh = new Mesh3D({
     geometry: new CubeGeometry({ width: 1, height: 1, depth: 1 }),
     material: new Material3D({ baseColor: 0xff0000 }),
@@ -256,7 +261,15 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         });
 
         try {
-          const { view3d, feedCamera, insetCamera } = buildScene(display);
+          let feedDraws = 0;
+          const shadedPasses: DrawPipe = {
+            modes: DrawModeBit.SHADED,
+            hasDraws: () => false,
+            draw: (draw) => {
+              if (draw.cameraData === getCameraData(feedCamera)) feedDraws++;
+            },
+          };
+          const { view3d, feedCamera, insetCamera } = buildScene(display, [shadedPasses]);
           const pane = new Mesh3D({
             geometry: new CubeGeometry({ width: 1, height: 1, depth: 1 }),
             material: new Material3D({ baseColor: 0x00ff00, alpha: 0.5, alphaMode: 'blend' }),
@@ -271,15 +284,9 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           app.stage.addChild(view3d);
 
           const pipe = (app.renderer as WebGLRenderer | WebGPURenderer).renderPipes.view3d;
-          const renderForward = pipe.renderForward.bind(pipe);
           const copyColorOriginal = pipe.copyColor.bind(pipe);
           const generateMipsOriginal = pipe.generateMips.bind(pipe);
-          let feedDraws = 0;
           const order: string[] = [];
-          vi.spyOn(pipe, 'renderForward').mockImplementation((desc, session) => {
-            if (desc.camera === feedCamera) feedDraws++;
-            renderForward(desc, session);
-          });
           const copyColor = vi.spyOn(pipe, 'copyColor').mockImplementation((source, dest, session) => {
             order.push(`copy after ${feedDraws} feed draws`);
             copyColorOriginal(source, dest, session);

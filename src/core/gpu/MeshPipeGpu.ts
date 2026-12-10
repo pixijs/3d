@@ -8,7 +8,6 @@ import { EMPTY_BUFFER_RESOURCE } from '../buffers/emptyBufferResource';
 import { cpuSubmissionLimit, resolveCullProducer, transformFrustumToBatch } from '../cull';
 import { DrawModeBit } from '../DrawPipe';
 import type { PipeDrawOptions } from '../DrawPipe';
-import { IdleFreeMap } from '../IdleFreeMap';
 import { meshShaderInputs } from '../MeshPipe';
 import type { MeshPipe, MeshPipeBackend } from '../MeshPipe';
 import type { CullResult } from '../render-passes/CullResult';
@@ -48,12 +47,8 @@ export class MeshPipeGpu implements MeshPipeBackend {
   private _lastMorphStoreBufferVersion = -1;
   private _lastGeometryStoreBufferVersion = -1;
 
-  /** Each pass's cull results by `passUid`: a forward pass's, or a shadow cascade's */
-  private readonly _culls = new IdleFreeMap<number, CullResults>(
-    () => new CullResults(),
-    (results) => results.release(),
-  );
-  private readonly _removeDetached = (results: CullResults): void => results.removeDetached(this._meshPipe);
+  /** Each pass's cull results by `passUid`, a shaded pass's or a shadow cascade's, until `releasePass` */
+  private readonly _culls: Record<number, CullResults | undefined> = Object.create(null);
 
   constructor(meshPipe: MeshPipe, renderer: WebGPURenderer, shared: MeshPipeSharedGpu) {
     this._meshPipe = meshPipe;
@@ -130,7 +125,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
 
   /**
    * A reallocated store rebuilds the draw data, since the cached draws bound the old buffer. Then each pass's cull
-   * results drop the batches that left, and a pass unused for 120 frames loses its results
+   * results drop the batches that left
    */
   public update(): void {
     const { atlasPool, geometryDataStoreBuffer: geometryStore, morphStoreBuffer: morphStore } = this.shared;
@@ -153,12 +148,19 @@ export class MeshPipeGpu implements MeshPipeBackend {
     pipeBindGroup.setResource(morphStore.bufferResource, 'uMorphStorage');
     pipeBindGroup.setResource(geometryStore.bufferResource, 'uGeometryStorage');
 
-    this._culls.tick(this._removeDetached);
+    const culls = this._culls;
+    for (const passUid in culls) culls[passUid]!.removeDetached(this._meshPipe);
   }
 
-  /** The pass's cull result for `batch`, if it has one; it mints nothing, and leaves the pass's idle count alone */
+  /** The pass's cull result for `batch`, if it has one; it mints nothing */
   public cullResultFor(passUid: number, batch: Mesh3DBatch): CullResult | undefined {
-    return this._culls.get(passUid)?.get(batch);
+    return this._culls[passUid]?.get(batch);
+  }
+
+  /** Frees the cull results of a pass or a shadow cascade that went away */
+  public releasePass(passUid: number): void {
+    this._culls[passUid]?.release();
+    delete this._culls[passUid];
   }
 
   /**
@@ -173,7 +175,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
     const renderer = this._renderer;
     const batcher = this.shared.batcher;
     const passBit = draw.passBit;
-    const cullResults = this._culls.use(draw.passUid);
+    const cullResults = (this._culls[draw.passUid] ??= new CullResults());
 
     for (const batch of this._meshPipe.batches) {
       if (!batch.renderData._worldVisible) continue;
@@ -252,7 +254,7 @@ export class MeshPipeGpu implements MeshPipeBackend {
     const batcher = this.shared.batcher;
     const gcNow = renderer.gc.now;
     const { passBit, cameraData, cache } = draw;
-    const cullResults = this._culls.use(draw.passUid);
+    const cullResults = (this._culls[draw.passUid] ??= new CullResults());
     const sortByDistance = draw.sort === 'distance';
     const planes = draw.cullFrustum.planesData;
     const boundsBuffer = this.shared.geometryDataStoreBuffer.buffer;
@@ -390,8 +392,8 @@ export class MeshPipeGpu implements MeshPipeBackend {
 
   public destroy(): void {
     this.bindGroup.destroy();
-    this._culls.freeAll();
-    (this._culls as IdleFreeMap<number, CullResults> | null) = null;
+    for (const passUid in this._culls) this._culls[passUid]!.release();
+    (this._culls as Record<number, CullResults | undefined> | null) = null;
   }
 
   /** Only a mesh batch's indirect draw needs `indirect-first-instance`, so a view that draws no mesh runs without it */

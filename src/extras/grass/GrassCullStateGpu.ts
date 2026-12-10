@@ -9,16 +9,11 @@ import type { UniformGroup, WebGPURenderer } from 'pixi.js';
 export const GRASS_CULL_BYTES = 160;
 
 /**
- * One camera's cull of a grass field on WebGPU: the visible chunks, the indirect draw args and the bind group that
- * draws them. Each camera has its own, since every draw of a WebGPU frame reads its buffers after the frame's last write
+ * One pass's cull of a grass field on WebGPU: the visible chunks, the indirect draw args and the bind group that
+ * draws them. Each pass has its own, since every draw of a WebGPU frame reads its buffers after the frame's last write
  * @internal
  */
 export class GrassCullStateGpu {
-  /** The pipe's frame number of the last cull, so a second pass from the same camera doesn't cull again */
-  public culledFrame = -1;
-  /** The frame of the last prepare or draw, which `GrassDrawGpu`'s `IdleFreeMap` frees states by */
-  public usedFrame = 0;
-
   /** `drawIndexedIndirect`'s five `u32`s; the cull adds to the instance count after the pipe zeroes it */
   public readonly args: Buffer;
   public readonly visibleChunks: Buffer;

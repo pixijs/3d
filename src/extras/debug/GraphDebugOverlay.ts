@@ -773,7 +773,7 @@ export class GraphDebugOverlay {
     panel.appendChild(element('div', 'p3d-debug__panel-title', 'Scene Passes'));
     const passes = this._workloadPasses(snapshot);
     if (passes.length === 0) {
-      panel.appendChild(element('div', 'p3d-debug__empty', 'No forward or shadow scene passes in this frame.'));
+      panel.appendChild(element('div', 'p3d-debug__empty', 'No shaded or shadow scene passes in this frame.'));
       return panel;
     }
 

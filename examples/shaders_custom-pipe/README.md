@@ -18,7 +18,7 @@ passes through `modes` and `hasDraws`, and its shader reads each pass's camera f
 - `DrawModeBit`: `modes` is `DrawModeBit.SHADED`, a pass that draws colour and depth. Without `DrawModeBit.DEPTH`, no
   shadow map calls the pipe.
 - `RenderPassBit`: `hasDraws` answers yes for `RenderPassBit.OPAQUE` only, and `draw` checks `draw.passBit` again,
-  since every forward pass calls it.
+  since every shaded pass calls it.
 - `session.renderer.material3d.compileViewShader`: the engine's compiler, which turns the pipe's template and bit into
   a `Shader`. It adds the `global` and `camera` bind groups, so the grid's code reads `uViewProjectionMatrix` and
   declares no camera. The pipe compiles on its first draw and keeps the shader.

@@ -220,7 +220,7 @@ export class BackgroundPass extends RenderPass {
     this._shader.groups[1] = getCameraData(this.camera ?? view3d.camera).bindGroup;
     this._shader.groups[2] = backgroundGroup;
 
-    this.pipe.renderGeometry(this._geometry, this._shader, this._state);
+    session.renderer.encoder.draw({ geometry: this._geometry, shader: this._shader, state: this._state });
   }
 
   /** Frees the gradient's uniform buffer on the GPU; the next frame drawing a hemisphere or colour uploads it again */

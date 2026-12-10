@@ -1,20 +1,10 @@
 import { Color, CubeTexture, ExtensionType, Rectangle, Shader, State } from 'pixi.js';
-import type {
-  Geometry,
-  InstructionPipe,
-  InstructionSet,
-  Texture,
-  TextureSource,
-  WebGLRenderer,
-  WebGPURenderer,
-} from 'pixi.js';
+import type { InstructionPipe, InstructionSet, Texture, TextureSource, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import { writeLinearRgb } from '../../materials/BaseMaterial3D';
 import { updateView3DScene } from '../../scene/utils/updateView3DScene';
 import type { ToneMapping, View3D } from '../../scene/View3D';
 import { MaterialDataStoreBuffer } from '../buffers/MaterialDataStoreBuffer';
-import { DrawModeBit, releasePipeDrawOptions } from '../DrawPipe';
-import type { PipeDrawOptions } from '../DrawPipe';
 import { fullscreenTriangleGeometry } from '../fullscreenTriangleGeometry';
 import { generateBrdfLut } from '../ibl/generateBrdfLut';
 import { generateIblSpecialCubemap } from '../ibl/generateIblSpecialCubemap';
@@ -22,8 +12,6 @@ import type { MeshPipe } from '../MeshPipe';
 import type { DrawTarget } from '../render-graph/RenderGraph';
 import type { ColorHandle, DepthHandle } from '../render-graph/ResourceHandle';
 import { ColorOutputDraw } from '../render-passes/output/ColorOutputDraw';
-import { fillForwardDraw } from '../render-passes/RenderForwardDescriptor';
-import type { RenderForwardDescriptor } from '../render-passes/RenderForwardDescriptor';
 import type { ReadonlyRect, RenderSession } from '../render-passes/RenderSession';
 import { CUBETEXTURE_EMPTY } from '../textures/DefaultTextures';
 import { View3DGCRegistry } from '../View3DGCRegistry';
@@ -66,17 +54,6 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
   /** `RenderSession.viewport` for every view, since views render one at a time */
   private readonly _viewport = new Rectangle();
 
-  /** Refilled per call so a pass allocates none, and released after so the pipe holds no frame's objects */
-  private readonly _forwardDraw: PipeDrawOptions = {
-    passBit: 0,
-    mode: DrawModeBit.SHADED,
-    cameraData: null!,
-    cullFrustum: null!,
-    passUid: -1,
-    sort: 'key',
-    cache: false,
-  };
-
   /** Made in `contextChange`, since its alignment comes from device limits that don't exist yet here */
   public materialStoreBuffer!: MaterialDataStoreBuffer;
 
@@ -112,30 +89,6 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
 
   public createMeshPipe(meshPipe: MeshPipe): MeshPipeGpu {
     return new MeshPipeGpu(meshPipe, this.renderer, (this.meshShared ??= new MeshPipeSharedGpu()));
-  }
-
-  public renderForward(desc: RenderForwardDescriptor, session: RenderSession): void {
-    const draw = fillForwardDraw(this._forwardDraw, desc, session);
-    const pipes = session.view3d._pipes;
-
-    for (let i = 0; i < pipes.length; i++) {
-      if (pipes[i].modes & draw.mode) pipes[i].draw(draw, session);
-    }
-    releasePipeDrawOptions(draw);
-  }
-
-  public prepareForward(desc: RenderForwardDescriptor, session: RenderSession): void {
-    const draw = fillForwardDraw(this._forwardDraw, desc, session);
-    const pipes = session.view3d._pipes;
-
-    for (let i = 0; i < pipes.length; i++) {
-      if (pipes[i].modes & draw.mode) pipes[i].prepare?.(draw, session);
-    }
-    releasePipeDrawOptions(draw);
-  }
-
-  public renderGeometry(geometry: Geometry, shader: Shader, state: State): void {
-    this.renderer.encoder.draw({ geometry, shader, state });
   }
 
   /** Casts, since pixi's encoder reads only the rect's four numbers */

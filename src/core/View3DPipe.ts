@@ -1,9 +1,8 @@
-import type { Geometry, Shader, State, Texture, WebGLRenderer, WebGPURenderer } from 'pixi.js';
+import type { Texture, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import type { ToneMapping } from '../scene/View3D';
 import type { DrawTarget } from './render-graph/RenderGraph';
 import type { ColorHandle } from './render-graph/ResourceHandle';
-import type { RenderForwardDescriptor } from './render-passes/RenderForwardDescriptor';
 import type { ReadonlyRect, RenderSession } from './render-passes/RenderSession';
 
 /**
@@ -12,18 +11,6 @@ import type { ReadonlyRect, RenderSession } from './render-passes/RenderSession'
  */
 export interface View3DPipe {
   readonly renderer: WebGLRenderer | WebGPURenderer;
-
-  /**
-   * Uploads a pass's forward draw data and runs its cull compute before any render pass opens; WebGPU only, and
-   * only for a pass that caches its draws
-   */
-  prepareForward(desc: RenderForwardDescriptor, session: RenderSession): void;
-
-  /** Draws a pass's forward meshes, sorted and cached as `desc` asks */
-  renderForward(desc: RenderForwardDescriptor, session: RenderSession): void;
-
-  /** Draws one geometry to the active target, outside the batcher; the caller sets `shader.groups` */
-  renderGeometry(geometry: Geometry, shader: Shader, state: State): void;
 
   /** Copies `source`'s content rect into `dest`'s frame, mip 0 only, and nulls `session.activeTarget` */
   copyColor(source: DrawTarget, dest: Texture, session: RenderSession): void;

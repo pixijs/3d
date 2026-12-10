@@ -80,7 +80,7 @@ export class GridPipe implements DrawPipe {
     return this.enabled && passBit === RenderPassBit.OPAQUE;
   }
 
-  /** Every forward pass calls this, whatever `hasDraws` answered, so it checks the pass again */
+  /** Every shaded pass calls this, whatever `hasDraws` answered, so it checks the pass again */
   public draw(draw: PipeDrawOptions, session: RenderSession): void {
     if (!this.enabled || draw.passBit !== RenderPassBit.OPAQUE) return;
 

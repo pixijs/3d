@@ -550,7 +550,7 @@ export abstract class Light extends Container3D {
   public _releaseShadowState(): void {
     if (!this._gpuShadowData) return;
 
-    releaseShadowCascades(this._gpuShadowData);
+    releaseShadowCascades(this._gpuShadowData, this._view3d?._pipes);
     this._gpuShadowData = null;
   }
 

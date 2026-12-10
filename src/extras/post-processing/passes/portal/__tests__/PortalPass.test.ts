@@ -3,6 +3,9 @@ import { RenderTexture } from 'pixi.js';
 import type { Renderer, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { getCameraData } from '~/core/CameraData';
+import { DrawModeBit } from '~/core/DrawPipe';
+import type { DrawPipe } from '~/core/DrawPipe';
 import { PortalPass } from '~/extras/post-processing/passes/portal/PortalPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
@@ -10,8 +13,8 @@ import { Material3D } from '~/materials/pbr/Material3D';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
 
-function buildPortal(): { view3d: View3D; portal: PortalPass; entry: Mesh3D } {
-  const view3d = new View3D({ width: 128, height: 128 });
+function buildPortal(pipes: DrawPipe[]): { view3d: View3D; portal: PortalPass; entry: Mesh3D } {
+  const view3d = new View3D({ width: 128, height: 128, pipes });
   const surface = new Material3D({ baseColor: 0x8899aa });
 
   const farRoomBlock = new Mesh3D({
@@ -48,18 +51,20 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       });
 
       try {
-        const { view3d, portal, entry } = buildPortal();
+        let portalDraws = 0;
+        const shadedPasses: DrawPipe = {
+          modes: DrawModeBit.SHADED,
+          hasDraws: () => false,
+          draw: (draw) => {
+            if (draw.cameraData === getCameraData(portal.camera)) portalDraws++;
+          },
+        };
+        const { view3d, portal, entry } = buildPortal([shadedPasses]);
         app.stage.addChild(view3d);
 
         const pipe = (app.renderer as WebGLRenderer | WebGPURenderer).renderPipes.view3d;
-        const renderForward = pipe.renderForward.bind(pipe);
         const copyColor = pipe.copyColor.bind(pipe);
-        let portalDraws = 0;
         let copies = 0;
-        vi.spyOn(pipe, 'renderForward').mockImplementation((desc, session) => {
-          if (desc.camera === portal.camera) portalDraws++;
-          renderForward(desc, session);
-        });
         vi.spyOn(pipe, 'copyColor').mockImplementation((source, dest, session) => {
           copies++;
           copyColor(source, dest, session);

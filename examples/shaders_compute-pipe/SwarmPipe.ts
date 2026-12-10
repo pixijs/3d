@@ -152,7 +152,7 @@ export class SwarmPipe implements DrawPipe {
     return passBit === RenderPassBit.OPAQUE;
   }
 
-  /** Every forward pass calls this, whatever `hasDraws` answered, so it checks the pass again */
+  /** Every shaded pass calls this, whatever `hasDraws` answered, so it checks the pass again */
   public draw(draw: PipeDrawOptions, session: RenderSession): void {
     if (draw.passBit !== RenderPassBit.OPAQUE) return;
 

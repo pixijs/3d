@@ -1,9 +1,7 @@
 import { Buffer, BufferUsage } from 'pixi.js';
 import type { Geometry, GpuEncoderSystem, Shader, State, UniformGroup, WebGPURenderer } from 'pixi.js';
 
-import type { CameraData } from '../../core/CameraData';
 import type { PipeDrawOptions } from '../../core/DrawPipe';
-import { IdleFreeMap } from '../../core/IdleFreeMap';
 import type { ShaderBit } from '../../core/shader/ShaderBit';
 import { GRASS_FADE_END, grassBitsGpu } from './grassBits';
 import { GRASS_CULL_BYTES, GrassCullStateGpu } from './GrassCullStateGpu';
@@ -86,7 +84,7 @@ const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
 };
 
 /**
- * `GrassPipe` on WebGPU: it culls patches and thins far ones in a compute pass per camera, in `prepare`, and draws
+ * `GrassPipe` on WebGPU: it culls patches and thins far ones in a compute pass per pass, in `prepare`, and draws
  * the surviving chunks with one indirect draw. Each cull submits its own encoder, after the `writeBuffer` calls it reads and before the frame's
  * render submit, since WebGPU runs submitted work in order
  * @internal
@@ -100,16 +98,8 @@ export class GrassDrawGpu {
   private readonly _geometry: Geometry;
   private readonly _blades: Buffer;
   private readonly _indexCount: number = 0;
-  private readonly _states = new IdleFreeMap<CameraData, GrassCullStateGpu>(
-    () =>
-      new GrassCullStateGpu(
-        this._uniforms,
-        this._blades,
-        this._field.patchCount * this._field.chunksPerPatch,
-        this._indexCount,
-      ),
-    (state) => state.destroy(),
-  );
+  /** Each pass's cull by `passUid`, a shaded pass's or a shadow cascade's, until `releasePass` */
+  private readonly _states: Record<number, GrassCullStateGpu | undefined> = Object.create(null);
   private _pipeline: GPUComputePipeline | null = null;
   private _layout: GPUBindGroupLayout | null = null;
   private readonly _cullData = new Float32Array(GRASS_CULL_BYTES / 4);
@@ -136,22 +126,18 @@ export class GrassDrawGpu {
     this._cullGrid.set([field.patchesPerSide, field.bladesPerPatch, field.patchCount, field.bladesPerChunk]);
   }
 
-  /** Counts the frame and frees the states of cameras that stopped drawing */
-  public update(): void {
-    this._states.tick();
-  }
-
-  /** Culls once per camera per frame; a later pass from the same camera reuses the result */
+  /** Culls the field for the pass, into buffers of the pass's own */
   public prepare(draw: PipeDrawOptions, cull: GrassCullInput): void {
-    const states = this._states;
-    const state = states.use(draw.cameraData);
-
-    if (state.culledFrame === states.frame) return;
-    state.culledFrame = states.frame;
+    const field = this._field;
+    const state = (this._states[draw.passUid] ??= new GrassCullStateGpu(
+      this._uniforms,
+      this._blades,
+      field.patchCount * field.chunksPerPatch,
+      this._indexCount,
+    ));
 
     const renderer = this._renderer;
     const device = renderer.gpu.device;
-    const field = this._field;
     const data = this._cullData;
 
     data.set(draw.cullFrustum.planesData);
@@ -185,14 +171,13 @@ export class GrassDrawGpu {
     submitList[0] = null!;
   }
 
-  /** Draws what this camera's last cull kept; a camera that was never prepared draws nothing */
+  /** Draws what the pass's last cull kept; a pass that was never prepared draws nothing */
   public draw(draw: PipeDrawOptions, shader: Shader, state: State): void {
-    const cullState = this._states.get(draw.cameraData);
+    const cullState = this._states[draw.passUid];
     if (!cullState) return;
 
     const renderer = this._renderer;
 
-    cullState.usedFrame = this._states.frame;
     shader.groups[2] = cullState.bindGroup;
 
     drawOptions.geometry = this._geometry;
@@ -206,10 +191,16 @@ export class GrassDrawGpu {
     drawOptions.indirectBuffer = null!;
   }
 
+  /** Frees the cull of a pass or a shadow cascade that went away */
+  public releasePass(passUid: number): void {
+    this._states[passUid]?.destroy();
+    delete this._states[passUid];
+  }
+
   /** Frees every GPU resource; the pipe makes a new one on its next frame */
   public destroy(): void {
-    this._states.freeAll();
-    (this._states as IdleFreeMap<CameraData, GrassCullStateGpu> | null) = null;
+    for (const passUid in this._states) this._states[passUid]!.destroy();
+    (this._states as Record<number, GrassCullStateGpu | undefined> | null) = null;
     this._blades.destroy();
     this._pipeline = null;
     this._layout = null;

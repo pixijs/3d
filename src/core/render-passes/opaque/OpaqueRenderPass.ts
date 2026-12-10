@@ -2,8 +2,8 @@ import type { WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import type { Camera3D } from '../../../scene/cameras/Camera3D';
 import type { SceneOutput } from '../../render-graph/SceneOutput';
-import { ForwardRenderPass } from '../ForwardRenderPass';
 import { RenderPassBit } from '../RenderPass';
+import { ShadedRenderPass } from '../ShadedRenderPass';
 
 interface OpaqueRenderPassOptions {
   renderer: WebGLRenderer | WebGPURenderer;
@@ -12,7 +12,7 @@ interface OpaqueRenderPassOptions {
 }
 
 /** @internal */
-export class OpaqueRenderPass extends ForwardRenderPass {
+export class OpaqueRenderPass extends ShadedRenderPass {
   constructor(options: OpaqueRenderPassOptions) {
     super({
       renderer: options.renderer,

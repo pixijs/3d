@@ -192,8 +192,6 @@ export function prepareCamera(camera: Camera3D, session: RenderSession): void {
       ? _targetBounds
       : cameraFrameToPhysicalViewport(camera, session, _targetBounds, view3d._graph.resolution);
 
-  if (isWebGPU && viewport) cameraData.setViewport(viewport, true);
-
   const target = texture ? renderer.renderTarget.getRenderTarget(texture) : session.defaultTarget;
   const frontFaceInverted = renderer.renderTarget.isFrontFaceInverted(target, session.defaultTarget.flipY);
 

@@ -742,7 +742,7 @@ const SNAPSHOT: GraphDebugSnapshot = {
       {
         name: 'opaque',
         description: 'Draws opaque scene geometry into scene color and depth.',
-        sceneWorkload: 'forward',
+        sceneWorkload: 'shaded',
         active: true,
         passIdx: 0,
         isAnchored: true,

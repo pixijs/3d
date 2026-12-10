@@ -35,7 +35,7 @@ Drawing already lives in pipes. Mesh state does not: the view, the two view pipe
 **Culling.**
 
 - `src/core/DrawPipe.ts:52` and `:57` were PipeDrawOptions.cullResults and cullIndex, both `@internal`.
-- `src/core/render-passes/ForwardRenderPass.ts:52` makes a `CullResults` per forward pass, hands it over at `:58` and frees it at `:109` and `:114`.
+- src/core/render-passes/ForwardRenderPass.ts:52 made a `CullResults` per forward pass, handed it over at :58 and freed it at :109 and :114.
 - `src/core/gpu/ShadowRenderPassGpu.ts:22` keeps one per light. `:66` sweeps detached batches from it, `:73-74` makes and trims it, and `shadowPassUtils.ts:97` frees it.
 - Only `MeshPipeGpu` reads them (`MeshPipeGpu.ts:209`, `:220`, `:264`, `:277`, `:286`). WebGL never does. `GraphDebugSnapshot.ts:851-924` reads them for the debug overlay.
 
@@ -100,6 +100,8 @@ passUid: number;
 `MeshPipeGpu` keeps a `Map` from `passUid` to `CullResults`. Its `update` sweeps detached batches once a frame and frees a pass unused for 120 frames, as `GrassDrawGpu.ts:12` does. `cullFrustum` stays.
 
 Step 9 built the field as `owner: object`, the forward pass or the cascade's slot itself. Review then made it a number: the forward pass's `uid` or the cascade slot's, from one counter. Three things follow from the 120 frames. A cascade that redraws less often than that, such as one with `update: 0`, culls and records its bundle again when it next draws. A light that goes keeps its cascades' results for 120 frames, where before it gave them back at once. A view with nothing to draw runs no update, so its results wait for the next frame it draws or for the renderer's GC to unload it.
+
+Later, `DrawPipe.releasePass` replaced the 120 frames, and IdleFreeMap went. The view calls it with a pass's `passUid` when it tears its graph down, and with each cascade's when the cascade's light leaves the view or is destroyed. A pass or a cascade that skips frames keeps its results.
 
 ### Resources
 

@@ -147,9 +147,10 @@ The mesh pipe's id is `'mesh'`, which every `Mesh3D` and `BatchedMesh3D` has unl
 On WebGPU a pipe can run its own compute pass each frame, on the device pixi already holds, `renderer.gpu.device`. Grass culls its patches this way.
 
 - Work done once a frame, such as moving particles, goes in {@link DrawPipe#update | update}, which runs before any pass.
-- Work that depends on the camera, such as culling, goes in {@link DrawPipe#prepare | prepare}, which runs before each pass binds its target. It runs once per forward pass and once per shadow cascade, so remember which cameras you've done this frame.
+- Work that depends on the camera, such as culling, goes in {@link DrawPipe#prepare | prepare}, which runs before each pass binds its target. It runs once per shaded pass and once per shadow cascade, each with its own {@link PipeDrawOptions#passUid | passUid}, so keep what you work out per pass by that id.
 - Encode the pass on a command encoder of your own and submit it straight away. Pixi records the frame's draws on one encoder and submits it at the end of the frame. WebGPU runs submitted work in order, so your compute pass finishes before every draw of the frame, even draws pixi recorded before it.
-- So a pass per camera writes buffers of its own. If two cameras share one output buffer, every draw reads the last camera's result.
+- So each pass writes buffers of its own. If two passes share one output buffer, every draw reads the last pass's result.
+- Free a pass's buffers in {@link DrawPipe#releasePass | releasePass}, which the view calls with the `passUid` when the pass goes: when the view rebuilds its graph, or when a light that casts shadows leaves the view.
 - Call a changed pixi `Buffer`'s `update()` before you submit. It uploads at once if the buffer has a GPU copy, so the pass reads the new data. `renderer.buffer.getGPUBuffer` makes that copy, which is also how your bind group gets the buffer.
 
 ```ts

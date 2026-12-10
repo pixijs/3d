@@ -138,7 +138,7 @@ export class ColorOutputDraw {
     renderer.renderTarget.bind(scratchBind);
     scratchBind.target = null!;
     pipe.setViewport(scratchViewport.set(x, y, viewport.width, viewport.height));
-    pipe.renderGeometry(fullscreenTriangleGeometry(), shader, this._state);
+    renderer.encoder.draw({ geometry: fullscreenTriangleGeometry(), shader, state: this._state });
     this._bindGroup.setResource(Texture.WHITE.source, 'uSource');
   }
 

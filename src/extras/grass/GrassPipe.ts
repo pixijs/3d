@@ -369,7 +369,6 @@ export class GrassPipe implements DrawPipe {
     value[3] = this.time;
     (this._uniforms.uniforms.uGrassBlade as Float32Array)[3] = this._thinDistance();
     this._uniforms.update();
-    this._gpu?.update();
     this._drawCallCount = 0;
   }
 
@@ -406,6 +405,11 @@ export class GrassPipe implements DrawPipe {
 
     if (this._gpu) this._gpu.draw(draw, shader, state);
     else this._gl!.draw(draw, this._fillCull(draw, session), shader, state);
+  }
+
+  /** @ignore */
+  public releasePass(passUid: number): void {
+    this._gpu?.releasePass(passUid);
   }
 
   /** @ignore */
@@ -469,7 +473,7 @@ export class GrassPipe implements DrawPipe {
     this._blades = null;
   }
 
-  /** Forward passes other than the opaque one, such as the transparent one, draw no grass */
+  /** Shaded passes other than the opaque one, such as the transparent one, draw no grass */
   private _drawsIn(passBit: number): boolean {
     return passBit === RenderPassBit.OPAQUE || passBit === RenderPassBit.SHADOW;
   }

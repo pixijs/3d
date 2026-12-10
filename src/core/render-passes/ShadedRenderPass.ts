@@ -1,18 +1,20 @@
-import { uid } from 'pixi.js';
+import { RendererType, uid } from 'pixi.js';
 
+import type { View3D } from '../../scene/View3D';
+import { getCameraData } from '../CameraData';
 import { DrawModeBit } from '../DrawPipe';
+import type { PipeDrawOptions } from '../DrawPipe';
 import type { PassBuilder } from '../render-graph/PassBuilder';
-import type { RenderForwardDescriptor } from './RenderForwardDescriptor';
 import { RenderPass } from './RenderPass';
 import type { RenderPassOptions } from './RenderPass';
 import type { RenderSession } from './RenderSession';
 
 /**
- * Options for constructing a {@link ForwardRenderPass}
+ * Options for constructing a {@link ShadedRenderPass}
  * @category rendering
  * @advanced
  */
-export interface ForwardRenderPassOptions extends RenderPassOptions {
+export interface ShadedRenderPassOptions extends RenderPassOptions {
   /**
    * Draw order
    *
@@ -35,9 +37,11 @@ export interface ForwardRenderPassOptions extends RenderPassOptions {
 /**
  * Draws the scene meshes in one pass membership from one camera
  *
- * The default graph's opaque, transparent and glass passes are forward passes, and a
+ * The default graph's opaque, transparent and glass passes are shaded passes, and a
  * {@link MeshPass} builds one. It draws every mesh whose material belongs to its `name`, a
  * built-in membership such as `'opaque'` or a name materials join through their `passes` option.
+ * Each frame it calls {@link DrawPipe#prepare | prepare} and then {@link DrawPipe#draw | draw} on
+ * every pipe of the view with {@link DrawModeBit.SHADED} in its {@link DrawPipe#modes | modes}.
  *
  * Construct one in a {@link Pass3D#build} to draw a membership again from another camera, as
  * {@link PortalPass} does for `'opaque'` and `'transparent'`. It writes colour and depth on its
@@ -45,26 +49,34 @@ export interface ForwardRenderPassOptions extends RenderPassOptions {
  * @category rendering
  * @advanced
  */
-export class ForwardRenderPass extends RenderPass {
+export class ShadedRenderPass extends RenderPass {
   /**
    * Unique among passes and shadow cascades, assigned at construction; pipes receive it as
    * {@link PipeDrawOptions#passUid | passUid}
    */
   public readonly uid: number = uid('passUid');
 
-  /** Declarative draw description handed to the pipe every frame */
-  protected readonly _forward: RenderForwardDescriptor;
+  /** Refilled every frame, so a frame allocates none */
+  protected readonly _draw: PipeDrawOptions;
 
-  constructor(options: ForwardRenderPassOptions) {
+  /** Kept so `destroy`, which runs outside a frame, can reach the view's pipes */
+  private _view3d: View3D | null = null;
+
+  constructor(options: ShadedRenderPassOptions) {
     super(options);
-    this._forward = {
-      bit: this.bit,
+
+    const { sort, cache = sort === 'key' ? 'auto' : 'never' } = options;
+
+    this._draw = {
+      passBit: this.bit,
+      mode: DrawModeBit.SHADED,
+      cameraData: null!,
+      cullFrustum: null!,
       passUid: this.uid,
-      camera: this.camera,
-      sort: options.sort,
-      cache: options.cache,
+      sort,
+      cache: cache === 'auto',
     };
-    this._updatesViewKey = options.sort === 'key';
+    this._updatesViewKey = sort === 'key';
   }
 
   /**
@@ -93,18 +105,55 @@ export class ForwardRenderPass extends RenderPass {
   }
 
   /**
-   * Builds and culls this pass's draws before any render target is bound, on WebGPU with `cache: 'auto'`
+   * Lets each pipe build and cull this pass's draws before any render target is bound
    * @param session - The current frame's render session
    */
   public override prepare(session: RenderSession): void {
-    this.pipe.prepareForward(this._forward, session);
+    const draw = this._fillDraw(session);
+    const pipes = session.view3d._pipes;
+
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].modes & DrawModeBit.SHADED) pipes[i].prepare?.(draw, session);
+    }
   }
 
   /**
    * Draws this pass's meshes from its camera
+   *
+   * Points the camera's light tiles at the viewport this pass draws, which can be a target of a
+   * subclass's own rather than the camera's. On WebGPU every draw of a frame reads the camera's
+   * last value, so a camera drawn at two sizes in one frame gets the last one.
    * @param session - The current frame's render session
    */
   public override render(session: RenderSession): void {
-    this.pipe.renderForward(this._forward, session);
+    const draw = this._fillDraw(session);
+    const pipes = session.view3d._pipes;
+
+    draw.cameraData.setViewport(session.activeViewport, session.renderer.type === RendererType.WEBGPU);
+
+    for (let i = 0; i < pipes.length; i++) {
+      if (pipes[i].modes & DrawModeBit.SHADED) pipes[i].draw(draw, session);
+    }
+  }
+
+  /** Tells the view's pipes to drop what they keep for this pass, such as the mesh pipe's culls */
+  public override destroy(): void {
+    const pipes = this._view3d?._pipes;
+    this._view3d = null;
+
+    if (!pipes) return;
+    for (let i = 0; i < pipes.length; i++) pipes[i].releasePass?.(this.uid);
+  }
+
+  /** Points the draw at this frame's camera, its own or the view's */
+  private _fillDraw(session: RenderSession): PipeDrawOptions {
+    const camera = this.camera ?? session.view3d.camera;
+    const draw = this._draw;
+
+    this._view3d = session.view3d;
+    draw.cameraData = getCameraData(camera);
+    draw.cullFrustum = camera.cullFrustum;
+
+    return draw;
   }
 }

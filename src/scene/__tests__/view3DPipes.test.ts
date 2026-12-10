@@ -6,9 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { DrawModeBit } from '~/core/DrawPipe';
 import type { DrawPipe, PipeDrawOptions } from '~/core/DrawPipe';
 import type { RenderGraph } from '~/core/render-graph/RenderGraph';
-import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { RenderSession } from '~/core/render-passes/RenderSession';
+import { ShadedRenderPass } from '~/core/render-passes/ShadedRenderPass';
 import { Geometry3D } from '~/geometry/Geometry3D';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
@@ -32,7 +32,7 @@ class FeedPass extends Pass3D {
   }
 
   public build(graph: RenderGraph, ctx: PassContext): void {
-    graph.addPass(new ForwardRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera }));
+    graph.addPass(new ShadedRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera }));
   }
 }
 

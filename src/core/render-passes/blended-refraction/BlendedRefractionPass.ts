@@ -3,8 +3,8 @@ import type { WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import type { Camera3D } from '../../../scene/cameras/Camera3D';
 import type { PassBuilder } from '../../render-graph/PassBuilder';
 import type { ColorHandle, DepthHandle } from '../../render-graph/ResourceHandle';
-import { ForwardRenderPass } from '../ForwardRenderPass';
 import { RenderPassBit } from '../RenderPass';
+import { ShadedRenderPass } from '../ShadedRenderPass';
 
 /**
  * Options for constructing a {@link BlendedRefractionPass}
@@ -39,7 +39,7 @@ export interface BlendedRefractionPassOptions {
  * @category rendering
  * @advanced
  */
-export class BlendedRefractionPass extends ForwardRenderPass {
+export class BlendedRefractionPass extends ShadedRenderPass {
   /** Opaque colour copy the materials refract, as given in {@link BlendedRefractionPassOptions#opaqueColorHandle} */
   public readonly opaqueColorHandle: ColorHandle;
   /** Opaque depth copy the materials sample, as given in {@link BlendedRefractionPassOptions#opaqueDepthHandle} */

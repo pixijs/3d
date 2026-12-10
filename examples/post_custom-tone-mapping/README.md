@@ -15,7 +15,7 @@ shading. A float target is what gives your curve light above 1 to work with.
 - `View3D` `graph` option: a function of the renderer and `DefaultGraph3DOptions` that returns the view's
   `RenderGraph`. `createDisplayGraph()` builds a bare one with the options' `globalTextureBindings`, `defaultColor`
   and `defaultDepth` on the view's own target, and `sceneColor: { format: 'rgba16float' }`, since an 8-bit target
-  would clip above 1 before the curve. It adds a `BackgroundPass` for the sky and a `ForwardRenderPass` with
+  would clip above 1 before the curve. It adds a `BackgroundPass` for the sky and a `ShadedRenderPass` with
   `name: 'opaque'` and `sort: 'key'`, then calls the effect's `build()` with `input: graph.sceneColor` and
   `output: null`, so it draws to the screen, and ends with `graph.compile()`.
 - `PostEffect`: the engine class `DisplayEffect` extends; it isn't in `view3d.passes`, since the graph builder calls

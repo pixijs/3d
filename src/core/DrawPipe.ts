@@ -18,7 +18,7 @@ import type { RenderSession } from './render-passes/RenderSession';
 export const DrawModeBit = {
   /** Depth only, as a shadow map takes */
   DEPTH: 1 << 0,
-  /** Colour and depth, as a forward pass such as the opaque or the transparent one takes */
+  /** Colour and depth, as a shaded pass such as the opaque or the transparent one takes */
   SHADED: 1 << 1,
 } as const;
 
@@ -33,14 +33,13 @@ export const DrawModeBit = {
 export interface PipeDrawOptions {
   /** The pass's bit, such as {@link RenderPassBit.OPAQUE} */
   passBit: number;
-  /** One {@link DrawModeBit}: `DEPTH` for a shadow map, `SHADED` for a forward pass */
+  /** One {@link DrawModeBit}: `DEPTH` for a shadow map, `SHADED` for a shaded pass */
   mode: number;
   /**
    * The camera to draw from; for a shadow map, one cascade of the light
    *
    * Every pipe gets it, in every pass. Its {@link CameraData#bindGroup | bindGroup} is the same
-   * camera as a shader binds it. It is the same object from frame to frame for one camera or one
-   * cascade, so a pipe can key state it keeps per camera, such as a cull, by it.
+   * camera as a shader binds it.
    */
   cameraData: CameraData;
   /** What to cull against: the camera's {@link Camera3D#cullFrustum | cullFrustum}, or the cascade's own */
@@ -49,7 +48,8 @@ export interface PipeDrawOptions {
    * A unique id for this pass, the same every frame, that you can cache work against
    *
    * Each shadow cascade counts as a pass of its own. Two passes can draw from one camera, so
-   * `cameraData` can't tell them apart.
+   * `cameraData` can't tell them apart. When the pass goes, the view calls
+   * {@link DrawPipe#releasePass | releasePass} with it, so free what you keep for it there.
    */
   passUid: number;
   /** `'distance'` asks for back to front from the camera, as a blended pass needs; `'key'` leaves the order to the pipe */
@@ -59,19 +59,10 @@ export interface PipeDrawOptions {
 }
 
 /**
- * Drops what `draw` holds of the frame, so a view pipe, which outlives its views, pins no camera
- * @internal
- */
-export function releasePipeDrawOptions(draw: PipeDrawOptions): void {
-  draw.cameraData = null!;
-  draw.cullFrustum = null!;
-}
-
-/**
  * One source of draws in a {@link View3D}, beside its meshes
  *
  * Pass one to a view through its {@link View3DOptions#pipes | pipes} option. It draws in the
- * view's own passes, into the targets they bind: each forward pass and each shadow cascade calls
+ * view's own passes, into the targets they bind: each shaded pass and each shadow cascade calls
  * {@link DrawPipe#prepare | prepare} and then {@link DrawPipe#draw | draw} on every pipe whose
  * {@link DrawPipe#modes | modes} has the pass's mode. The view's meshes draw first, through a pipe
  * of the engine's own.
@@ -221,6 +212,17 @@ export interface DrawPipe {
    * leaves it out
    */
   onShaderSettingsChanged?(): void;
+
+  /**
+   * Called when a pass or a shadow cascade goes, with its {@link PipeDrawOptions#passUid | passUid},
+   * so the pipe frees what it kept for it, such as a cull's buffers
+   *
+   * A pass goes when the view rebuilds its graph, and a cascade when its light leaves the view or
+   * is destroyed. The view's {@link View3D#unload | unload} calls
+   * {@link DrawPipe#unload | unload} instead, which frees what every pass kept.
+   * @param {number} passUid - The pass that went.
+   */
+  releasePass?(passUid: number): void;
 
   /** How many draw calls the pipe made in the view's last frame, for debug tools that total a frame's draws */
   drawCallCount?(): number;

@@ -1,4 +1,4 @@
-import { ForwardRenderPass, Pass3D, passBitRegistry } from '@pixi/3d';
+import { Pass3D, passBitRegistry, ShadedRenderPass } from '@pixi/3d';
 import type { PassContext, RenderGraph } from '@pixi/3d';
 import { solidMeshDescriptor } from '@pixi/3d/extras';
 
@@ -18,7 +18,7 @@ export class MembershipPass extends Pass3D {
 
   public build(graph: RenderGraph, ctx: PassContext): void {
     graph.addPass(
-      new ForwardRenderPass({
+      new ShadedRenderPass({
         renderer: ctx.renderer,
         name: this._name,
         sort: 'key',

@@ -13,7 +13,7 @@
  * `?theme=light|dark`, `?renderer=webgl|webgpu`.
  */
 
-import { BackgroundPass, ForwardRenderPass, Material3D, RenderGraph, View3D } from '@pixi/3d';
+import { BackgroundPass, Material3D, RenderGraph, ShadedRenderPass, View3D } from '@pixi/3d';
 import type { DefaultGraph3DOptions } from '@pixi/3d';
 import { OrbitCamera } from '@pixi/3d/extras';
 import { Application } from 'pixi.js';
@@ -58,7 +58,7 @@ function createDisplayGraph(
   });
 
   graph.addPass(new BackgroundPass({ renderer }));
-  graph.addPass(new ForwardRenderPass({ renderer, name: 'opaque', sort: 'key' }));
+  graph.addPass(new ShadedRenderPass({ renderer, name: 'opaque', sort: 'key' }));
   effect.build(graph, {
     renderer,
     input: graph.sceneColor,
