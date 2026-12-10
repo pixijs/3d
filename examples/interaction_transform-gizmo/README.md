@@ -6,7 +6,7 @@ arrows along the world's axes, a see-through square for each pair of axes and a 
 handles keep their size on screen at any distance, draw over the cube and take no light from the scene. A press on a handle belongs to the gizmo, so the camera stays still while it's held;
 a press anywhere else still selects or orbits.
 
-![Three clay shapes on the light checker floor seen from above and to the right: a sky pyramid on the left, a lilac torus on the right, and in the middle an orange cube turned 30° carrying the gizmo, a red arrow pointing right, a green arrow up and a blue arrow toward the viewer, with small see-through red, green and blue squares between them and a faint white ball at the cube's centre; the pane in the top right shows mode translate, space world, snap off and size 100](reference.png)
+![Three clay shapes on the light checker floor seen from above and to the right: a sky pyramid on the left, a lilac torus on the right, and in the middle an orange cube turned 30° carrying the gizmo, a red arrow pointing right, a green arrow up and a blue arrow toward the viewer, with small see-through red, green and blue squares between them and a faint white ball at the cube's centre; the pane in the top right shows mode translate, space world, snap off, fixedSize on and size 100](reference.png)
 
 ## API
 
@@ -19,7 +19,9 @@ a press anywhere else still selects or orbits.
 - `space`: `'world'` handles follow the world's axes, `'local'` the shape's own, which part on the turned cube.
   `'scale'` always follows the shape's own.
 - `translationSnap`, `rotationSnap` and `scaleSnap`: steps of half a unit, 15° and a quarter, or `null` for none.
-- `size`: the length of an arrow on screen, in pixels.
+- `size` and `fixedSize`: the length of an arrow, in pixels while `fixedSize` keeps the gizmo one size on screen, or
+  in world units with it off, when the gizmo grows and shrinks as the camera zooms. Turning it off sets `size` to 0.8,
+  the cube's height, and hides the pixel slider.
 - `target`: the shape the gizmo edits, or `null` to hide it. The view's `pointertap` listener sets it from
   `e.target3D`, and skips the tap that ends an orbit drag, which pixi sends too.
 - The `'start'` and `'end'` events: a ghost of the shape shows its pose from the press until the release. `'start'`
@@ -34,7 +36,8 @@ a press anywhere else still selects or orbits.
 - Drag a handle to move, turn or stretch the selected shape; a hovered handle turns yellow, with the arrows a square
   moves along. Tap a shape to select it,
   tap the floor to clear the selection, and drag anywhere else to orbit. W, E and R pick translate, rotate and scale.
-- Pane: `mode`, `space`, `Snap` (half a unit, 15° and a quarter, all at once) and `size` (60 to 160 px).
+- Pane: `mode`, `space`, `Snap` (half a unit, 15° and a quarter, all at once), `fixedSize` and `size` (60 to 160 px,
+  shown while `fixedSize` is on).
 
 ## Files
 

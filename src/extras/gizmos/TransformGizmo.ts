@@ -64,7 +64,7 @@ export type TransformGizmoAxis = 'x' | 'y' | 'z' | 'xy' | 'yz' | 'xz' | 'xyz' | 
  *
  * They draw as set: the view's lights, shadows, fog, exposure and tone curve leave them alone. A
  * post effect at its default `'beforeToneMapping'` stage, such as bloom, still runs over them with
- * the rest of the frame. The centre stays white and the circle round the rings grey.
+ * the rest of the frame. The centre stays white, and a ring's far half draws in its colour, dimmed.
  * @example
  * ```ts
  * const colors: Partial<TransformGizmoColors> = { x: 0xe5484d, y: 0x46a758, z: 0x3e63dd };
@@ -163,7 +163,8 @@ export interface TransformGizmoOptions {
    */
   space?: TransformGizmoSpace;
   /**
-   * Length of an arrow on screen, in pixels of pixi's global coordinates
+   * Length of an arrow: in pixels of pixi's global coordinates, or in world units with
+   * `fixedSize` off
    * @default 100
    * @example
    * ```ts
@@ -171,6 +172,16 @@ export interface TransformGizmoOptions {
    * ```
    */
   size?: number;
+  /**
+   * Whether the gizmo keeps one size on screen at any distance, as Godot's `fixed_size` does;
+   * off, `size` is in world units and the gizmo grows and shrinks with the scene
+   * @default true
+   * @example
+   * ```ts
+   * const gizmo = new TransformGizmo({ view: view3d, fixedSize: false, size: 1.5 });
+   * ```
+   */
+  fixedSize?: boolean;
   /**
    * Grid step a move snaps to along each axis it moves on, in world units, or `null` for none
    * @default null
@@ -231,7 +242,7 @@ export interface TransformGizmoOptions {
 const GRAB_RADIUS = 8;
 /** A ring seen closer to edge on than this, as the cosine between its axis and the view, turns by dragging along it */
 const RING_EDGE_ON_DOT = 0.2;
-/** A drag on the scale centre doubles the target's size for each `size` it moves right or up */
+/** A drag on the scale centre doubles the target's size for each arrow length on screen it moves right or up */
 const UNIFORM_SCALE_BASE = 2;
 const COMPONENTS = ['x', 'y', 'z'] as const;
 const PRESS_ALIASES = ['mousedowncapture', 'touchstartcapture'] as const;
@@ -262,7 +273,7 @@ const _screenB = new Point();
  *
  * Set a {@link TransformGizmo#target | target} and drag an arrow, a square, a ring or the centre.
  * The handles keep the same size on screen at any distance, with a perspective or orthographic
- * camera, and draw over the whole scene. In `'world'` {@link TransformGizmo#space | space} they
+ * camera, unless {@link TransformGizmo#fixedSize | fixedSize} is off. They draw over the whole scene. In `'world'` {@link TransformGizmo#space | space} they
  * follow the scene's axes; in `'local'` they turn with the target.
  *
  * A turn writes the target's `quaternion`, which then becomes its rotation in use; its `rotation`
@@ -325,6 +336,7 @@ export class TransformGizmo extends EventEmitter<{
     mode: 'translate',
     space: 'world',
     size: 100,
+    fixedSize: true,
     translationSnap: null,
     rotationSnap: null,
     scaleSnap: null,
@@ -373,13 +385,26 @@ export class TransformGizmo extends EventEmitter<{
   public space: TransformGizmoSpace;
 
   /**
-   * Length of an arrow on screen, in pixels of pixi's global coordinates
+   * Length of an arrow: in pixels of pixi's global coordinates, or in world units with
+   * {@link TransformGizmo#fixedSize | fixedSize} off
    * @example
    * ```ts
    * gizmo.size = window.matchMedia('(pointer: coarse)').matches ? 140 : 100;
    * ```
    */
   public size = 0;
+
+  /**
+   * Whether the gizmo keeps one size on screen at any distance; off, `size` is in world units
+   *
+   * Turning it off leaves `size` as it is, so set a world length with it.
+   * @example
+   * ```ts
+   * gizmo.fixedSize = false;
+   * gizmo.size = 1.5;
+   * ```
+   */
+  public fixedSize: boolean;
 
   /**
    * Grid step a move snaps to, in world units, or `null` for none
@@ -431,8 +456,10 @@ export class TransformGizmo extends EventEmitter<{
   private readonly _center = new Vector3();
   /** The gizmo's axes in the world: the target's rotation, or none in `'world'` space */
   private readonly _rotation = new Quaternion();
-  /** World units per unit of the gizmo's own space, where 1 unit is `size` pixels */
+  /** World units per unit of the gizmo's own space, where 1 unit is an arrow's length */
   private _scale = 0;
+  /** Pixels per unit of the gizmo's own space at its centre */
+  private _unitPixels = 0;
   /** Unit direction from the gizmo's centre toward the camera, in the world */
   private readonly _toCamera = new Vector3();
   private readonly _world = new Matrix4();
@@ -481,6 +508,7 @@ export class TransformGizmo extends EventEmitter<{
     this.mode = opts.mode!;
     this.space = opts.space!;
     this.size = opts.size!;
+    this.fixedSize = opts.fixedSize!;
     this.translationSnap = opts.translationSnap!;
     this.rotationSnap = opts.rotationSnap!;
     this.scaleSnap = opts.scaleSnap!;
@@ -675,7 +703,8 @@ export class TransformGizmo extends EventEmitter<{
 
     const mode = this.mode;
 
-    this._scale = this.size / pixelsPerUnit;
+    this._scale = this.fixedSize ? this.size / pixelsPerUnit : this.size;
+    this._unitPixels = this._scale * pixelsPerUnit;
 
     if (view.camera.mode === 'perspective') {
       const e = _cameraWorld.elements;
@@ -725,7 +754,7 @@ export class TransformGizmo extends EventEmitter<{
 
     const ray = this.view.screenToRay(global, _ray).applyMatrix4(this._worldInverse);
 
-    return pickGizmoHandle(ray, this._handles.handlesFor(this.mode), GRAB_RADIUS / this.size, this._grabPoint);
+    return pickGizmoHandle(ray, this._handles.handlesFor(this.mode), GRAB_RADIUS / this._unitPixels, this._grabPoint);
   }
 
   private _setAxis(axis: TransformGizmoAxis | null): void {
@@ -958,7 +987,7 @@ export class TransformGizmo extends EventEmitter<{
     if (handle.kind === 'center') {
       const rise = global.x - this._pressGlobal.x - (global.y - this._pressGlobal.y);
 
-      ratio = UNIFORM_SCALE_BASE ** (rise / this.size);
+      ratio = UNIFORM_SCALE_BASE ** (rise / this._unitPixels);
     } else {
       if (!this.view.screenToRay(global, _ray).intersectPlane(this._dragPlane, _point)) return;
 

@@ -10,8 +10,12 @@
  * anywhere else picks the shape under it, and a drag still orbits. While a handle is held, a ghost holds the pose
  * the drag started from.
  *
+ * The gizmo keeps one size on screen however far the camera is; with `fixedSize` off, `size` is a length in the
+ * world instead, and the gizmo grows and shrinks with the shapes as the camera zooms.
+ *
  * Controls: drag a handle to move, turn or stretch the selected shape; tap a shape to select it and the floor to
- * clear; drag anywhere else to orbit. W, E and R pick the mode. The pane sets `mode`, `space`, snapping and `size`.
+ * clear; drag anywhere else to orbit. W, E and R pick the mode. The pane sets `mode`, `space`, snapping, `fixedSize`
+ * and `size`.
  * URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
  */
 
@@ -35,6 +39,8 @@ const FIT_ASPECT = 1.3;
 const TAP_SLOP = 6;
 /** The steps the Snap row turns on: half a unit, 15° and a quarter of the shape's size */
 const SNAP = { translation: 0.5, rotation: Math.PI / 12, scale: 0.25 };
+/** The arrow's length in world units while `fixedSize` is off: the cube's height, about 100 px at the starting distance */
+const WORLD_SIZE = 0.8;
 /** The editor keys most tools share for the three modes */
 const MODE_KEYS: Readonly<Record<string, TransformGizmoMode>> = { w: 'translate', e: 'rotate', r: 'scale' };
 
@@ -95,19 +101,27 @@ const orbit = new OrbitCamera({ view: view3d, target: { x: 0, y: 0.5, z: 0.2 }, 
 fitPortrait({ renderer: app.renderer, orbit, stage, minAspect: FIT_ASPECT });
 
 const pane = new ThemePane({ title: 'Transform gizmo', stage });
-const params = { snap: false };
+const params = { snap: false, size: gizmo.size };
 
 pane.addBinding(gizmo, 'mode', { options: { translate: 'translate', rotate: 'rotate', scale: 'scale' } });
 // 'scale' always follows the shape's own axes, since a stretch along a world axis would shear a turned shape.
 pane.addBinding(gizmo, 'space', { options: { world: 'world', local: 'local' } });
 pane.addBinding(params, 'snap', { label: 'Snap' }).on('change', applySnap);
-pane.addBinding(gizmo, 'size', { min: 60, max: 160, step: 1 });
+pane.addBinding(gizmo, 'fixedSize').on('change', applySize);
+// Pixels, so the row only shows while `fixedSize` is on.
+const sizeRow = pane.addBinding(params, 'size', { min: 60, max: 160, step: 1 }).on('change', applySize);
 
 /** Each snap is a step, or `null` for none, and each mode reads its own */
 function applySnap(): void {
   gizmo.translationSnap = params.snap ? SNAP.translation : null;
   gizmo.rotationSnap = params.snap ? SNAP.rotation : null;
   gizmo.scaleSnap = params.snap ? SNAP.scale : null;
+}
+
+/** `size` is pixels while the gizmo keeps one size on screen, and a world length while it doesn't */
+function applySize(): void {
+  gizmo.size = gizmo.fixedSize ? params.size : WORLD_SIZE;
+  sizeRow.hidden = !gizmo.fixedSize;
 }
 
 window.addEventListener('keydown', (e) => {

@@ -14,7 +14,7 @@ import { Vector3 } from '../../math/vector/Vector3';
 import { Container3D } from '../../scene/Container3D';
 import { Mesh3D } from '../../scene/Mesh3D';
 import { noExposureBit } from './noExposureBit';
-import type { GizmoHandleShape } from './pickGizmoHandle';
+import type { GizmoArcShape, GizmoHandleShape } from './pickGizmoHandle';
 import type { TransformGizmoAxis, TransformGizmoColors, TransformGizmoMode } from './TransformGizmo';
 
 /**
@@ -34,6 +34,8 @@ export interface GizmoHandle {
   readonly alpha: number;
   /** Refreshed by `pose`, which also moves the node to match */
   readonly shape: GizmoHandleShape;
+  /** A ring's far half, drawn dimmed and picked only when nothing in front is in reach; `null` on other handles */
+  readonly back: { readonly node: Mesh3D; readonly shape: GizmoArcShape } | null;
 }
 
 /** Lengths in the gizmo's own space, where 1 unit is the gizmo's `size` on screen */
@@ -54,15 +56,15 @@ const RING_TUBE = 0.014;
 /** Cosines between an axis and the view past which its handle hides, edge on to the screen, as three.js's gizmo does */
 const AXIS_HIDE_DOT = 0.99;
 const PLANE_HIDE_DOT = 0.2;
-/** Past this a ring is seen nearly face on, and shows whole rather than only its half toward the camera */
-const RING_WHOLE_DOT = 0.95;
+/** A ring's far half fades in from `RING_BACK_ALPHA` to solid as the ring turns from this cosine to face on, where it has no far side */
+const RING_FACE_ON_DOT = 0.8;
 
 /** three.js's colours and opacities for the parts {@link TransformGizmoColors} leaves out */
 const CENTER_COLOR = 0xffffff;
 const CENTER_ALPHA = 0.25;
-const OUTLINE_COLOR = 0x787878;
 const PLANE_ALPHA = 0.5;
 const VIEW_RING_ALPHA = 0.25;
+const RING_BACK_ALPHA = 0.25;
 
 const AXIS_NAMES = ['x', 'y', 'z'] as const;
 const PLANE_NAMES = ['yz', 'xz', 'xy'] as const;
@@ -85,7 +87,6 @@ interface GizmoGeometries {
   sphere: Geometry3D;
   cube: Geometry3D;
   halfRing: Geometry3D;
-  wholeRing: Geometry3D;
   viewRing: Geometry3D;
 }
 
@@ -100,24 +101,18 @@ interface GizmoGeometries {
 export class GizmoHandles {
   private readonly _sets: Record<TransformGizmoMode, { node: Container3D; handles: GizmoHandle[] }>;
   private readonly _geometries: GizmoGeometries;
-  /**
-   * The circle in `'rotate'` mode that faces the camera at the rings' radius, as three.js's grey
-   * one does, joining the ends of the rings' halves; it takes no press
-   */
-  private readonly _outline: Mesh3D;
 
   constructor(root: Container3D) {
     const geometries = createGeometries();
 
     this._geometries = geometries;
-    this._outline = handleMesh(geometries.wholeRing, handleMaterial(OUTLINE_COLOR, 1));
     this._sets = {
       translate: createSet(root, [
         ...axisHandles(geometries.shaft, AXIS_END - HEAD_LENGTH, geometries.head, HEAD_LENGTH),
         ...planeHandles(geometries),
         centerHandle(geometries.sphere, CENTER_RADIUS),
       ]),
-      rotate: createSet(root, [...ringHandles(geometries), viewRingHandle(geometries)], this._outline),
+      rotate: createSet(root, [...ringHandles(geometries), viewRingHandle(geometries)]),
       scale: createSet(root, [
         ...axisHandles(geometries.scaleShaft, AXIS_END - SCALE_TIP, geometries.tip, SCALE_TIP),
         ...planeHandles(geometries),
@@ -147,8 +142,6 @@ export class GizmoHandles {
 
     const handles = this._sets[mode].handles;
 
-    if (mode === 'rotate') faceCamera(this._outline, toCamera);
-
     for (let i = 0; i < handles.length; i++) {
       const handle = handles[i];
       const facing = handle.index >= 0 ? componentOf(toCamera, handle.index) : 0;
@@ -162,7 +155,7 @@ export class GizmoHandles {
           posePlane(handle, toCamera);
           break;
         case 'ring':
-          this._poseRing(handle, toCamera, facing);
+          poseRing(handle, toCamera, facing);
           break;
         case 'viewRing':
           poseViewRing(handle, toCamera);
@@ -188,39 +181,49 @@ export class GizmoHandles {
       const lit =
         active !== null && (handle.axis === active || (handle.axis.length === 1 && active.includes(handle.axis)));
 
-      handle.material.baseColor = lit ? colors.active : restColor(handle, colors);
+      const color = lit ? colors.active : restColor(handle, colors);
+
+      handle.material.baseColor = color;
       handle.material.alpha = lit ? 1 : handle.alpha;
+      if (handle.back) handle.back.node.material.baseColor = color;
     }
   }
 
-  /** Destroys the geometries, including any ring shape no mesh shows at the time */
+  /** Destroys the geometries */
   public destroy(): void {
     const geometries = this._geometries;
 
     for (const name in geometries) geometries[name as keyof GizmoGeometries].destroy();
   }
+}
 
-  /**
-   * Shows the half of the ring toward the camera, as Unity's and Blender's gizmos do, so a ring is
-   * never grabbed from behind; seen nearly face on, all of it
-   */
-  private _poseRing(handle: GizmoHandle, toCamera: Vector3, facing: number): void {
-    const mesh = handle.node as Mesh3D;
-    const shape = handle.shape as Extract<GizmoHandleShape, { kind: 'arc' }>;
-    const axis = UNIT_AXES[handle.index];
-    const whole = Math.abs(facing) > RING_WHOLE_DOT;
-    const geometry = whole ? this._geometries.wholeRing : this._geometries.halfRing;
+/**
+ * Splits a ring into its half toward the camera, solid, and its far half, dimmed, as Blender's gizmo
+ * does; the far half fades to solid as the ring turns face on, so the split never jumps
+ */
+function poseRing(handle: GizmoHandle, toCamera: Vector3, facing: number): void {
+  const shape = handle.shape as GizmoArcShape;
+  const back = handle.back!;
+  const axis = UNIT_AXES[handle.index];
 
-    if (whole) _front.copyFrom(UNIT_AXES[(handle.index + 1) % 3]);
-    else _front.copyFrom(axis).multiplyScalar(-facing).add(toCamera).normalize();
+  _front.copyFrom(axis).multiplyScalar(-facing).add(toCamera);
+  if (_front.magnitudeSquared() < 1e-12) _front.copyFrom(UNIT_AXES[(handle.index + 1) % 3]);
+  _front.normalize();
+  axis.cross(_front, _side);
 
-    if (mesh.geometry !== geometry) mesh.geometry = geometry;
-    axis.cross(_front, _side);
-    turnToBasis(mesh, _side, axis, _front);
-    shape.u.copyFrom(_side);
-    shape.v.copyFrom(_front);
-    shape.arc = whole ? Math.PI * 2 : Math.PI;
-  }
+  turnToBasis(handle.node, _side, axis, _front);
+  shape.u.copyFrom(_side);
+  shape.v.copyFrom(_front);
+
+  _side.negate();
+  _front.negate();
+  turnToBasis(back.node, _side, axis, _front);
+  back.shape.u.copyFrom(_side);
+  back.shape.v.copyFrom(_front);
+
+  const faceOn = Math.min(Math.max((Math.abs(facing) - RING_FACE_ON_DOT) / (1 - RING_FACE_ON_DOT), 0), 1);
+
+  back.node.material.alpha = RING_BACK_ALPHA + (1 - RING_BACK_ALPHA) * faceOn;
 }
 
 function createGeometries(): GizmoGeometries {
@@ -237,7 +240,6 @@ function createGeometries(): GizmoGeometries {
     sphere: new SphereGeometry({ radius: CENTER_RADIUS, widthSegments: 20, heightSegments: 12 }),
     cube: new CubeGeometry({ width: SCALE_CENTER, height: SCALE_CENTER, depth: SCALE_CENTER }),
     halfRing: new TorusGeometry({ radius: RING_RADIUS, arc: Math.PI, ...ring }),
-    wholeRing: new TorusGeometry({ radius: RING_RADIUS, ...ring, tubularSegments: 128 }),
     viewRing: new TorusGeometry({ radius: VIEW_RING_RADIUS, ...ring, tubularSegments: 128 }),
   };
 }
@@ -274,15 +276,14 @@ function handleMesh(geometry: Geometry3D, material: FlatMaterial, parent?: Conta
   return new Mesh3D({ geometry, material, castShadow: false, receiveShadow: false, parent });
 }
 
-/** `under` joins first, so where it and a handle meet at the same distance, the handle draws on top */
-function createSet(
-  root: Container3D,
-  handles: GizmoHandle[],
-  under?: Container3D,
-): { node: Container3D; handles: GizmoHandle[] } {
+/**
+ * The rings' far halves join first: the transparent sort keeps meshes at the same distance in the
+ * order they joined, so every far half draws under every near one
+ */
+function createSet(root: Container3D, handles: GizmoHandle[]): { node: Container3D; handles: GizmoHandle[] } {
   const node = new Container3D({ visible: false, parent: root });
 
-  if (under) node.addChild(under);
+  for (const handle of handles) if (handle.back) node.addChild(handle.back.node);
   for (const handle of handles) node.addChild(handle.node);
 
   return { node, handles };
@@ -316,6 +317,7 @@ function axisHandles(shaft: Geometry3D, shaftEnd: number, tip: Geometry3D, tipLe
         start: axis.clone().multiplyScalar(AXIS_START),
         end: axis.clone().multiplyScalar(AXIS_END),
       },
+      back: null,
     };
   });
 }
@@ -339,6 +341,7 @@ function planeHandles(geometries: GizmoGeometries): GizmoHandle[] {
       material,
       alpha: PLANE_ALPHA,
       shape: { kind: 'square', center: new Vector3(), u: u.clone(), v: v.clone(), halfSize: PLANE_SIZE / 2 },
+      back: null,
     };
   });
 }
@@ -355,12 +358,20 @@ function centerHandle(geometry: Geometry3D, radius: number): GizmoHandle {
     material,
     alpha: CENTER_ALPHA,
     shape: { kind: 'sphere', center: new Vector3(), radius },
+    back: null,
   };
 }
 
 function ringHandles(geometries: GizmoGeometries): GizmoHandle[] {
   return UNIT_AXES.map((_, index): GizmoHandle => {
     const material = handleMaterial(0, 1);
+    const half = (): GizmoArcShape => ({
+      kind: 'arc',
+      u: new Vector3(),
+      v: new Vector3(),
+      radius: RING_RADIUS,
+      arc: Math.PI,
+    });
 
     return {
       axis: AXIS_NAMES[index],
@@ -370,7 +381,8 @@ function ringHandles(geometries: GizmoGeometries): GizmoHandle[] {
       node: handleMesh(geometries.halfRing, material),
       material,
       alpha: 1,
-      shape: { kind: 'arc', u: new Vector3(), v: new Vector3(), radius: RING_RADIUS, arc: Math.PI },
+      shape: half(),
+      back: { node: handleMesh(geometries.halfRing, handleMaterial(0, RING_BACK_ALPHA)), shape: half() },
     };
   });
 }
@@ -388,6 +400,7 @@ function viewRingHandle(geometries: GizmoGeometries): GizmoHandle {
     material,
     alpha: VIEW_RING_ALPHA,
     shape: { kind: 'arc', u: new Vector3(), v: new Vector3(), radius: VIEW_RING_RADIUS, arc: Math.PI * 2 },
+    back: null,
   };
 }
 
@@ -402,20 +415,14 @@ function posePlane(handle: GizmoHandle, toCamera: Vector3): void {
 }
 
 function poseViewRing(handle: GizmoHandle, toCamera: Vector3): void {
-  const shape = handle.shape as Extract<GizmoHandleShape, { kind: 'arc' }>;
-
-  faceCamera(handle.node, toCamera);
-  shape.u.copyFrom(_side);
-  shape.v.copyFrom(_front);
-}
-
-/** Turns a ring built around +Y to face the camera, leaving its in-plane axes in `_side` and `_front` */
-function faceCamera(node: Container3D, toCamera: Vector3): void {
+  const shape = handle.shape as GizmoArcShape;
   const reference = Math.abs(toCamera.y) < 0.9 ? UP : UNIT_AXES[0];
 
   toCamera.cross(reference, _side).normalize();
   _side.cross(toCamera, _front);
-  turnToBasis(node, _side, toCamera, _front);
+  turnToBasis(handle.node, _side, toCamera, _front);
+  shape.u.copyFrom(_side);
+  shape.v.copyFrom(_front);
 }
 
 /** Turns a node built around +Y so its x, y and z axes lie along the given unit vectors */

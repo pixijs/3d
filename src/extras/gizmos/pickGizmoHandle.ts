@@ -7,6 +7,7 @@ import { Vector3 } from '../../math/vector/Vector3';
  * @internal
  */
 export type GizmoHandleShape =
+  | GizmoArcShape
   | {
       /** A line, as an arrow or a scale handle's stick */
       readonly kind: 'segment';
@@ -25,19 +26,24 @@ export type GizmoHandleShape =
       readonly kind: 'sphere';
       readonly center: Vector3;
       readonly radius: number;
-    }
-  | {
-      /** Part of a circle round the gizmo's centre, from the unit vector `u` toward `v` for `arc` radians */
-      readonly kind: 'arc';
-      readonly u: Vector3;
-      readonly v: Vector3;
-      readonly radius: number;
-      arc: number;
     };
+
+/**
+ * Part of a circle round the gizmo's centre, from the unit vector `u` toward `v` for `arc` radians
+ * @internal
+ */
+export interface GizmoArcShape {
+  readonly kind: 'arc';
+  readonly u: Vector3;
+  readonly v: Vector3;
+  readonly radius: number;
+  readonly arc: number;
+}
 
 /** @internal */
 interface PickableGizmoHandle {
   readonly shape: GizmoHandleShape;
+  readonly back: { readonly shape: GizmoHandleShape } | null;
   readonly node: { readonly visible: boolean };
 }
 
@@ -60,7 +66,9 @@ let _rayT = 0;
  * Picks the handle nearest the ray within `tolerance`, the way the gizmo draws them: on top of
  * everything, so a handle behind another still counts and the nearest along the ray wins a tie
  *
- * The ray and `tolerance` are in the gizmo's space, as the shapes are.
+ * A handle's `back` shape, a ring's dimmed far half, counts only when no handle's own shape is in
+ * reach, so where a near half crosses a far one on screen, the near one wins. The ray and
+ * `tolerance` are in the gizmo's space, as the shapes are.
  * @param ray - Ray in the gizmo's space, with a unit direction.
  * @param handles - Handles to test; hidden ones are skipped.
  * @param tolerance - How far from a shape the ray can pass and still pick it.
@@ -74,15 +82,26 @@ export function pickGizmoHandle<T extends PickableGizmoHandle>(
   tolerance: number,
   outPoint: Vector3,
 ): T | null {
+  return pickNearest(ray, handles, tolerance, outPoint, false) ?? pickNearest(ray, handles, tolerance, outPoint, true);
+}
+
+function pickNearest<T extends PickableGizmoHandle>(
+  ray: Ray,
+  handles: readonly T[],
+  tolerance: number,
+  outPoint: Vector3,
+  backs: boolean,
+): T | null {
   let picked: T | null = null;
   let pickedDistance = tolerance;
   let pickedT = Infinity;
 
   for (let i = 0; i < handles.length; i++) {
     const handle = handles[i];
-    if (!handle.node.visible) continue;
+    const shape = backs ? handle.back?.shape : handle.shape;
+    if (!shape || !handle.node.visible) continue;
 
-    const distance = distanceToShape(ray, handle.shape, _point);
+    const distance = distanceToShape(ray, shape, _point);
     const nearer = distance < pickedDistance - TIE || (distance <= pickedDistance + TIE && _rayT < pickedT);
     if (!nearer) continue;
 

@@ -142,6 +142,27 @@ describe('TransformGizmo', () => {
       expect(arrowLength(gizmo)).toBeCloseTo(ARROW, 3);
     });
 
+    it('keeps an arrow `size` world units long with fixedSize off, so it shrinks on screen as the camera backs off', () => {
+      const { gizmo } = make({ fixedSize: false, size: 2 });
+      const near = arrowLength(gizmo);
+
+      expect(gizmo.root.toGlobal({ x: 1, y: 0, z: 0 }).x).toBeCloseTo(2, 6);
+      gizmo.view.camera.position.set(0, 0, 20);
+      expect(arrowLength(gizmo)).toBeCloseTo(near / 2, 3);
+    });
+
+    it('still grabs a handle only within 8 px of it with fixedSize off', () => {
+      const { gizmo } = make({ fixedSize: false, size: 2 });
+
+      gizmo.update();
+      const onArrow = gizmo.view.worldToScreen({ x: 1.2, y: 0, z: 0 })!;
+
+      gizmo.view.emit('globalpointermove', pointer(onArrow.x, onArrow.y - 20));
+      expect(gizmo.axis).toBeNull();
+      gizmo.view.emit('globalpointermove', pointer(onArrow.x, onArrow.y - 4));
+      expect(gizmo.axis).toBe('x');
+    });
+
     it('hides while it has no target, and shows once it gets one', () => {
       const { gizmo, target } = make({ target: null });
 
@@ -243,6 +264,66 @@ describe('TransformGizmo', () => {
       expect(target.quaternion.x).toBeGreaterThan(0.05);
       expect(target.quaternion.y).toBeCloseTo(0, 6);
       expect(target.quaternion.z).toBeCloseTo(0, 6);
+    });
+
+    describe("a ring's far half", () => {
+      const CAMERA = { x: 6, y: 4, z: 8 };
+      const RINGS = [
+        { name: 'x', at: (a: number) => ({ x: 0, y: Math.cos(a), z: Math.sin(a) }) },
+        { name: 'y', at: (a: number) => ({ x: Math.cos(a), y: 0, z: Math.sin(a) }) },
+        { name: 'z', at: (a: number) => ({ x: Math.cos(a), y: Math.sin(a), z: 0 }) },
+      ] as const;
+      const ANGLES = Array.from({ length: 720 }, (_, i) => (i / 720) * Math.PI * 2);
+
+      function towardCamera(ring: number, a: number): number {
+        const p = RINGS[ring].at(a);
+
+        return (p.x * CAMERA.x + p.y * CAMERA.y + p.z * CAMERA.z) / Math.hypot(CAMERA.x, CAMERA.y, CAMERA.z);
+      }
+
+      it('loses to a near half within reach of the pointer, and is grabbed where no near half is', () => {
+        const { gizmo } = make({ mode: 'rotate' });
+
+        gizmo.view.camera.position.set(CAMERA.x, CAMERA.y, CAMERA.z);
+        gizmo.view.camera.lookAt({ x: 0, y: 0, z: 0 });
+        gizmo.update();
+
+        const scale = gizmo.root.scale.x;
+        const onScreen = (ring: number, a: number) => {
+          const p = RINGS[ring].at(a);
+
+          return gizmo.view.worldToScreen({ x: p.x * scale, y: p.y * scale, z: p.z * scale })!;
+        };
+        const gapToNearHalf = (ring: number, at: { x: number; y: number }) =>
+          Math.min(
+            ...ANGLES.filter((a) => towardCamera(ring, a) > 0.2).map((a) => {
+              const p = onScreen(ring, a);
+
+              return Math.hypot(p.x - at.x, p.y - at.y);
+            }),
+          );
+        let contested: { x: number; y: number; winner: string } | null = null;
+        let alone: { x: number; y: number; ring: string } | null = null;
+
+        for (let ring = 0; ring < 3; ring++) {
+          for (const a of ANGLES.filter((angle) => towardCamera(ring, angle) < -0.2)) {
+            const at = onScreen(ring, a);
+            const gaps = [0, 1, 2].map((other) => gapToNearHalf(other, at));
+            const gap = Math.min(...gaps);
+
+            if (!contested && gap > 3 && gap < 5)
+              contested = { x: at.x, y: at.y, winner: RINGS[gaps.indexOf(gap)].name };
+            if (!alone && gap > 20) alone = { x: at.x, y: at.y, ring: RINGS[ring].name };
+          }
+        }
+
+        gizmo.view.emit('globalpointermove', pointer(contested!.x, contested!.y));
+        expect(gizmo.axis, 'a near half 3 to 5 px off wins over the far half under the pointer').toBe(
+          contested!.winner,
+        );
+        gizmo.view.emit('globalpointermove', pointer(alone!.x, alone!.y));
+        expect(gizmo.axis, 'a far half with no near half in reach').toBe(alone!.ring);
+      });
     });
 
     it('turns about the line of sight from the outer ring', () => {
