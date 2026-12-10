@@ -3,6 +3,7 @@ import type { Ray } from '../math/shapes/Ray';
 import type { Sphere } from '../math/shapes/Sphere';
 import type { PointData3D } from '../math/vector/PointData3D';
 import type { Vector3 } from '../math/vector/Vector3';
+import type { RayTriangleHits } from './RayTriangleHits';
 
 /** Most triangles a leaf holds */
 const LEAF_SIZE = 4;
@@ -206,6 +207,20 @@ export class TriangleBvh {
    * @returns The distance from the ray's origin to the hit, in the positions' units, or `-1` for a miss.
    */
   public raycast(ray: Ray, maxDistance = Infinity): number {
+    return this._walkRay(ray, maxDistance, null);
+  }
+
+  /**
+   * Adds every triangle the ray crosses before `maxDistance` to `hits`, as {@link TriangleBvh#raycast} would find
+   * them one at a time; sets {@link TriangleBvh#triangle} to `-1`
+   * @internal
+   */
+  public _raycastAll(ray: Ray, maxDistance: number, hits: RayTriangleHits): void {
+    this._walkRay(ray, maxDistance, hits);
+  }
+
+  /** With `hits`, records each hit there and keeps walking to `maxDistance` rather than stopping at the nearest */
+  private _walkRay(ray: Ray, maxDistance: number, hits: RayTriangleHits | null): number {
     if (this._tris.length === 0) {
       this.triangle = -1;
       return -1;
@@ -271,6 +286,10 @@ export class TriangleBvh {
           if (!(v >= 0 && u + v <= 1)) continue;
           const t = f * (e2x * qx + e2y * qy + e2z * qz);
           if (!(t >= EPSILON && t < best)) continue;
+          if (hits !== null) {
+            hits.push(t, tris[slot], u, v);
+            continue;
+          }
           best = t;
           bestSlot = slot;
           bestU = u;

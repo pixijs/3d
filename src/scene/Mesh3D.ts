@@ -125,6 +125,16 @@ export interface Mesh3DOptions extends Container3DOptions {
    * ```
    */
   billboardMode?: BillboardMode;
+  /**
+   * Bit mask {@link View3D#raycastAll} matches against; see {@link Mesh3D#layers}
+   * @default 1
+   * @example
+   * ```ts
+   * const GIZMO = 1 << 1;
+   * const arrow = new Mesh3D({ geometry, material, layers: GIZMO });
+   * ```
+   */
+  layers?: number;
 }
 
 /**
@@ -211,6 +221,25 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    */
   public receiveShadow: boolean;
 
+  /**
+   * Bit mask that {@link View3D#raycastAll} matches against its `layers` option, to test only some
+   * meshes
+   *
+   * A mesh is tested when the two share a bit. Each mesh has its own, starting at 1, and a parent's
+   * doesn't pass to its children. Up to 32 layers, one per bit. Drawing and pointer events ignore it.
+   * @example
+   * ```ts
+   * const GIZMO = 1 << 1;
+   * gizmo.traverse((node) => {
+   *   if (node instanceof Mesh3D) node.layers = GIZMO;
+   * });
+   *
+   * const count = view3d.raycastAll(ray, hits, { layers: GIZMO }); // only the gizmo's meshes
+   * ```
+   * @default 1
+   */
+  public layers = 1;
+
   /** @internal */
   public _morph?: Morph;
 
@@ -289,6 +318,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
       receiveShadow,
       billboardMode,
       weights,
+      layers,
       hitVolume,
       width,
       height,
@@ -309,6 +339,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     if (castShadow) this._enabledPassBits = RenderPassBit.SHADOW;
     this.receiveShadow = receiveShadow!;
     this._billboardMode = billboardMode!;
+    if (layers !== undefined) this.layers = layers;
     if (geometry.morphTargetCount > 0) {
       this._morph = new Morph(weights ?? new Float32Array(geometry.morphTargetCount));
     }

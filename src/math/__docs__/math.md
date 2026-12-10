@@ -90,7 +90,7 @@ You build your own {@link Matrix4} to place each mesh in a {@link BatchedMesh3D}
 
 ## Shapes
 
-- A {@link Ray} starts at its `origin` and runs along its {@link Ray#direction | direction}. The sphere tests and distances assume the direction has length 1, so call `normalize()` on it after you set it yourself. {@link View3D#screenToRay | screenToRay} builds a ray through a point on the screen. To find the node under that point, use pointer events or {@link View3D#raycast | raycast}. [Interaction](../../events/__docs__/interaction.md#picking-without-events) covers both.
+- A {@link Ray} starts at its `origin` and runs along its {@link Ray#direction | direction}. The sphere tests and distances assume the direction has length 1, so call `normalize()` on it after you set it yourself. {@link View3D#screenToRay | screenToRay} builds a ray through a point on the screen. To find the node under that point, use pointer events or {@link View3D#raycast | raycast}, and to find every mesh along any ray, {@link View3D#raycastAll | raycastAll}. [Interaction](../../events/__docs__/interaction.md#picking-without-events) covers both.
 - A {@link Plane} is a flat surface that goes on for ever. [View3D](../../__docs__/concepts/view3d.md#screen-to-world) uses one to find the ground under the pointer.
 - A {@link Box} is lined up with the axes, from its `min` corner to its `max` corner. {@link Container3D#getLocalBounds | getLocalBounds} returns a node's bounds as a box.
 - A {@link Sphere} is a centre and a radius. A mesh's {@link Mesh3D#boundingSphere | boundingSphere} is one. [Meshes](../../scene/__docs__/meshes.md#bounding-sphere) shows how to test it against the camera's {@link Camera3D#frustum | frustum}, the volume the camera sees.
