@@ -124,7 +124,8 @@ export interface IView3DEvents {
    * @remarks
    * - Each triangle hit is a separate entry, so a ray through a closed mesh hits it on the way in
    *   and again on the way out, and a ray through an edge two triangles share hits both. Back
-   *   faces hit too; `normal` follows the triangle's winding, so there it points along the ray.
+   *   faces hit too; `normal` follows the triangle's winding, so there it points along the ray. A
+   *   negative scale reverses the winding, and the normal with it.
    * - `out` grows as needed and is never shortened. Read the first `count` entries; the rest are
    *   spare hits it reuses next call, so passing the same array every frame makes no garbage.
    * - Every hit has a `triangleIndex`, and `target` is the same as `node`, the mesh struck.
@@ -133,7 +134,8 @@ export interface IView3DEvents {
    *   such as one with quantised positions, never hits. The mesh's own
    *   {@link Container3D#hitVolume | hitVolume} is ignored.
    * - Billboarded meshes never hit, which includes a {@link Sprite3D} at its default
-   *   {@link Mesh3D#billboardMode | billboardMode}, and nor do {@link BatchedMesh3D} slots.
+   *   {@link Mesh3D#billboardMode | billboardMode}, and nor do {@link BatchedMesh3D} slots or a mesh
+   *   scaled to 0 along an axis.
    * - It uses the transforms and visibility from the last render, as {@link View3D#raycast} does.
    *   Hidden meshes neither hit nor block what is behind them.
    * - A geometry of 64 triangles or more that isn't dynamic builds its {@link Geometry3D#bvh | bvh} the
@@ -147,14 +149,16 @@ export interface IView3DEvents {
    * ```ts
    * const ray = new Ray();
    * const hits: RaycastHit3D[] = [];
+   * const order: Container3D[] = []; // each mesh once, nearest first
    * let selected: Container3D | null = null;
    *
    * // Each click on the same spot selects the next mesh back along the ray.
    * view3d.on('pointertap', (e) => {
    *   const count = view3d.raycastAll(view3d.screenToRay(e.global, ray), hits);
-   *   let last = -1; // the selected mesh's farthest hit
-   *   for (let i = 0; i < count; i++) if (hits[i].node === selected) last = i;
-   *   selected = count > 0 ? hits[(last + 1) % count].node : null;
+   *   order.length = 0;
+   *   for (let i = 0; i < count; i++) if (!order.includes(hits[i].node)) order.push(hits[i].node);
+   *   const at = selected ? order.indexOf(selected) : -1;
+   *   selected = order.length > 0 ? order[(at + 1) % order.length] : null;
    * });
    * ```
    * @see {@link Raycast3DOptions} For layers, a filter and a distance limit.

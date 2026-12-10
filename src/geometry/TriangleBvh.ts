@@ -212,7 +212,8 @@ export class TriangleBvh {
 
   /**
    * Adds every triangle the ray crosses before `maxDistance` to `hits`, as {@link TriangleBvh#raycast} would find
-   * them one at a time; sets {@link TriangleBvh#triangle} to `-1`
+   * them one at a time; {@link TriangleBvh#triangle}, {@link TriangleBvh#u} and {@link TriangleBvh#v} keep what the
+   * last raycast set
    * @internal
    */
   public _raycastAll(ray: Ray, maxDistance: number, hits: RayTriangleHits): void {
@@ -222,7 +223,7 @@ export class TriangleBvh {
   /** With `hits`, records each hit there and keeps walking to `maxDistance` rather than stopping at the nearest */
   private _walkRay(ray: Ray, maxDistance: number, hits: RayTriangleHits | null): number {
     if (this._tris.length === 0) {
-      this.triangle = -1;
+      if (hits === null) this.triangle = -1;
       return -1;
     }
     const ox = ray.origin.x,
@@ -341,6 +342,7 @@ export class TriangleBvh {
       }
     }
 
+    if (hits !== null) return -1;
     if (bestSlot < 0) {
       this.triangle = -1;
       return -1;

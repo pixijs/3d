@@ -148,12 +148,14 @@ app.ticker.add(() => {
 
 // Clicking the same spot again selects the next mesh back along the ray.
 const pickRay = new Ray();
+const order: Container3D[] = []; // each mesh once, by its nearest hit: a closed mesh is hit going in and coming out
 let selected: Container3D | null = null;
 view3d.on('pointertap', (e) => {
   const count = view3d.raycastAll(view3d.screenToRay(e.global, pickRay), hits);
-  let last = -1; // the selected mesh's farthest hit: a closed mesh is hit going in and coming out
-  for (let i = 0; i < count; i++) if (hits[i].node === selected) last = i;
-  selected = count > 0 ? hits[(last + 1) % count].node : null;
+  order.length = 0;
+  for (let i = 0; i < count; i++) if (!order.includes(hits[i].node)) order.push(hits[i].node);
+  const at = selected ? order.indexOf(selected) : -1;
+  selected = order.length > 0 ? order[(at + 1) % order.length] : null;
 });
 ```
 

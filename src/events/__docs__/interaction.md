@@ -180,13 +180,15 @@ On a hit, {@link RaycastHit3D#target | aim.target} is the node an event would go
 ```ts
 const ray = new Ray();
 const hits: RaycastHit3D[] = [];
+const order: Container3D[] = []; // each mesh once, nearest first
 let selected: Container3D | null = null;
 
 view3d.on('pointertap', (e) => {
   const count = view3d.raycastAll(view3d.screenToRay(e.global, ray), hits);
-  let last = -1; // the selected mesh's farthest hit
-  for (let i = 0; i < count; i++) if (hits[i].node === selected) last = i;
-  selected = count > 0 ? hits[(last + 1) % count].node : null;
+  order.length = 0;
+  for (let i = 0; i < count; i++) if (!order.includes(hits[i].node)) order.push(hits[i].node);
+  const at = selected ? order.indexOf(selected) : -1;
+  selected = order.length > 0 ? order[(at + 1) % order.length] : null;
 });
 ```
 

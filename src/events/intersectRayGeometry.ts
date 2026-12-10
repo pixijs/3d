@@ -13,14 +13,17 @@ const BVH_MIN_TRIANGLES = 64;
 /** This file inlines its triangle test for speed, as does `TriangleBvh#raycast`; keep the two copies in step */
 const EPSILON = 1e-7;
 
-/** Whether the attribute's values sit one vertex after another, as the triangle loops read them, not interleaved */
+/**
+ * Whether the attribute's values sit one vertex after another, as the triangle loops read them, not interleaved; a
+ * stride of 0 means packed, as it does to the GPU
+ */
 function isPacked(attribute: Attribute, bytesPerVertex: number): boolean {
-  return (attribute.stride === undefined || attribute.stride === bytesPerVertex) && !attribute.offset;
+  return (!attribute.stride || attribute.stride === bytesPerVertex) && !attribute.offset;
 }
 
 /**
- * The nearest hit's distance, triangle, u and v, laid out as one `RayTriangleHits` entry; numbers handed to a function
- * that isn't inlined get boxed, one allocation each, so `fillHit` reads them from here
+ * The nearest bvh hit's distance, triangle, u and v, laid out as one `RayTriangleHits` entry; numbers handed to a
+ * function that isn't inlined get boxed, one allocation each, so `fillHit` reads them from here
  */
 const nearestHit = new Float64Array(4);
 
@@ -154,7 +157,8 @@ function findTriangles(
 
   const indexBuffer = geom.indexBuffer;
   const indices = indexBuffer ? (indexBuffer.data as Uint16Array | Uint32Array) : null;
-  const triangleCount = Math.floor(indices ? indices.length / 3 : positions.length / 9);
+  const drawnIndices = geom.dynamic && geom.indexCount > 0 ? geom.indexCount : Infinity;
+  const triangleCount = Math.floor(indices ? Math.min(indices.length, drawnIndices) / 3 : positions.length / 9);
 
   const bvh = !geom.dynamic && triangleCount >= BVH_MIN_TRIANGLES ? geom.bvh : null;
   if (bvh) {
@@ -183,6 +187,9 @@ function findTriangles(
   let bestTri = -1;
   let bestU = 0;
   let bestV = 0;
+  let bestNx = 0;
+  let bestNy = 0;
+  let bestNz = 0;
 
   for (let i = 0; i < triangleCount; i++) {
     const i0 = indices ? indices[i * 3] : i * 3;
@@ -241,13 +248,37 @@ function findTriangles(
     bestTri = i;
     bestU = u;
     bestV = v;
+    bestNx = e1y * e2z - e1z * e2y;
+    bestNy = e1z * e2x - e1x * e2z;
+    bestNz = e1x * e2y - e1y * e2x;
   }
 
   if (bestTri < 0) return -1;
-  nearestHit[0] = bestT;
-  nearestHit[1] = bestTri;
-  nearestHit[2] = bestU;
-  nearestHit[3] = bestV;
-  fillHit(localRay, positions, indices, geom, nearestHit, 0, out!);
+  const hit = out!;
+
+  const nLen = Math.sqrt(bestNx * bestNx + bestNy * bestNy + bestNz * bestNz);
+  if (nLen > 0) {
+    hit.normal.set(bestNx / nLen, bestNy / nLen, bestNz / nLen);
+  } else {
+    hit.normal.set(0, 0, 0);
+  }
+
+  hit.point.set(ox + dx * bestT, oy + dy * bestT, oz + dz * bestT);
+  hit.distance = bestT;
+  hit.triangleIndex = bestTri;
+
+  const uvAttr = geom.attributes.aUV;
+  const uvData = uvAttr && isPacked(uvAttr, 8) ? uvAttr.buffer.data : null;
+  if (uvData instanceof Float32Array) {
+    const i0 = indices ? indices[bestTri * 3] : bestTri * 3;
+    const i1 = indices ? indices[bestTri * 3 + 1] : bestTri * 3 + 1;
+    const i2 = indices ? indices[bestTri * 3 + 2] : bestTri * 3 + 2;
+    const w = 1 - bestU - bestV;
+    hit.uv.x = uvData[i0 * 2] * w + uvData[i1 * 2] * bestU + uvData[i2 * 2] * bestV;
+    hit.uv.y = uvData[i0 * 2 + 1] * w + uvData[i1 * 2 + 1] * bestU + uvData[i2 * 2 + 1] * bestV;
+  } else {
+    hit.uv.x = bestU;
+    hit.uv.y = bestV;
+  }
   return bestT;
 }

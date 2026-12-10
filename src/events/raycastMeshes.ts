@@ -70,8 +70,10 @@ const _normalMatrix = new Matrix4();
  * doesn't matter. With `nearestOnly`, writes only the nearest hit, into `out[0]`; otherwise writes every hit into
  * `out`, nearest first, growing it as needed. Entries past the returned count are spare hits for the next call.
  *
- * Billboarded meshes, whose stored triangles aren't where they draw, are skipped. A mesh with dynamic geometry has
- * an empty bounding sphere, so only its bounding box can reject the ray.
+ * Billboarded meshes, whose stored triangles aren't where they draw, are skipped, and so is a mesh scaled to nothing
+ * along some axis, whose world transform has no inverse. The bounding sphere's radius comes from the transform's
+ * largest stretch, which a parent's uneven scale under a turn can take past its longest axis. A mesh with dynamic
+ * geometry has an empty bounding sphere, so only its bounding box can reject the ray.
  * @param view3d - The view whose meshes to test, with their transforms and visibility as of the last update.
  * @param ray - The world ray, with a unit-length direction.
  * @param out - Hits to fill.
@@ -105,9 +107,10 @@ export function raycastMeshes(
     const mesh = meshes[i];
     if (mesh._worldVisible === 0 || (mesh.layers & layers) === 0 || mesh.billboardMode !== 'none') continue;
 
+    const geometry = mesh.geometry;
     const sphere = mesh.boundingSphere;
-    const radius = sphere.radius;
-    if (radius >= 0) {
+    if (sphere.radius >= 0) {
+      const radius = geometry.boundsSphere.radius * Math.sqrt(mesh._getWorldScaleSq());
       const cx = sphere.center.x - ox;
       const cy = sphere.center.y - oy;
       const cz = sphere.center.z - oz;
@@ -116,16 +119,18 @@ export function raycastMeshes(
       if (cx * cx + cy * cy + cz * cz - along * along > radius * radius) continue;
     }
 
+    const determinant = mesh.worldTransform.determinant();
+    if (determinant === 0) continue;
+
     if (filter !== undefined && !filter(mesh)) continue;
 
-    const geometry = mesh.geometry;
     const localPerWorld = toLocalRay(ray, mesh._getInverseWorldTransform());
 
     if (nearestOnly) {
       const t = intersectRayGeometry(_localRay, geometry, _localHit, maxDistance * localPerWorld);
       if (t < 0) continue;
       maxDistance = t / localPerWorld;
-      writeHit((out[0] ??= createRaycastHit3D()), mesh, ray, maxDistance, normalMatrixOf(mesh));
+      writeHit((out[0] ??= createRaycastHit3D()), mesh, ray, maxDistance, normalMatrixOf(mesh, determinant));
       count = 1;
       continue;
     }
@@ -133,7 +138,7 @@ export function raycastMeshes(
     const found = intersectRayGeometryAll(_localRay, geometry, _triangleHits, maxDistance * localPerWorld);
     if (found === 0) continue;
 
-    const normalMatrix = normalMatrixOf(mesh);
+    const normalMatrix = normalMatrixOf(mesh, determinant);
     for (let k = 0; k < found; k++) {
       writeTriangleHit(_localRay, geometry, _triangleHits, k, _localHit);
       writeHit((out[count] ??= createRaycastHit3D()), mesh, ray, _localHit.distance / localPerWorld, normalMatrix);
@@ -161,8 +166,13 @@ function toLocalRay(ray: Ray, inverse: Matrix4): number {
   return length;
 }
 
-function normalMatrixOf(mesh: Mesh3D): Matrix4 {
-  return mesh._getInverseWorldTransform().transpose(_normalMatrix);
+/**
+ * The inverse transpose of the mesh's world transform, negated when that mirrors, since a mirror reverses each
+ * triangle's winding and the normal follows the winding the triangle has in the world
+ */
+function normalMatrixOf(mesh: Mesh3D, determinant: number): Matrix4 {
+  const normalMatrix = mesh._getInverseWorldTransform().transpose(_normalMatrix);
+  return determinant < 0 ? normalMatrix.multiplyScalar(-1) : normalMatrix;
 }
 
 /** Fills `hit` from `_localHit`, whose point, normal and uv are in the mesh's space */

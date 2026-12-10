@@ -55,6 +55,18 @@ function forwardRay(): Ray {
   return new Ray(new Vector3(OFF_DIAGONAL.x, OFF_DIAGONAL.y, 10), new Vector3(0, 0, -1));
 }
 
+function worldWindingNormal(hit: RaycastHit3D): Vector3 {
+  const mesh = hit.node as Mesh3D;
+  const positions = mesh.geometry.attributes.aPosition.buffer.data as Float32Array;
+  const indices = mesh.geometry.indexBuffer.data as Uint16Array;
+  const [a, b, c] = [0, 1, 2].map((corner) =>
+    new Vector3()
+      .fromArray(positions, indices[hit.triangleIndex * 3 + corner] * 3)
+      .applyAffineMatrix4(mesh.worldTransform),
+  );
+  return b.subtract(a).cross(c.subtract(a)).normalize();
+}
+
 describe('View3D.raycastAll', () => {
   test('hits meshes whatever their eventMode, where raycast(point) sees nothing', () => {
     const passive = makeCube();
@@ -140,6 +152,45 @@ describe('View3D.raycastAll', () => {
 
     expect(Math.abs(hits[0].normal.z), "the cube's x faces, turned to face along z").toBeCloseTo(1, 5);
     expect(hits[0].normal.magnitude()).toBeCloseTo(1, 5);
+  });
+
+  test('the normal follows the hit triangle winding in world space, on a mirrored mesh too', () => {
+    const plain = makeCube();
+    const mirrored = makeCube();
+    mirrored.z = -5;
+    mirrored.scale.set(-1, 1, 1);
+    mirrored.angle.y = 30;
+    const view3d = makeView(plain, mirrored);
+
+    const hits: RaycastHit3D[] = [];
+    expect(view3d.raycastAll(forwardRay(), hits)).toBe(4);
+    for (const hit of hits) {
+      expect(hit.normal.distanceTo(worldWindingNormal(hit)), `hit at ${hit.distance}`).toBeCloseTo(0, 5);
+    }
+  });
+
+  test('a mesh sheared by a stretched parent and its own turn is found wherever its triangles reach', () => {
+    const stretched = new Container3D();
+    stretched.scale.set(3, 1, 1);
+    const cube = makeCube();
+    cube.angle.z = 45;
+    stretched.addChild(cube);
+    const view3d = makeView(stretched);
+
+    const nearTip = new Ray(new Vector3(4, 0, 10), new Vector3(0, 0, -1));
+    expect(
+      view3d.raycastAll(nearTip, []),
+      'the stretched diamond reaches x = 4.24, past the 3.87 its longest column gives the bounding sphere',
+    ).toBe(2);
+  });
+
+  test('skips a mesh flattened to no thickness, whose transform has no inverse, rather than testing it unmoved', () => {
+    const flat = makeCube();
+    flat.z = -5;
+    flat.scale.set(1, 1, 0);
+    const view3d = makeView(flat);
+
+    expect(view3d.raycastAll(forwardRay(), []), 'an untransformed cube would hit at z = 1 and z = -1').toBe(0);
   });
 
   test('layers, filter and maxDistance each leave meshes or hits out', () => {
