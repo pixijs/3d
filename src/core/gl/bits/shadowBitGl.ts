@@ -1,7 +1,6 @@
 import { CASCADE_BLEND_FRACTION } from '../../render-passes/shadow/csmUtils';
 import { MAX_SHADOW_SLOTS } from '../../render-passes/shadow/shadowPassUtils';
 import type { ShadowFilter } from '../../render-passes/shadow/shadowPassUtils';
-import { ShadowDataStructGl } from '../../shader/bits/shaderStructs';
 import { SHADOW_TAPS } from '../../shader/bits/shadowTaps';
 import type { ShadowTap } from '../../shader/bits/shadowTaps';
 import type { ShaderBit } from '../../shader/ShaderBit';
@@ -47,8 +46,7 @@ function cascadeBlend(fraction: number): string {
         return shadow;
       }
 
-      ShadowData nd = getShadowData(idx + 1);
-      float next = sampleShadowLayer(idx + 1, nd.lightSpaceMatrix, worldPos, normal, nd.shadowParams.xyz, NdotL);
+      float next = sampleShadowLayer(idx + 1, shadowMatrix(idx + 1), worldPos, normal, uShadowData[(idx + 1) * 6 + 4].xyz, NdotL);
 
       return mix(shadow, next, blend);`;
 }
@@ -58,13 +56,12 @@ function cascadeBlend(fraction: number): string {
  * clip range, so it maps to [0, 1]; GL's texture and clip `y` agree, so unlike WebGPU there's no flip.
  * Dividing the bias by `w` makes it a fraction of the surface's distance from a spot light only
  * while `updateSpotShadowMatrices` keeps the near plane at 1.
+ * Slots are read from `uShadowData` in place, never copied into a struct: Adreno holds struct locals at half
+ * precision even under `highp`, which moves a cascade's lookup by up to a metre far from the origin.
  */
 function createShadowBitGl(filter: ShadowFilter): ShaderBit {
   return {
     name: `shadowGl:${filter}`,
-    structs: {
-      ShadowData: ShadowDataStructGl,
-    },
     bindings: {
       global: {
         uShadowMap: 'texture_depth_2d_array',
@@ -74,18 +71,14 @@ function createShadowBitGl(filter: ShadowFilter): ShaderBit {
     gl: {
       header: /*glsl*/ `
 
-    ShadowData getShadowData(int index) {
+    mat4 shadowMatrix(int index) {
       int offset = index * 6;
-      ShadowData sd;
-      sd.lightSpaceMatrix = mat4(
+      return mat4(
         uShadowData[offset + 0],
         uShadowData[offset + 1],
         uShadowData[offset + 2],
         uShadowData[offset + 3]
       );
-      sd.shadowParams = uShadowData[offset + 4];
-      sd.cascadeSplits = uShadowData[offset + 5];
-      return sd;
     }
 
     float sampleShadowLayer(int layer, mat4 lightSpaceMatrix, vec3 worldPos, vec3 normal, vec3 params, float NdotL) {
@@ -116,22 +109,21 @@ ${pcfBody(SHADOW_TAPS[filter])}
         return 1.0;
       }
 
-      ShadowData base = getShadowData(baseIndex);
-      int last = int(base.shadowParams.w) - 1;
+      vec4 baseParams = uShadowData[baseIndex * 6 + 4];
+      int last = int(baseParams.w) - 1;
 
       if (last < 1) {
-        return sampleShadowLayer(baseIndex, base.lightSpaceMatrix, worldPos, normal, base.shadowParams.xyz, NdotL);
+        return sampleShadowLayer(baseIndex, shadowMatrix(baseIndex), worldPos, normal, baseParams.xyz, NdotL);
       }
 
       float viewDepth = -(uViewMatrix * vec4(worldPos, 1.0)).z;
-      vec3 splits = base.cascadeSplits.xyz;
+      vec3 splits = uShadowData[baseIndex * 6 + 5].xyz;
 
       vec3 crossed = step(splits, vec3(viewDepth));
       int cascadeIndex = int(min(dot(crossed, vec3(1.0)), float(last)));
 
       int idx = baseIndex + cascadeIndex;
-      ShadowData sd = getShadowData(idx);
-      float shadow = sampleShadowLayer(idx, sd.lightSpaceMatrix, worldPos, normal, sd.shadowParams.xyz, NdotL);
+      float shadow = sampleShadowLayer(idx, shadowMatrix(idx), worldPos, normal, uShadowData[idx * 6 + 4].xyz, NdotL);
 
 ${cascadeBlend(CASCADE_BLEND_FRACTION[filter])}
     }

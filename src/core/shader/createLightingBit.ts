@@ -2,7 +2,12 @@ import { MAX_LIGHTS } from '../lightLimits';
 import { LIGHT_DEPTH_BINS, LIGHT_TILES_X, LIGHT_TILES_Y } from '../LightTiles';
 import type { ShaderBit } from './ShaderBit';
 
-/** Unpacks a light in `LightDataList`'s layout; the include guard lets two lighting bits share a shader */
+/**
+ * Unpacks a light in `LightDataList`'s layout; the include guard lets two lighting bits share a shader
+ *
+ * The light loop reads position through `getLightPosition`: Adreno holds the `Light` copy at half precision even
+ * under `highp`, which snaps a light far from the origin to whole metres.
+ */
 const GL_GET_LIGHT_HELPER = /*glsl*/ `
 #ifndef PIXIJS_3D_GET_LIGHT_DEFINED
 #define PIXIJS_3D_GET_LIGHT_DEFINED
@@ -24,6 +29,10 @@ Light getLight(int index) {
   l.shadowDataIndex = d3.y;
   l.radiusPow4 = d3.w;
   return l;
+}
+
+vec3 getLightPosition(int index) {
+  return uLightData[index * 4].xyz;
 }
 #endif
 `;
@@ -284,7 +293,7 @@ ${opts.preLighting?.gl ?? ''}
     if (light.type == LIGHT_DIRECTIONAL) {
       lightDir = -light.direction;
     } else {
-      vec3 toLight = light.position - vPosition;
+      vec3 toLight = getLightPosition(i) - vPosition;
       float distanceSq = dot(toLight, toLight);
 
       if (light.rangeSq > 0.0) {
