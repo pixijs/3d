@@ -2,11 +2,9 @@ import { getApp, renderFrame } from '@test-utils';
 import type { Application, BufferResource, Renderer, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { MERGE_THRESHOLD } from '~/core/batcher/batchConstants';
 import { DATA_TEXTURE_WIDTH } from '~/core/buffers/dataTextureLayout';
 import { BUFFER_CALL_BYTES } from '~/core/buffers/DirtySlots';
 import type { MaterialDataStoreBuffer } from '~/core/buffers/MaterialDataStoreBuffer';
-import { MESH3D_STORE_STRIDE } from '~/core/buffers/Mesh3DDataStoreBuffer';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
@@ -14,6 +12,8 @@ import { Geometry3D } from '~/geometry/Geometry3D';
 import type { BaseMaterial3D } from '~/materials/BaseMaterial3D';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Matrix4 } from '~/math/matrix/Matrix4';
+import { MERGE_THRESHOLD } from '~/pipes/mesh/batch/batchConstants';
+import { MESH3D_STORE_STRIDE } from '~/pipes/mesh/stores/Mesh3DDataStoreBuffer';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { Skeleton } from '~/scene/Skeleton';
@@ -84,7 +84,7 @@ function skinnedQuad(jointCount: number, color: number): Mesh3D {
 }
 
 function materialStore(app: Application<Renderer>): MaterialDataStoreBuffer {
-  return (app.renderer as WebGLRenderer | WebGPURenderer).renderPipes.view3d.materialStoreBuffer;
+  return (app.renderer as WebGLRenderer | WebGPURenderer).material3d.materialStoreBuffer;
 }
 
 function boundRow(material: BaseMaterial3D): BufferResource {
@@ -543,7 +543,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         }
 
         let pixels = await renderFrame(app);
-        const texelOf = (field: Float32Array): number => crossing._materialIndex + field.byteOffset / 16;
+        const texelOf = (field: Float32Array): number => crossing.materialIndex + field.byteOffset / 16;
         expect(texelOf(crossing.data.baseColor!), 'baseColor before the row ends').toBeLessThan(DATA_TEXTURE_WIDTH);
         expect(texelOf(crossing.data.tint as Float32Array), 'tint after it').toBeGreaterThanOrEqual(DATA_TEXTURE_WIDTH);
         expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 255, 0]);
@@ -688,7 +688,7 @@ describe('store uploads are partial (webgl)', () => {
       app.render();
 
       const sizes = sub.mock.calls.filter((call) => call[6] === gl.RGBA_INTEGER).map((call) => [call[4], call[5]]);
-      const wholeTexels = app.renderer.renderPipes.view3d.materialStoreBuffer.data.length / 4;
+      const wholeTexels = app.renderer.material3d.materialStoreBuffer.data.length / 4;
       const materialTexels = right.data._f32.length / 4;
 
       expect(sizes.some(([width, height]) => width === materialTexels && height === 1)).toBe(true);

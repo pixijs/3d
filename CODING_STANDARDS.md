@@ -13,7 +13,7 @@ How code in `@pixi/3d` is written. Authors read it before writing code; reviewer
 ## Imports and exports
 
 - Files in `src` import each other by relative path. Test and scene files import source through `~/` and test helpers from `@test-utils`. _(lint, test side)_
-- Backend code stays in its folder: shared code imports `core/gl` and `core/gpu` with `import type` only, the two backends never import each other, and only `src/extras` imports `extras`. _(lint)_
+- Backend code stays in its folder: shared code imports a `gl` or `gpu` folder (`core/gl`, `pipes/mesh/gpu`) with `import type` only, the two backends never import each other, and only `src/extras` imports `extras`. _(lint)_
 - A page that imports the built package loads neither backend upfront unless it also imports `@pixi/3d/webgl` or `@pixi/3d/webgpu`. The package's declarations type-check on TypeScript 5, 6 and 7. `npm test` checks neither, so after a change to the build or the package's exports, run `npm run build`, then `npm run test:bundle` and `npm run test:dts`.
 - Export an `@internal` declaration only when another file (tests included) imports it, or when a type that other files use names it. Being a parameter or return type doesn't count. _(`npm run test:unused`)_
 - Every `@internal` declaration needs a use outside tests and benchmarks. _(`npm run test:unused`)_

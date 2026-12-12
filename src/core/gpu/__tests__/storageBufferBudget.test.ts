@@ -3,13 +3,13 @@ import { ShaderStage } from 'pixi.js';
 import type { Application, Shader, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { meshPipeBitsGpu, meshPipeTrailingBitsGpu } from '~/core/gpu/shader/meshPipeBitGpu';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
 import { ShaderDescriptor } from '~/core/shader/ShaderDescriptor';
 import { TintEffect } from '~/extras/post-processing/effects/TintEffect';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
+import { meshShaderBitsGpu } from '~/pipes/mesh/gpu/bits/meshPipeBitGpu';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
 
@@ -72,14 +72,13 @@ describe('WebGPU storage buffer budget', () => {
       const room = limit - engine;
       expect(engine, 'the mesh draw path leaves room to test with').toBeLessThan(limit);
 
-      const material3d = app.renderer.material3d;
+      const materialSystem = app.renderer.material3d;
 
       device.pushErrorScope('validation');
-      const atBudget = material3d.compileShader(
-        meshPipeBitsGpu,
+      const atBudget = materialSystem.compileShader(
+        meshShaderBitsGpu(mesh),
         meshShaderWithExtraStorage(room),
         mesh.material,
-        meshPipeTrailingBitsGpu(mesh),
       ).shader;
       expect(vertexStorageBuffers(atBudget)).toBe(limit);
       app.renderer.shader.getProgramData(atBudget.gpuProgram);
@@ -88,12 +87,7 @@ describe('WebGPU storage buffer budget', () => {
       device.pushErrorScope('validation');
       let thrown: unknown = null;
       try {
-        material3d.compileShader(
-          meshPipeBitsGpu,
-          meshShaderWithExtraStorage(room + 1),
-          mesh.material,
-          meshPipeTrailingBitsGpu(mesh),
-        );
+        materialSystem.compileShader(meshShaderBitsGpu(mesh), meshShaderWithExtraStorage(room + 1), mesh.material);
       } catch (error) {
         thrown = error;
       }

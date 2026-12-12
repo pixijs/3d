@@ -11,7 +11,7 @@
  */
 
 import { DrawModeBit, RenderPassBit } from '@pixi/3d';
-import type { DrawPipe, PipeDraw, RenderSession, ShaderBit, ShaderBitTemplate } from '@pixi/3d';
+import type { DrawPipe, PipeDrawOptions, RenderSession, ShaderBit, ShaderBitTemplate } from '@pixi/3d';
 import { BindGroup, Buffer, BufferUsage, Color, Geometry, RendererType, State, UniformGroup } from 'pixi.js';
 import type { ColorSource, Shader, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
@@ -152,14 +152,14 @@ export class SwarmPipe implements DrawPipe {
     return passBit === RenderPassBit.OPAQUE;
   }
 
-  /** Every forward pass calls this, whatever `hasDraws` answered, so it checks the pass again */
-  public draw(draw: PipeDraw, session: RenderSession): void {
-    if (draw.passBit !== RenderPassBit.OPAQUE) return;
+  /** Every shaded pass calls this, whatever `hasDraws` answered, so it checks the pass again */
+  public draw(options: PipeDrawOptions, session: RenderSession): void {
+    if (options.passBit !== RenderPassBit.OPAQUE) return;
 
     const shader = (this._shader ??= session.renderer.material3d.compileViewShader([swarmBit], swarmTemplate));
 
     shader.groups[0] = session.globalBindGroup;
-    shader.groups[1] = draw.cameraData.bindGroup;
+    shader.groups[1] = options.cameraData.bindGroup;
     shader.groups[2] = this._bindGroup;
 
     session.renderer.encoder.draw({ geometry: this._geometry, shader, state: this._state });

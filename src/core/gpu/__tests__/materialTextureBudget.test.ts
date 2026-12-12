@@ -3,8 +3,8 @@ import { ShaderStage } from 'pixi.js';
 import type { Application, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import { MATERIAL_GROUP } from '~/core/batcher/batchConstants';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
+import { MATERIAL_GROUP } from '~/core/shader/bitRegistry';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';

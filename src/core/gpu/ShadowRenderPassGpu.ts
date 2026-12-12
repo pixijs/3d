@@ -6,6 +6,7 @@ import { RenderPassBit } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
 import { cascadeCountFor, castsShadowThisFrame } from '../render-passes/shadow/shadowPassUtils';
 import { ShadowRenderPassBase } from '../render-passes/shadow/ShadowRenderPassBase';
+import { shadowDepthClampBit } from '../shader/bits/shadowDepthClampBit';
 import { DEPTH_EMPTY } from '../textures/DefaultTextures';
 import type { View3DPipeGpu } from './View3DPipeGpu';
 
@@ -33,6 +34,7 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu> {
       level: 'cutout',
       descriptor: {
         state: shadowState,
+        shaderDescriptor: { bitsGpu: [shadowDepthClampBit] },
       },
     });
   }
@@ -41,12 +43,12 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu> {
 
   /**
    * Binds the shadow map before anything claims a bundle version, since binding a new map re-records
-   * every bundle. Each cascade is the draw's `owner`, so the mesh pipe keeps a cull per cascade
+   * every bundle. Each cascade's `uid` is the draw's `passUid`, so the mesh pipe keeps a cull per cascade
    */
   public override prepare(session: RenderSession): void {
     const { view3d, lights } = session;
-    const pipes = view3d._pipes;
-    const draw = this._draw;
+    const pipes = view3d._pipesByMode[this._drawOptions.mode];
+    const options = this._drawOptions;
 
     this._bindShadowSource(view3d, this.renderTarget.depthStencilTexture!);
 
@@ -61,13 +63,11 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu> {
         const slot = cascades?.[c];
         if (!slot || !slot.needsRender) continue;
 
-        draw.owner = slot;
-        draw.cameraData = slot.cameraData;
-        draw.cullFrustum = slot.cameraData.frustum;
+        options.passUid = slot.uid;
+        options.cameraData = slot.cameraData;
+        options.cullFrustum = slot.cameraData.frustum;
 
-        for (let p = 0; p < pipes.length; p++) {
-          if (pipes[p].modes & draw.mode) pipes[p].prepare?.(draw, session);
-        }
+        for (let p = 0; p < pipes.length; p++) pipes[p].prepare?.(options, session);
       }
     }
   }
@@ -75,7 +75,7 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu> {
   /**
    * Binds each layer rather than pushing it, and resets `activeTarget`, as the next pass binds its own;
    * cascade camera buffers opt out of pixi's GC, which can't see bundles use them, and
-   * `releaseShadowCascades` frees them. `uShadowMap` holds `DEPTH_EMPTY` while the cascades draw, as
+   * `releaseShadow` frees them. `uShadowMap` holds `DEPTH_EMPTY` while the cascades draw, as
    * WebGPU rejects sampling a depth attachment; both swaps are unwatched, so they move no listener
    */
   public override render(session: RenderSession): void {
@@ -83,9 +83,9 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu> {
 
     const renderer = this.pipe.renderer;
     const pipeline = renderer.pipeline;
-    const pipes = view3d._pipes;
-    const draw = this._draw;
-    const { group, slot } = view3d._graph.globalTextureBindings.shadowMap;
+    const pipes = view3d._pipesByMode[this._drawOptions.mode];
+    const options = this._drawOptions;
+    const { group, slot } = this._shadowMapBinding;
     const shadowMapIndex = group.layout![slot];
 
     group.setResourceUnwatched(DEPTH_EMPTY.source, shadowMapIndex);
@@ -106,13 +106,11 @@ export class ShadowRenderPassGpu extends ShadowRenderPassBase<View3DPipeGpu> {
         renderer.ubo.updateUniformGroup(cascade.cameraData.uniformGroup);
         cascade.cameraData.uniformGroup.buffer!.autoGarbageCollect = false;
 
-        draw.owner = cascade;
-        draw.cameraData = cascade.cameraData;
-        draw.cullFrustum = cascade.cameraData.frustum;
+        options.passUid = cascade.uid;
+        options.cameraData = cascade.cameraData;
+        options.cullFrustum = cascade.cameraData.frustum;
 
-        for (let p = 0; p < pipes.length; p++) {
-          if (pipes[p].modes & draw.mode) pipes[p].draw(draw, session);
-        }
+        for (let p = 0; p < pipes.length; p++) pipes[p].draw(options, session);
       }
 
       this._completeShadowUpdate(light);

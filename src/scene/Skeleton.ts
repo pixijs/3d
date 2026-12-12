@@ -1,7 +1,7 @@
 import { definedProps } from 'pixi.js';
 
-import { BONE_MATRIX_FLOATS } from '../core/buffers/BonePit';
 import { Matrix4 } from '../math/matrix/Matrix4';
+import { BONE_MATRIX_FLOATS } from '../pipes/mesh/stores/BonePit';
 import type { Container3D } from './Container3D';
 
 const _bindShape = new Matrix4();

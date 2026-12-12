@@ -1,9 +1,9 @@
 import type { BufferImageSource, TextureSource } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { BONE_MATRIX_FLOATS, BonePit } from '~/core/buffers/BonePit';
-import { MorphStoreBuffer } from '~/core/buffers/MorphStoreBuffer';
-import { RenderInstanceTexture } from '~/core/buffers/RenderInstanceTexture';
+import { RenderInstanceTexture } from '~/pipes/mesh/draw/RenderInstanceTexture';
+import { BONE_MATRIX_FLOATS, BonePit } from '~/pipes/mesh/stores/BonePit';
+import { MorphStoreBuffer } from '~/pipes/mesh/stores/MorphStoreBuffer';
 import type { Mesh3D } from '~/scene/Mesh3D';
 import { Morph } from '~/scene/Morph';
 import type { Skeleton } from '~/scene/Skeleton';

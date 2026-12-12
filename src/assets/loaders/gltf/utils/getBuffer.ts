@@ -1,4 +1,5 @@
 import type { GltfFormat } from '../GltfFormat';
+import { NORMALIZED_SCALE } from './accessorToVertexFormat';
 
 type Component = 5120 | 5121 | 5122 | 5123 | 5125 | 5126;
 
@@ -134,5 +135,37 @@ function readSparseAccessor(gltfRaw: GltfFormat, buffers: ArrayBuffer[], accesso
     }
   }
 
+  return out;
+}
+
+/**
+ * Signed normalized values clamp at -1, as glTF's decode formula does
+ * @internal
+ */
+export function getBufferAsFloat32(gltfRaw: GltfFormat, buffers: ArrayBuffer[], accessorIndex: number): Float32Array {
+  const raw = getBuffer(gltfRaw, buffers, accessorIndex);
+  if (raw instanceof Float32Array) return raw;
+
+  const accessor = gltfRaw.accessors![accessorIndex];
+  const typedRaw = raw as Int16Array | Uint16Array | Int8Array | Uint8Array;
+  const out = new Float32Array(typedRaw.length);
+
+  if (accessor.normalized === true) {
+    const scale = NORMALIZED_SCALE[accessor.componentType] ?? 1;
+    const isSigned = accessor.componentType === 5120 || accessor.componentType === 5122;
+
+    if (isSigned) {
+      for (let i = 0; i < typedRaw.length; i++) {
+        const v = typedRaw[i] * scale;
+        out[i] = v < -1 ? -1 : v;
+      }
+    } else {
+      for (let i = 0; i < typedRaw.length; i++) {
+        out[i] = typedRaw[i] * scale;
+      }
+    }
+  } else {
+    out.set(typedRaw);
+  }
   return out;
 }

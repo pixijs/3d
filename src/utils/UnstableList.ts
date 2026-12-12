@@ -1,28 +1,41 @@
-type IndexKey<T> = { [K in keyof T]-?: T[K] extends number ? K : never }[keyof T];
+type IndexKey<T> = { [K in keyof T]-?: Exclude<T[K], undefined> extends number ? K : never }[keyof T];
 
 type Indexed<T> = Record<IndexKey<T>, number>;
 
 /**
- * Removing an item moves the last one into its slot and updates its index property; an index kept elsewhere goes stale
- * @internal
+ * A list that adds and removes an item in constant time, such as a material's {@link BaseMaterial3D#users | users}
+ *
+ * Each item keeps its place in a number field the list names, so an item is in one list per field at a time. Removing
+ * an item moves the last one into its slot, so `items` has no fixed order, and adding an item twice lists it twice.
+ * @category rendering
+ * @advanced
  */
 export class UnstableList<T> {
+  /** The listed items; change it only through `add`, `remove` and `clear` */
   public items: T[] = [];
   private readonly _indexKey: IndexKey<T>;
 
   /**
-   * @param indexKey - Item property holding its index, `-1` while unlisted; items start at `-1` and need one per list
+   * @param indexKey - The item field that holds its place: `-1` or unset while unlisted, and one field per list.
+   * @internal
    */
   constructor(indexKey: IndexKey<T>) {
     this._indexKey = indexKey;
   }
 
-  /** Doesn't check for duplicates: adding a listed item leaves a copy `remove` can't reach */
+  /**
+   * Adds an item at the end
+   * @param item - An item that isn't in the list.
+   */
   public add(item: T): void {
     (item as Indexed<T>)[this._indexKey] = this.items.length;
     this.items.push(item);
   }
 
+  /**
+   * Removes an item, and does nothing for one that isn't listed
+   * @param item - The item to remove.
+   */
   public remove(item: T): void {
     const index = (item as Indexed<T>)[this._indexKey];
 
@@ -39,6 +52,7 @@ export class UnstableList<T> {
     }
   }
 
+  /** Removes every item */
   public clear(): void {
     for (let i = 0; i < this.items.length; i++) {
       (this.items[i] as Indexed<T>)[this._indexKey] = -1;

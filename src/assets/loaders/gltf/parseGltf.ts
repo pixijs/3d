@@ -24,7 +24,7 @@ export async function parseGltf(
 ): Promise<Scene3DSource> {
   const descriptor: Scene3DDescriptor = {};
 
-  processNodes(gltfRaw, descriptor);
+  processNodes(gltfRaw, buffers, descriptor);
   processScenes(gltfRaw, descriptor);
   processLights(gltfRaw, descriptor);
   processCameras(gltfRaw, descriptor);

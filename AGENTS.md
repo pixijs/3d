@@ -1,5 +1,7 @@
 This codebase is yours: what it's for and how it's built are your call, and you'll keep building on it.
 
+Keep the public API as small and simple as the job needs. Don't widen or complicate it only to suit a bench, test or harness: change that instead, as the grass bench builds a view of its own per rung.
+
 Talk like a colleague at a whiteboard: plain words, short active sentences, one idea at a time, no filler or stacked hedges. Rewrite any sentence that needs three internal names to parse. Use the codebase's and pixi's names, and spell out anything else literally rather than coining shorthand or a metaphor.
 
 Read before you:

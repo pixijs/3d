@@ -3,7 +3,7 @@ import { Matrix, RenderTexture } from 'pixi.js';
 
 import type { RenderGraph } from '~/core/render-graph/RenderGraph';
 import { DepthClearPass } from '~/core/render-passes/depth-clear/DepthClearPass';
-import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
+import { ShadedRenderPass } from '~/core/render-passes/ShadedRenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
@@ -66,8 +66,8 @@ class InsetPass extends Pass3D {
     const camera = this._camera;
 
     graph.addPass(new DepthClearPass({ renderer, camera }));
-    graph.addPass(new ForwardRenderPass({ renderer, name: 'opaque', sort: 'key', camera }));
-    graph.addPass(new ForwardRenderPass({ renderer, name: 'transparent', sort: 'distance', camera }));
+    graph.addPass(new ShadedRenderPass({ renderer, name: 'opaque', sort: 'key', camera }));
+    graph.addPass(new ShadedRenderPass({ renderer, name: 'transparent', sort: 'distance', camera }));
   }
 }
 

@@ -113,7 +113,7 @@ export interface Pass3DOptions {
  *
  *   public build(graph: RenderGraph, ctx: PassContext): void {
  *     graph.addPass(
- *       new ForwardRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: rearCamera }),
+ *       new ShadedRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: rearCamera }),
  *     );
  *   }
  * }

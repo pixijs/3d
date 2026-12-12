@@ -1,7 +1,5 @@
 import { definedProps } from 'pixi.js';
 
-import type { Mesh3DBatch } from '../core/batcher/Mesh3DBatch';
-import type { Mesh3DData, MeshPassCache } from '../core/batcher/Mesh3DData';
 import { passBitRegistry } from '../core/render-passes/passBitRegistry';
 import { RenderPassBit } from '../core/render-passes/RenderPass';
 import type { HitVolume3D } from '../events/HitResult3D';
@@ -11,6 +9,8 @@ import type { GeometryUser } from '../geometry/Geometry3D';
 import { BaseMaterial3D } from '../materials/BaseMaterial3D';
 import type { MaterialUser } from '../materials/BaseMaterial3D';
 import { Sphere } from '../math/shapes/Sphere';
+import type { Mesh3DBatch } from '../pipes/mesh/batch/Mesh3DBatch';
+import type { Mesh3DData, MeshPassCache } from '../pipes/mesh/batch/Mesh3DData';
 import type { Destroy3DOptions } from '../utils/Destroy3DOptions';
 import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
 import type { Container3DOptions } from './Container3D';
@@ -282,7 +282,7 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
    * The mesh pipe's update queue, set on attach and cleared on detach; `null` while another pipe, or none, holds it
    * @internal
    */
-  public _renderQueue: { list: Mesh3D[]; index: number } | null = null;
+  public _updateQueue: { list: Mesh3D[]; index: number } | null = null;
 
   /**
    * Whether the mesh is in the mesh pipe's update queue
@@ -316,7 +316,6 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
       receiveShadow,
       billboardMode,
       weights,
-      renderPipeId = 'mesh',
       hitVolume,
       width,
       height,
@@ -328,9 +327,8 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
       ...definedProps(options),
     };
 
-    super({ label: 'Mesh3D', ...rest });
+    super({ label: 'Mesh3D', renderPipeId: 'mesh', ...rest });
 
-    this._renderPipeId = renderPipeId;
     this._geometry = geometry;
     this._material = material;
     this._updatePlaceholderMask();
@@ -393,8 +391,8 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
   set geometry(value: Geometry3D) {
     if (this._geometry === value) return;
     if (this._geometryUserIndex !== -1) {
-      this._geometry._users.remove(this);
-      value._users.add(this);
+      this._geometry.users.remove(this);
+      value.users.add(this);
     }
     this._geometry = value;
     this._markBatchDirty();
@@ -449,8 +447,8 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
   set material(value: BaseMaterial3D) {
     if (this._material === value) return;
     if (this._materialUserIndex !== -1) {
-      this._material._users.remove(this);
-      value._users.add(this);
+      this._material.users.remove(this);
+      value.users.add(this);
     }
     this._material = value;
     this._markBatchDirty();
@@ -467,8 +465,8 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
    * Puts the mesh in the mesh pipe's update queue for the next render, once
    * @internal
    */
-  public _queueRenderableUpdate(): void {
-    const queue = this._renderQueue;
+  public _queueMeshUpdate(): void {
+    const queue = this._updateQueue;
     if (this.didRenderableUpdate || !queue) return;
     this.didRenderableUpdate = true;
     queue.list[queue.index++] = this;
@@ -477,26 +475,27 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
   /** @internal */
   public _markBatchDirty(): void {
     this._batchDirty = true;
-    this._queueRenderableUpdate();
+    this._queueMeshUpdate();
   }
 
   /** @internal */
   public _markStoreDirty(): void {
     this._storeDirty = true;
-    this._queueRenderableUpdate();
+    this._queueMeshUpdate();
   }
 
-  /** @internal */
-  public _onMaterialChanged(change: 'descriptor' | 'passes'): void {
-    if (change === 'descriptor') {
-      this._markBatchDirty();
-    } else {
-      this._queueRenderableUpdate();
-    }
+  /** @ignore */
+  public onMaterialShaderChanged(): void {
+    this._markBatchDirty();
   }
 
-  /** @internal */
-  public _onGeometryChanged(): void {
+  /** @ignore */
+  public onMaterialPassesChanged(): void {
+    this._queueMeshUpdate();
+  }
+
+  /** @ignore */
+  public onGeometryChanged(): void {
     this._markBatchDirty();
   }
 
@@ -569,7 +568,7 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
     if (this._disabledPassBits & bit) return;
     this._enabledPassBits &= ~bit;
     this._disabledPassBits |= bit;
-    this._queueRenderableUpdate();
+    this._queueMeshUpdate();
   }
 
   /**
@@ -752,8 +751,8 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
     this._passCache = Object.create(null);
     this._storeIndex = -1;
     this._allMeshIndex = -1;
-    this._geometry._users.remove(this);
-    this._material._users.remove(this);
+    this._geometry.users.remove(this);
+    this._material.users.remove(this);
     this._skinnedMeshIndex = -1;
     this._morphedMeshIndex = -1;
 

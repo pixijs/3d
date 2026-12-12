@@ -3,7 +3,7 @@ import type { Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { DrawModeBit } from '~/core/DrawPipe';
-import type { DrawPipe, PipeDraw } from '~/core/DrawPipe';
+import type { DrawPipe, PipeDrawOptions } from '~/core/DrawPipe';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
@@ -21,9 +21,9 @@ interface RecordingPipe extends DrawPipe {
 function recordingPipe(modes: number): RecordingPipe {
   const drawnModes = new Set<number>();
   const passesThatCalled = new Set<number>();
-  const recordDraw = (draw: PipeDraw): void => {
-    drawnModes.add(draw.mode);
-    passesThatCalled.add(draw.passBit);
+  const recordDraw = (options: PipeDrawOptions): void => {
+    drawnModes.add(options.mode);
+    passesThatCalled.add(options.passBit);
   };
 
   return {
@@ -75,7 +75,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         app.stage.addChild(view3d);
         app.render();
 
-        expect(both.drawnModes, 'the frame drew a shadow map and a forward pass').toEqual(
+        expect(both.drawnModes, 'the frame drew a shadow map and a shaded pass').toEqual(
           new Set([DrawModeBit.DEPTH, DrawModeBit.SHADED]),
         );
         expect(both.passesThatCalled.has(RenderPassBit.SHADOW)).toBe(true);
@@ -86,7 +86,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect(shadedOnly.passesThatCalled.has(RenderPassBit.OPAQUE)).toBe(true);
 
         expect(depthOnly.drawnModes).toEqual(new Set([DrawModeBit.DEPTH]));
-        expect([...depthOnly.passesThatCalled], 'no forward pass called it').toEqual([RenderPassBit.SHADOW]);
+        expect([...depthOnly.passesThatCalled], 'no shaded pass called it').toEqual([RenderPassBit.SHADOW]);
 
         view3d.destroy({ children: true });
       } finally {
@@ -94,20 +94,20 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       }
     });
 
-    it('names each shadow cascade as the owner of its draws, the same in prepare and draw', async () => {
+    it('gives each shadow cascade a passUid of its own, the same in prepare and draw', async () => {
       const app = await getApp<Renderer>({
-        id: `draw-pipe-owners-${preference}`,
+        id: `draw-pipe-pass-uids-${preference}`,
         appOptions: { preference, width: SIZE, height: SIZE },
       });
 
       try {
-        const prepared: object[] = [];
-        const drawn: object[] = [];
+        const prepared: number[] = [];
+        const drawn: number[] = [];
         const pipe: DrawPipe = {
           modes: DrawModeBit.DEPTH,
           hasDraws: () => false,
-          prepare: (draw) => prepared.push(draw.owner),
-          draw: (draw) => drawn.push(draw.owner),
+          prepare: (options) => prepared.push(options.passUid),
+          draw: (options) => drawn.push(options.passUid),
         };
         const view3d = new View3D({ width: SIZE, height: SIZE, shadowQuality: 'low', pipes: [pipe] });
         const sun = new DirectionalLight({ castShadow: true, shadow: { cascades: 2 } });
@@ -120,8 +120,8 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         app.render();
 
         const cascades = sun._gpuShadowData!.cascades!;
-        expect(prepared, 'each cascade is its own owner').toEqual([cascades[0], cascades[1]]);
-        expect(drawn, 'and draw sees the owner prepare saw').toEqual(prepared);
+        expect(prepared, 'each cascade is its own pass').toEqual([cascades[0].uid, cascades[1].uid]);
+        expect(drawn, 'and draw sees the passUid prepare saw').toEqual(prepared);
         expect(prepared[0]).not.toBe(prepared[1]);
 
         view3d.destroy({ children: true });

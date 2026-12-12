@@ -96,7 +96,7 @@ app.ticker.add((ticker) => {
 
 ## Fixed at construction vs changeable later
 
-`doubleSided`, `flatShading`, `fog`, the UV set each texture samples and which extension groups exist (`emissive`, `specular`, `clearcoat`, `sheen`, `transmission`, `iridescence`, `anisotropy`) are fixed when the material is built. A material built without `emissive` has `material.emissive === undefined`, so pass the group up front, even at strength 0, if it will glow later; for a material that already exists, `clone` with the group (below). Passing a group, even `clearcoat: {}`, turns the feature on at full strength.
+`doubleSided`, `flatShading`, `fog`, the UV set each texture samples and which extension groups exist (`emissive`, `specular`, `clearcoat`, `sheen`, `transmission`, `iridescence`, `anisotropy`, `lightMap`) are fixed when the material is built. A material built without `emissive` has `material.emissive === undefined`, so pass the group up front, even at strength 0, if it will glow later; for a material that already exists, `clone` with the group (below). Passing a group, even `clearcoat: {}`, turns the feature on at full strength.
 
 ```ts
 const warning = new Material3D({ baseColor: 0x222222, emissive: { color: 0xff3300, strength: 0 } });

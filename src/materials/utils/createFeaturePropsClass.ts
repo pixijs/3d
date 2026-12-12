@@ -14,7 +14,11 @@ type FeaturePropBinding =
 type FeaturePropsSchema = Record<string, FeaturePropBinding>;
 
 type FeatureOptions<T> = {
-  [K in keyof T]: T[K] extends Texture | undefined ? TextureInput | undefined : T[K];
+  [K in keyof T]: T[K] extends Texture
+    ? TextureInput
+    : T[K] extends Texture | undefined
+      ? TextureInput | undefined
+      : T[K];
 };
 
 /**

@@ -1,8 +1,5 @@
 // Auto-generated code, do not edit manually
-export * from './bits/meshPipeVertexBitGl';
-export * from './bits/morphTargetBitGl';
 export * from './bits/shadowBitGl';
-export * from './bits/skinningBitGl';
 export * from './codegen/compileGlslSource';
 export * from './codegen/glslAttributesPlugin';
 export * from './codegen/glslBindingsPlugin';
@@ -14,17 +11,11 @@ export * from './codegen/glslOverridesPlugin';
 export * from './codegen/glslPrecisionPlugin';
 export * from './codegen/glslStageSlotsPlugin';
 export * from './codegen/glslStructAccessor';
-export * from './codegen/instanceAccessPluginGl';
 export * from './codegen/materialTextureAccessPluginGl';
 export * from './codegen/materialUniformAccessPluginGl';
 export * from './codegen/wgslToGlsl';
-export * from './LightingSystemGl';
-export * from './Mesh3DBatcherGl';
-export * from './MeshPipeGl';
 export * from './shader/globalBitGl';
 export * from './shader/MaterialSystemGl';
-export * from './shader/meshPipeBitGl';
-export * from './shader/packGlBatchKey';
 export * from './shader/texturesPluginGl';
 export * from './ShadowRenderPassGl';
 export * from './View3DPipeGl';

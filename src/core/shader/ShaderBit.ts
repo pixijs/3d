@@ -329,15 +329,14 @@ export type ShaderBit<
    * Fields in the `instance` group are the per-slot values of a {@link BatchedMesh3D}, read as
    * `instance.<name>` in the same slots. Each must match a field of the batch's `instanceData`
    * option by name and type. A custom template adds `{{vertexStoreAccess}}` and
-   * `{{fragmentStoreAccess}}` to its WGSL, the vertex one after it declares `inst` as the engine's
-   * template does, and `{{storeAccess}}` to each GLSL stage, after the vertex `{{input}}`. A pass's
-   * shader with a template of its own also lists {@link instanceFetchBitGl} in its `bitsGl`; one
-   * drawn at a pass's `level` leaves it out, since the material's bits already fetch.
+   * `{{fragmentStoreAccess}}` to its WGSL, the vertex one after it declares `inst`, as the mesh
+   * pipe's fetch does, and `{{storeAccess}}` to each GLSL stage, after the vertex `{{input}}`.
    *
-   * Don't add bindings of your own to `global`, `camera` or `pipe`, which the engine fills from
-   * fixed buffers, or the draw can fail. A material's shader always has the engine's fields in
-   * `global` and `camera`, so a bit reads them without declaring them, as `camera.uCameraPosition`
-   * in WGSL or `uCameraPosition` in GLSL.
+   * Don't add bindings of your own to `global` or `camera`, which the engine fills from fixed
+   * buffers, or the draw can fail. `pipe` belongs to the pipe that draws: a pipe of your own puts
+   * its own values there, as grass does, and binds the group itself. A material's shader always
+   * has the engine's fields in `global` and `camera`, so a bit reads them without declaring them,
+   * as `camera.uCameraPosition` in WGSL or `uCameraPosition` in GLSL.
    */
   bindings?: Partial<Record<BIND_GROUPS[number], BindingGroup>>;
   /** Specialization constants, keyed by name; see {@link ShaderOverrideType} */

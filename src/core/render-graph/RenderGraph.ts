@@ -946,7 +946,7 @@ export class RenderGraph {
     this._maybeResetRenderTargetCache(session);
     this._prepareDefaultTarget(session);
     const renderer = session.renderer;
-    const pipe = renderer.renderPipes.view3d;
+    const viewPipe = renderer.renderPipes.view3d;
 
     const savedBind = (this._savedBind = renderer.renderTarget.getBindState(this._savedBind));
     const defaultSurface = savedBind.target;
@@ -1041,23 +1041,23 @@ export class RenderGraph {
       } else if (passViewport) {
         const restore = session.activeViewport;
 
-        pipe.setViewport(passViewport);
+        viewPipe.setViewport(passViewport);
         session.activeViewport = passViewport;
 
         pass.render(session);
 
         session.activeViewport = restore;
-        pipe.setViewport(restore);
+        viewPipe.setViewport(restore);
       }
 
       const depthResolves = ap.depthResolves;
       for (let k = 0; k < depthResolves.length; k++) {
-        this._resolveDepth(ap, depthResolves[k], target, pipe, session);
+        this._resolveDepth(ap, depthResolves[k], target, viewPipe, session);
       }
 
       let colorResolved = depthResolves.length > 0;
       if (!colorResolved && ap.resolvesColor) {
-        pipe.resolveColor();
+        viewPipe.resolveColor();
         colorResolved = true;
       }
       const copyCameras = ap.copyCameras;
@@ -1067,13 +1067,13 @@ export class RenderGraph {
         const drawTarget = this._drawTarget(camera, session);
         const format = renderTexture.source.format;
         if (this._cameraTargetFormat(camera) === format) {
-          pipe.copyColor(drawTarget, renderTexture, session);
+          viewPipe.copyColor(drawTarget, renderTexture, session);
         } else {
           if (!colorResolved && drawTarget.target.colorTexture.source.antialias) {
-            pipe.resolveColor();
+            viewPipe.resolveColor();
             colorResolved = true;
           }
-          pipe.outputColor(
+          viewPipe.outputColor(
             drawTarget,
             renderTexture,
             session,
@@ -1092,10 +1092,10 @@ export class RenderGraph {
           this._resources[handle._id].kind === 'transient' &&
           !this._cameraTargetColors.has(handle._id)
         ) {
-          pipe.resolveColor();
+          viewPipe.resolveColor();
           colorResolved = true;
         }
-        if (source.autoGenerateMipmaps) pipe.generateMips(handle, session);
+        if (source.autoGenerateMipmaps) viewPipe.generateMips(handle, session);
       }
 
       const toRelease = this._releaseAt[i];

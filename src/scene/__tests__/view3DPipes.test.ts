@@ -4,12 +4,11 @@ import type { Renderer, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DrawModeBit } from '~/core/DrawPipe';
-import type { DrawPipe, PipeDraw } from '~/core/DrawPipe';
+import type { DrawPipe, PipeDrawOptions } from '~/core/DrawPipe';
 import type { RenderGraph } from '~/core/render-graph/RenderGraph';
-import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { RenderSession } from '~/core/render-passes/RenderSession';
-import { Geometry3D } from '~/geometry/Geometry3D';
+import { ShadedRenderPass } from '~/core/render-passes/ShadedRenderPass';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Pass3D } from '~/post-processing/Pass3D';
@@ -32,7 +31,7 @@ class FeedPass extends Pass3D {
   }
 
   public build(graph: RenderGraph, ctx: PassContext): void {
-    graph.addPass(new ForwardRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera }));
+    graph.addPass(new ShadedRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera }));
   }
 }
 
@@ -93,18 +92,61 @@ class MagentaTrianglePipe implements DrawPipe {
   }
 
   public hasDraws(passBit: number): boolean {
-    return passBit === RenderPassBit.OPAQUE;
+    return passBit === this._passBit();
   }
 
-  public draw(draw: PipeDraw, session: RenderSession): void {
-    if (draw.passBit !== RenderPassBit.OPAQUE) return;
+  public draw(options: PipeDrawOptions, session: RenderSession): void {
+    if (options.passBit !== this._passBit()) return;
 
-    this._shader.groups[0] = draw.cameraData.bindGroup;
+    this._shader.groups[0] = options.cameraData.bindGroup;
     session.renderer.encoder.draw({ geometry: this._geometry, shader: this._shader, state: this._state });
   }
 
   public unload(): void {
     this.unloads++;
+  }
+
+  protected _passBit(): number {
+    return RenderPassBit.OPAQUE;
+  }
+}
+
+class OwnPass extends Pass3D {
+  public readonly stage: SceneStage = 'afterOpaque';
+  public builds = 0;
+  public bit = -1;
+
+  public build(graph: RenderGraph, ctx: PassContext): void {
+    const pass = new ShadedRenderPass({ renderer: ctx.renderer, name: 'pipeOwn', sort: 'key' });
+
+    this.builds++;
+    this.bit = pass.bit;
+    graph.addPass(pass);
+  }
+}
+
+class OwnPassPipe extends MagentaTrianglePipe {
+  public readonly passes: readonly Pass3D[];
+
+  constructor(private readonly _own: OwnPass) {
+    super();
+    this.passes = [_own];
+  }
+
+  protected override _passBit(): number {
+    return this._own.bit;
+  }
+}
+
+class ReleaseOrderPipe extends MagentaTrianglePipe {
+  public readonly calls: string[] = [];
+
+  public releasePass(): void {
+    this.calls.push('releasePass');
+  }
+
+  public override unload(): void {
+    this.calls.push('unload');
   }
 }
 
@@ -191,8 +233,7 @@ describe('View3D root teardown', () => {
     ['the view with its children', (_root: Container3D, view3d: View3D) => view3d.destroy({ children: true })],
   ])('gives the root exactly one detach when destroying %s', (_order, destroy) => {
     const pipe = new CountingPipe();
-    const root = new Container3D();
-    root.renderPipeId = 'nodes';
+    const root = new Container3D({ renderPipeId: 'nodes' });
     const view3d = new View3D({ root, pipes: [pipe] });
     expect(pipe.nodes).toEqual([root]);
 
@@ -231,7 +272,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         expect(r, 'the red sky draws').toBeGreaterThan(100);
         expect(Math.max(g, b)).toBeLessThan(50);
-        expect(view3d._meshPipe.backend, 'and the mesh pipe still makes nothing').toBeNull();
+        expect(view3d._meshPipe.adaptor, 'and the mesh pipe still makes nothing').toBeNull();
 
         view3d.destroy({ children: true });
       } finally {
@@ -272,97 +313,6 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       }
     });
 
-    it('moves a mesh to the pipe its new renderPipeId names, and the next render draws it from there only', async () => {
-      const app = await getApp<Renderer>({
-        id: `view3d-pipes-switch-${preference}`,
-        appOptions: { preference, width: SIZE, height: SIZE },
-      });
-
-      try {
-        const pipe = new NodePipe();
-        const view3d = new View3D({ width: SIZE, height: SIZE, pipes: [pipe] });
-        const ball = greenBall();
-        view3d.camera.position.set(0, 0, 5);
-        view3d.root.addChild(ball);
-        app.stage.addChild(view3d);
-
-        const before = await renderFrame(app);
-
-        expect([...before.subarray(CENTER, CENTER + 4)]).toEqual(GREEN);
-
-        ball.renderPipeId = 'nodes';
-
-        expect(pipe.nodes).toEqual([ball]);
-
-        const moved = await renderFrame(app);
-
-        expect([...moved.subarray(CENTER, CENTER + 4)], 'the mesh pipe no longer draws it').not.toEqual(GREEN);
-
-        ball.renderPipeId = 'mesh';
-
-        expect(pipe.nodes).toEqual([]);
-
-        const back = await renderFrame(app);
-
-        expect([...back.subarray(CENTER, CENTER + 4)], 'the mesh pipe draws it again').toEqual(GREEN);
-
-        view3d.destroy({ children: true });
-      } finally {
-        app.destroy();
-      }
-    });
-
-    it('keeps a mesh on another pipe out of the mesh stores while it hides and gains morph targets, then draws it back', async () => {
-      const app = await getApp<Renderer>({
-        id: `view3d-pipes-away-${preference}`,
-        appOptions: { preference, width: SIZE, height: SIZE },
-      });
-
-      try {
-        const pipe = new NodePipe();
-        const view3d = new View3D({ width: SIZE, height: SIZE, pipes: [pipe] });
-        const ball = greenBall();
-        view3d.camera.position.set(0, 0, 5);
-        view3d.root.addChild(ball);
-        app.stage.addChild(view3d);
-        await renderFrame(app);
-
-        ball.renderPipeId = 'nodes';
-        ball.visible = false;
-        ball.position.x = 0.01;
-        await renderFrame(app);
-
-        const sphere = new SphereGeometry();
-        ball.geometry = new Geometry3D({
-          positions: sphere.positions as Float32Array,
-          indices: sphere.indices,
-          morphTargets: [{ positions: new Float32Array(sphere.positions.length) }],
-        });
-        await renderFrame(app);
-
-        const morphed = view3d._meshPipe.morphedMeshes.items;
-        expect(morphed, 'only the mesh pipe lists its morphed meshes').not.toContain(ball);
-        expect(ball.didRenderableUpdate, 'and nothing queues the mesh while the mesh pipe does not hold it').toBe(
-          false,
-        );
-
-        ball.renderPipeId = 'mesh';
-        const hidden = await renderFrame(app);
-
-        expect(morphed).toContain(ball);
-        expect([...hidden.subarray(CENTER, CENTER + 4)], 'it comes back hidden').not.toEqual(GREEN);
-
-        ball.visible = true;
-        const shown = await renderFrame(app);
-
-        expect([...shown.subarray(CENTER, CENTER + 4)], 'and draws once shown').toEqual(GREEN);
-
-        view3d.destroy({ children: true });
-      } finally {
-        app.destroy();
-      }
-    });
-
     it('draws an added pipe from the view camera in a view that has no meshes', async () => {
       const app = await getApp<Renderer>({
         id: `view3d-pipes-draw-${preference}`,
@@ -384,7 +334,42 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       }
     });
 
-    it('makes no mesh backend and no shared mesh stores until the view has a mesh', async () => {
+    it('runs the passes its pipes bring, once each, and keeps them when its own passes are replaced', async () => {
+      const app = await getApp<Renderer>({
+        id: `view3d-pipes-own-pass-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE },
+      });
+
+      try {
+        const own = new OwnPass();
+        const view3d = new View3D({ width: SIZE, height: SIZE, pipes: [new OwnPassPipe(own), new OwnPassPipe(own)] });
+        view3d.camera.position.set(0, 0, 5);
+        app.stage.addChild(view3d);
+
+        let pixels = await renderFrame(app);
+
+        expect([...pixels.subarray(CENTER, CENTER + 4)], 'the pipes draw in their own pass').toEqual(MAGENTA);
+        expect(own.builds, 'the pass both pipes share builds once').toBe(1);
+
+        view3d.passes = [];
+        pixels = await renderFrame(app);
+
+        expect(view3d.passes, "the pipes' pass isn't in the view's list").toEqual([]);
+        expect(own.builds, 'the new graph builds it again').toBe(2);
+        expect([...pixels.subarray(CENTER, CENTER + 4)]).toEqual(MAGENTA);
+
+        own.enabled = false;
+        pixels = await renderFrame(app);
+
+        expect([...pixels.subarray(CENTER, CENTER + 4)], 'turning it off drops it').not.toEqual(MAGENTA);
+
+        view3d.destroy({ children: true });
+      } finally {
+        app.destroy();
+      }
+    });
+
+    it('makes no mesh backend, no mesh stores and no material store until the view has a mesh', async () => {
       const app = await getApp<Renderer>({
         id: `view3d-pipes-late-backend-${preference}`,
         appOptions: { preference, width: SIZE, height: SIZE },
@@ -397,19 +382,27 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         await renderFrame(app);
 
-        expect(view3d._meshPipe.backend).toBeNull();
-        expect((app.renderer as WebGLRenderer | WebGPURenderer).renderPipes.view3d.meshShared).toBeNull();
+        const renderer = app.renderer as WebGLRenderer | WebGPURenderer;
+        const mesh3d = renderer.mesh3d as unknown as Record<string, unknown>;
+
+        expect(view3d._meshPipe.adaptor).toBeNull();
+        expect(
+          [mesh3d._morphStoreBuffer, mesh3d._geometryDataStoreBuffer, mesh3d._batcher],
+          "and the renderer's mesh stores aren't made",
+        ).toEqual([null, null, null]);
+        expect(renderer.material3d._materialStoreBuffer, 'nor its material store').toBeNull();
 
         view3d.root.addChild(greenBall()).destroy();
         await renderFrame(app);
 
-        expect(view3d._meshPipe.backend, 'a mesh that came and went before a frame makes nothing').toBeNull();
+        expect(view3d._meshPipe.adaptor, 'a mesh that came and went before a frame makes nothing').toBeNull();
 
         view3d.root.addChild(greenBall());
         const pixels = await renderFrame(app);
 
-        expect(view3d._meshPipe.backend).not.toBeNull();
-        expect((app.renderer as WebGLRenderer | WebGPURenderer).renderPipes.view3d.meshShared).not.toBeNull();
+        expect(view3d._meshPipe.adaptor).not.toBeNull();
+        expect(mesh3d._batcher, "the first mesh makes the renderer's mesh stores").not.toBeNull();
+        expect(renderer.material3d._materialStoreBuffer, 'and its material makes the material store').not.toBeNull();
         expect([...pixels.subarray(CENTER, CENTER + 4)]).toEqual(GREEN);
 
         view3d.destroy({ children: true });
@@ -438,6 +431,30 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const pixels = await renderFrame(app);
 
         expect([...pixels.subarray(CENTER, CENTER + 4)]).toEqual(MAGENTA);
+
+        view3d.destroy({ children: true });
+      } finally {
+        app.destroy();
+      }
+    });
+
+    it('tells a pipe each pass went before it unloads the pipe', async () => {
+      const app = await getApp<Renderer>({
+        id: `view3d-pipes-unload-order-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE },
+      });
+
+      try {
+        const pipe = new ReleaseOrderPipe();
+        const view3d = new View3D({ width: SIZE, height: SIZE, pipes: [pipe] });
+        view3d.camera.position.set(0, 0, 5);
+        app.stage.addChild(view3d);
+        await renderFrame(app);
+
+        view3d.unload();
+
+        expect(pipe.calls.length, 'the opaque pass went, then the pipe unloaded').toBeGreaterThanOrEqual(2);
+        expect(pipe.calls.indexOf('unload'), 'unload comes last').toBe(pipe.calls.length - 1);
 
         view3d.destroy({ children: true });
       } finally {

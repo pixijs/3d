@@ -35,9 +35,9 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const pipe = app.renderer.renderPipes.view3d;
         const stores = {
           mesh: view3d._meshPipe.sceneBatch.storeBuffer,
-          geometry: pipe.meshShared!.geometryDataStoreBuffer,
+          geometry: pipe.renderer.mesh3d.geometryDataStoreBuffer,
           bones: view3d._meshPipe.bonePit,
-          morphs: pipe.meshShared!.morphStoreBuffer,
+          morphs: pipe.renderer.mesh3d.morphStoreBuffer,
         };
         const made = Object.fromEntries(
           Object.entries(stores).map(([name, store]) => {

@@ -2,7 +2,7 @@ import type { TestScene } from '@test-utils';
 
 import type { RenderGraph } from '~/core/render-graph/RenderGraph';
 import { DepthClearPass } from '~/core/render-passes/depth-clear/DepthClearPass';
-import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
+import { ShadedRenderPass } from '~/core/render-passes/ShadedRenderPass';
 import { BloomEffect } from '~/extras/post-processing/effects/BloomEffect';
 import { DepthOfFieldEffect } from '~/extras/post-processing/effects/DepthOfFieldEffect';
 import { FxaaEffect } from '~/extras/post-processing/effects/FxaaEffect';
@@ -39,8 +39,8 @@ class InsetPass extends Pass3D {
     const camera = this._camera;
 
     graph.addPass(new DepthClearPass({ renderer, camera }));
-    graph.addPass(new ForwardRenderPass({ renderer, name: 'opaque', sort: 'key', camera }));
-    graph.addPass(new ForwardRenderPass({ renderer, name: 'transparent', sort: 'distance', camera }));
+    graph.addPass(new ShadedRenderPass({ renderer, name: 'opaque', sort: 'key', camera }));
+    graph.addPass(new ShadedRenderPass({ renderer, name: 'transparent', sort: 'distance', camera }));
   }
 }
 
