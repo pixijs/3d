@@ -27,10 +27,10 @@ export type MeshletKnobs = {
   shadows: boolean;
   /**
    * What the arm changes, its parts joined with `+`: `'none'`; `'unindexed'`, each finest mesh geometry with its
-   * index buffer expanded away; `'no-cone'`, no facing test; `'cull-only'`, the cull and no draw; `'both-faces'`, both
-   * faces in the shadow map; `'indexed'`, the meshlets drawn through the index buffer the cull fills; `'shadow-cone'`,
-   * the facing test in the shadow map too; `'corner-vertices'`, each corner's own copy of its vertex; `'triangles'`,
-   * the index buffer's facing test a triangle
+   * index buffer expanded away; `'no-cone'`, no facing test; `'cull-only'`, the cull and no draw; `'indexed'`, the
+   * meshlets drawn through the index buffer the cull fills; `'shadow-cone'`, the facing test in the shadow map too;
+   * `'corner-vertices'`, each corner's own copy of its vertex; `'triangles'`, the index buffer's facing test a
+   * triangle
    */
   change: string;
 };
@@ -78,7 +78,6 @@ export function createMeshletScene(stage: PixiStage, { pipe, detail, whole, shad
   meshlets.shadowCone = changes.includes('shadow-cone');
   meshlets.cornerVertices = changes.includes('corner-vertices');
   meshlets.triangleCull = changes.includes('triangles');
-  meshlets['_draws'].shadowState.culling = change !== 'both-faces';
   view.shadowQuality = 'medium';
   view.shadowFilter = 'pcf';
   lights.sun.castShadow = shadows;

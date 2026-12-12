@@ -6,7 +6,7 @@
  */
 
 import { RenderPassBit } from '@pixi/3d';
-import type { PipeDraw, RenderSession } from '@pixi/3d';
+import type { PipeDrawOptions, RenderSession } from '@pixi/3d';
 import { DEG_TO_RAD } from 'pixi.js';
 import type { WebGPURenderer } from 'pixi.js';
 
@@ -47,7 +47,7 @@ export class MeshletCull {
   /** A copy of the main camera's draw args the CPU can map; one read in flight at a time */
   private _readback: GPUBuffer | null = null;
   private _reading = false;
-  /** One cull's inputs, refilled per camera: the planes and eyes as floats, the flags as `u32`s */
+  /** One cull's inputs, refilled per pass: the planes and eyes as floats, the flags as `u32`s */
   private readonly _inputs = new ArrayBuffer(CULL_BYTES);
   private readonly _floats = new Float32Array(this._inputs);
   private readonly _flags = new Uint32Array(this._inputs, CULL_BYTES - 16, 4);
@@ -60,7 +60,7 @@ export class MeshletCull {
    * @param renderer - The renderer drawing the view.
    * @param state - The camera's buffers.
    * @param store - The meshes and meshlets to cull.
-   * @param draw - The pass: its camera, its frustum, and whether it is a shadow map.
+   * @param options - The pass: its camera, its frustum, and whether it is a shadow map.
    * @param session - The frame, for the view's camera and size.
    * @param flags - `CullFlag` bits.
    * @param detail - The radius on screen, in pixels, under which a mesh drops a level; 0 keeps every mesh at level 0.
@@ -69,7 +69,7 @@ export class MeshletCull {
     renderer: WebGPURenderer,
     state: MeshletCullState,
     store: MeshletStore,
-    draw: PipeDraw,
+    options: PipeDrawOptions,
     session: RenderSession,
     flags: number,
     detail: number,
@@ -81,7 +81,7 @@ export class MeshletCull {
     const zeroArgs = store.zeroArgs;
     const pipelines = (this._pipelines ??= createCullPipelines(device));
 
-    this._fillInputs(draw, session, flags, detail);
+    this._fillInputs(options, session, flags, detail);
     queue.writeBuffer(renderer.buffer.getGPUBuffer(state.cullInputs), 0, this._inputs);
     queue.writeBuffer(drawArgs, 0, zeroArgs);
     queue.writeBuffer(workArgs, 0, WORK_ZERO);
@@ -146,17 +146,17 @@ export class MeshletCull {
   }
 
   /** The camera's planes and eye, the view camera's eye and scale for the levels, then the flags, as `Cull` declares */
-  private _fillInputs(draw: PipeDraw, session: RenderSession, flags: number, detail: number): void {
+  private _fillInputs(options: PipeDrawOptions, session: RenderSession, flags: number, detail: number): void {
     const floats = this._floats;
     const view = session.view3d;
     const camera = view.camera;
     const live = this._liveEye;
-    const eye = draw.cameraData.position;
+    const eye = options.cameraData.position;
     // A frustum swapped in for the camera's own, as `freeze cull` does, carries no eye: the last live one goes with it,
     // for the facing test and the levels both.
     const frozen = camera.cullFrustum !== camera.frustum;
     // A perspective projection's third column ends in -1, an orthographic one's in 0.
-    const orthographic = draw.cameraData.projection.elements[11] === 0;
+    const orthographic = options.cameraData.projection.elements[11] === 0;
 
     if (!frozen) {
       const world = camera.worldTransform.elements;
@@ -165,15 +165,15 @@ export class MeshletCull {
       live[1] = world[13];
       live[2] = world[14];
     }
-    floats.set(draw.cullFrustum.planesData);
+    floats.set(options.cullFrustum.planesData);
     if (orthographic) {
       // The way the camera looks: the view matrix's third row, negated.
-      const look = draw.cameraData.view.elements;
+      const look = options.cameraData.view.elements;
 
       floats[24] = -look[2];
       floats[25] = -look[6];
       floats[26] = -look[10];
-    } else if (frozen && draw.cullFrustum === camera.cullFrustum) {
+    } else if (frozen && options.cullFrustum === camera.cullFrustum) {
       floats.set(live, 24);
     } else {
       floats[24] = eye.x;
@@ -184,7 +184,7 @@ export class MeshletCull {
     floats[31] = detail > 0 ? view.height / (2 * Math.tan((camera.fov * DEG_TO_RAD) / 2)) / detail : 0;
     this._flags[0] = flags & CullFlag.FACING ? (orthographic ? 2 : 1) : 0;
     this._flags[1] = flags & CullFlag.ONE_DRAW ? 1 : 0;
-    this._flags[2] = draw.passBit === RenderPassBit.SHADOW ? 1 : 0;
+    this._flags[2] = options.passBit === RenderPassBit.SHADOW ? 1 : 0;
     this._flags[3] = flags & CullFlag.TRIANGLES ? (orthographic ? 2 : 1) : 0;
   }
 

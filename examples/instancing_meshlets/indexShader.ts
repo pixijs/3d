@@ -1,5 +1,5 @@
 /**
- * The indexed draw's two extra dispatches, which run after the cull in its compute pass and turn each camera's
+ * The indexed draw's two extra dispatches, which run after the cull in its compute pass and turn each pass's
  * visible list into an index buffer, so each material draws its meshlets as one indexed draw, as a mesh draws
  *
  * 1. `sizeIndices`, one thread. Each material's meshlets claim the next run of the index buffer while it has room;

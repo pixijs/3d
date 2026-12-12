@@ -10,8 +10,7 @@
  * The rest change one thing, named by `change`, to split the gap. `meshes-full-unindexed` draws each finest geometry
  * with its index buffer expanded away, three vertices a triangle, as the meshlet pipe draws them: the vertex reuse an
  * index buffer gives. With no shadow map, `ground-noshadow` has no stones, `meshlets-cull-noshadow` runs the cull and
- * draws nothing, and `meshlets-nocone-noshadow` drops the facing test, to price what it saves. `meshlets-bothfaces`
- * draws both faces into the shadow map, as the pipe did until it matched the engine's shadow pass.
+ * draws nothing, and `meshlets-nocone-noshadow` drops the facing test, to price what it saves.
  *
  * WebGPU only, since the meshlet pipe is. `meshlet-draws.bench.ts` measures the ways of drawing meshlets.
  */
@@ -36,7 +35,6 @@ frame('meshlets', {
     'ground-noshadow': { pipe: 'none', detail: 60, whole: false, shadows: false, change: 'none' },
     'meshlets-cull-noshadow': { pipe: 'meshlets', detail: 60, whole: false, shadows: false, change: 'cull-only' },
     'meshlets-nocone-noshadow': { pipe: 'meshlets', detail: 60, whole: false, shadows: false, change: 'no-cone' },
-    'meshlets-bothfaces': { pipe: 'meshlets', detail: 60, whole: false, shadows: true, change: 'both-faces' },
   },
   primary: 'gpu.frame',
   backends: ['webgpu'],

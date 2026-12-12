@@ -1,53 +1,55 @@
 # Meshlets
 
 A draw pipe of your own that takes over drawing for the nodes you hand it. Eleven rings of 529 carved clay stones, 25.8
-million triangles at full detail, are ordinary `Mesh3D`s whose `renderPipeId` is `'meshlets'`, so the view gives them
+million triangles at full detail, are ordinary `Mesh3D`s made with `renderPipeId: 'meshlets'`, so the view gives them
 to `MeshletPipe` instead of its own mesh pipe. Each stone shape comes at four levels of detail, and the pipe cuts every
-level into meshlets, patches of 64 triangles, once. Every frame, for each camera, the view's and the key light's shadow
+level into meshlets, patches of 64 triangles, once. Every frame, for each pass, the view's and the key light's shadow
 map, the pipe picks each stone's level from its size on screen and culls the level's patches on the GPU. It writes
 what survived into an index buffer and draws it with one indexed draw per material, as a mesh draws, through the
 material's own shader: the stones are lit, shadowed and fogged like any mesh. A patch whose every triangle faces away
-from the eye, or in the shadow map from the sun, is dropped too, which a cull of whole meshes can't do. Switch `drawn by` to meshes and the same nodes go back to the engine's mesh pipe, with the same levels picked
-in JavaScript; the picture doesn't change.
+from the eye, or in the shadow map from the sun, is dropped too, which a cull of whole meshes can't do. Switch `drawn by` to meshes and the same stones, made again with the mesh pipe's id, go to the engine's mesh pipe, with
+the same levels picked in JavaScript; the picture doesn't change.
 
 ![Eleven rings of carved standing stones in orange, purple and sky blue on the light checker floor around a tall pink stone, seen from above and in front, with their shadows falling forward and the far rings fading into the haze; the pane in the top right shows drawn by meshlets, show materials, detail 40, a draw folder with indexed draw on and corner vertices off, a cull folder with freeze cull off, cone cull and shadow cone on and triangle cull off, and a drawn folder with 14 draw calls and dashes for the meshlet and triangle counts, which come back from the GPU a few frames later](reference.png)
 
 ## API
 
-- `DrawPipe`: the pipe. `id` is the `renderPipeId` it takes; `attach` and `detach` hand it each `Mesh3D` as the node
-  joins or leaves; `init` gives it the renderer; `update` runs once a frame; `hasDraws` says which passes it draws in;
-  `prepare` picks the levels and runs the cull for each camera before any pass draws; `draw` issues the draws. `renderableCount` and
-  `renderableBounds` tell the light's shadow fit where its casters are; `drawCallCount` feeds the pane;
-  `onShaderSettingsChanged` and `unload` drop what it compiled and made.
-- `View3D` with `pipes`: the view that takes the pipe, and its `height` for a stone's size on screen. `Mesh3D` with
-  `renderPipeId` and `castShadow`, on four shared `Geometry3D`s read once with `getAttributeData`, each with three
+- `DrawPipe`: the pipe. `id` is the `renderPipeId` it takes; `modes` is `DrawModeBit` `SHADED` and `DEPTH`, the colour
+  pass and the shadow maps; `attach` and `detach` hand it each `Mesh3D` as the node joins or leaves; `init` gives it the
+  renderer; `update` runs once a frame; `hasDraws` says which passes it draws in; `prepare` picks the levels and runs
+  the cull for each pass before any pass draws; `draw` issues the draws; `releasePass` frees a pass's cull when the pass
+  goes. `renderableCount` and `renderableBounds` tell the light's shadow fit where its casters are; `drawCallCount`
+  feeds the pane; `onShaderSettingsChanged` and `unload` drop what it compiled and made.
+- `View3D` with `pipes`: the view that takes the pipe, its `passByBit` for the pass a draw is in, and its `height` for
+  a stone's size on screen. `Mesh3D` with the `renderPipeId` option, fixed once the stone is made, and `castShadow`, on four shared `Geometry3D`s read once with `getAttributeData`, each with three
   coarser levels. The mesh path swaps `Mesh3D.geometry` to the level it picks from the stone's `boundsSphere`, a
   `Sphere` moved into the world once with `getGlobalTransform`, and the camera's world `Matrix4`.
-- `PipeDraw`: what each pass hands the pipe. `cameraData` is the camera, a `CameraData` that stays the same object
-  frame to frame, so the pipe keeps a cull per camera; `cullFrustum` the planes to cull against; `passBit` the pass,
-  `RenderPassBit` `OPAQUE` or `SHADOW`; `mode` the `DrawModeBit`. `RenderSession` brings the view and the global bind
-  group.
-- `compileMaterialShader` and `bindMaterial` on `renderer.material3d`: a `BaseMaterial3D`'s whole shader around the
-  pipe's own vertex stage, a `ShaderBit` that reads every vertex from storage buffers by `vertex_index` and
-  `instance_index`. A second bit colours each meshlet: a pipe's bits run before the material's, which multiplies
-  `albedo` by its base colour.
-- `stateFor3D`: the shadow map's state, front faces only, as the engine's shadow pass draws a mesh.
+- `PipeDrawOptions`: what each pass hands the pipe. `passUid` names the pass, each shadow cascade apart, so the pipe
+  keeps a cull per pass; `cameraData` is the camera; `cullFrustum` the planes to cull against; `passBit` the pass,
+  `RenderPassBit` `OPAQUE` or `SHADOW`. `RenderSession` brings the renderer, the view and the global bind group.
+- `compilePassShader` and `bindMaterial` on `renderer.material3d`: a `BaseMaterial3D`'s whole shader around the
+  pipe's vertex fetch, a `ShaderBit` whose `vertex.fetch` reads every vertex from storage buffers by `vertexIndex` and
+  `instanceIndex`; `bindsMaterial` says whether a shadow map's shader reads the material at all. A second bit colours
+  each meshlet: a pipe's bits run before the material's, which multiplies `albedo` by its base colour.
+- `materialStoreBuffer.register` gives each material its row before the frame uploads the store, and `material.users`
+  takes a `MaterialUser` per material, which drops the pipe's shaders when the material's shader changes.
+- The shadow pass's `descriptor.state`: the shadow map draws with it, front faces only, as the pass draws a mesh.
 - `Camera3D` `cullFrustum`: `freeze cull` assigns a copy of the camera's `frustum`, and both pipes cull against it.
   `fov`, with `DEG_TO_RAD`, sizes a stone on screen.
 - `Box`: the casters' bounds. `Container3D` is what `attach` is typed to take.
-- From `pixi.js`: `Buffer` with `BufferUsage` `STORAGE`, `INDIRECT` and `INDEX`, a `BindGroup` per camera, a
+- From `pixi.js`: `Buffer` with `BufferUsage` `STORAGE`, `INDIRECT` and `INDEX`, a `BindGroup` per pass, a
   `Geometry` with one unread attribute, a `Shader`, and `GpuEncoderSystem`'s `drawIndirect`, which draws indexed when
   the geometry has an index buffer; the cull itself is a compute pass of three dispatches on the `WebGPURenderer`'s
   device, five with `indexed`, the third sized by the second and the fifth by the fourth with
-  `dispatchWorkgroupsIndirect`. A material's `State`, its `culling` and `clockwiseFrontFace`, says whether a pass
-  shows front faces only, which `triangleCull` needs. `WebGLRenderer` is the other type `init` can be given.
+  `dispatchWorkgroupsIndirect`. A `State`, its `culling` and `clockwiseFrontFace`, says whether a pass shows front
+  faces only, which `triangleCull` needs. `WebGLRenderer` is the other type `init` can be given.
   `Application` and `RendererType`.
 - `OrbitCamera` from `@pixi/3d/extras`: drag to orbit.
 
 ## Controls
 
 - Drag to orbit.
-- Pane: `drawn by` moves every stone between the meshlet pipe and the mesh pipe; `show` gives each meshlet its own
+- Pane: `drawn by` makes the stones again for the other pipe, the meshlet pipe or the mesh pipe; `show` gives each meshlet its own
   colour under its stone's, which shows the coarser levels' bigger patches; `detail` is the radius on screen, in
   pixels, under which a stone drops a level, and 0 draws every stone at full detail.
 - The `draw` folder: `indexed draw` draws from the index buffer the cull fills, or with it off an instance per
@@ -146,21 +148,22 @@ Every arm at the opening view, levels, in the same session:
 
 - `index.ts`: the lesson. The pipe, the view that takes it, the stones and their `renderPipeId`, the mesh path's level
   pick, the pane's actions.
-- `MeshletPipe.ts`: the `DrawPipe`. A cull per camera in `prepare`; `draw` hands the pass to `MeshletDraws`.
-- `MeshletDraws.ts`: one draw per material, indexed or not, and the shaders each pass compiles.
-- `indexShader.ts`: the indexed draw's two dispatches, which fill each camera's index buffer from its visible list,
+- `MeshletPipe.ts`: the `DrawPipe`. A cull per pass in `prepare`, freed in `releasePass`; `draw` hands the pass to
+  `MeshletDraws`.
+- `MeshletDraws.ts`: one draw per material, indexed or not, the shaders each pass compiles, and a `MaterialUser` per
+  material that drops them.
+- `indexShader.ts`: the indexed draw's two dispatches, which fill each pass's index buffer from its visible list,
   less the triangles facing away with `triangleCull`.
 - `MeshletStore.ts`: a row per mesh, each mesh's sphere and its levels' meshlets, the casters' box; copies each mesh's
   transform every frame.
 - `MeshletGeometries.ts`: every geometry's vertices, corners and meshlet bounds, at every level, once each, in three
   storage buffers.
 - `buildMeshlets.ts`: geometry in, meshlets out, with each meshlet's bounding sphere and normal cone. No GPU.
-- `MeshletCull.ts`: the cull for one camera: its inputs, its three dispatches, the read-back.
+- `MeshletCull.ts`: the cull for one pass: its inputs, its three dispatches, the read-back.
 - `cullShader.ts`: the cull's WGSL and its three compute pipelines: pick each mesh's level, size the work, cull the
   meshlets.
-- `MeshletCullState.ts`: one camera's buffers, its work list among them, and bind groups.
-- `meshletBits.ts`: the vertex stage, and the bit that colours each meshlet.
-- `IdleFreeMap.ts`: frees a camera's cull when the camera stops drawing.
+- `MeshletCullState.ts`: one pass's buffers, its work list among them, and bind groups.
+- `meshletBits.ts`: the vertex fetch, and the bit that colours each meshlet.
 - `levelPick.ts`: the mesh path's level pick, the cull's formula in JavaScript.
 - `scene.ts`: the four stone shapes at four levels each, and the rings.
 - `controls.ts`: the pane. `visuals.ts`: the pinned camera's frustum.

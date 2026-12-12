@@ -1,10 +1,10 @@
 /**
- * The meshlet draw's vertex stage, which fills the hole the engine's material template leaves for a pipe
+ * The meshlet draw's vertex fetch, which the engine's vertex stage runs first in place of reading a vertex buffer
  *
- * There is no vertex buffer. Each instance is one visible meshlet and each vertex one of its 192 corners: the stage
- * reads the meshlet from the visible list by `instance_index`, the corner's vertex number by `vertex_index`, and the
- * vertex itself from a storage buffer. `compileMaterialShader` wraps it in a material's whole shader, so the stones are
- * lit, shadowed, fogged and tone mapped like any mesh.
+ * There is no vertex buffer. Each instance is one visible meshlet and each vertex one of its 192 corners: the fetch
+ * reads the meshlet from the visible list by `instanceIndex`, the corner's vertex number by `vertexIndex`, and the
+ * vertex itself from a storage buffer. `compilePassShader` wraps it in a material's whole shader, so the stones are lit,
+ * shadowed, fogged and tone mapped like any mesh.
  */
 
 import type { ShaderBit } from '@pixi/3d';
@@ -34,48 +34,13 @@ fn meshletNormal(packed: u32) -> vec3<f32> {
 `;
 
 /**
- * The vertex stage both draws share, after its first lines, which find the corner's mesh row and stored vertex. The
- * `normalScale` lines are the mesh pipe's, so a stone scaled more one way than another is lit the same on both pipes
+ * Each fetch's last lines, after its first ones find the corner's mesh row and stored vertex: the engine's vertex stage
+ * then moves the vertex into the world, as it does a mesh's
  */
-function vertexSource(inputs: string, fetch: string): string {
-  return /* wgsl */ `@vertex
-fn mainVertex(${inputs}) -> VertexOutput {
-  var output: VertexOutput;
-
-${fetch}
-
-  var position = vec4<f32>(stored.xyz, 1.0);
-  var normal = meshletNormal(bitcast<u32>(stored.w));
-  var tangent = vec3<f32>(0.0);
-  var uv = vec2<f32>(0.0);
-  var modelMatrix = meshRow.world;
-
-  {{vertexInput}}
-
-  {{vertexBeforeTransform}}
-
-  var worldPosition = modelMatrix * position;
-  let modelMatrix3 = mat3x3<f32>(modelMatrix[0].xyz, modelMatrix[1].xyz, modelMatrix[2].xyz);
-  let normalScale = 1.0 / vec3<f32>(
-    dot(modelMatrix3[0], modelMatrix3[0]),
-    dot(modelMatrix3[1], modelMatrix3[1]),
-    dot(modelMatrix3[2], modelMatrix3[2])
-  );
-  var worldNormal = modelMatrix3 * (normal * normalScale);
-  var clipPosition = camera.uViewProjectionMatrix * worldPosition;
-
-  {{vertexAfterTransform}}
-
-  {{vertexEnd}}
-
-  output.position = clipPosition;
-  output.vPosition = worldPosition.xyz;
-  output.vNormal = worldNormal;
-  output.vUV = uv;
-
-  return output;
-}`;
-}
+const FETCH_END = /* wgsl */ `
+  position = vec4<f32>(stored.xyz, 1.0);
+  normal = meshletNormal(bitcast<u32>(stored.w));
+  modelMatrix = meshRow.world;`;
 
 /**
  * The pipe's group holds four storage buffers, all read here: the camera's visible list, a row a mesh, the corners of
@@ -95,12 +60,9 @@ export const meshletVertexBit: ShaderBit = {
   gpu: {
     vertex: {
       header: MESHLET_WGSL,
-      source: vertexSource(
-        '@builtin(vertex_index) corner: u32, @builtin(instance_index) slot: u32',
-        `  let item = uMeshletVisible[slot];
+      fetch: /* wgsl */ `let item = uMeshletVisible[instanceIndex];
   let meshRow = uMeshletMeshes[item >> MESH_ROW_SHIFT];
-  let stored = uMeshletVertices[uMeshletCorners[(item & MESHLET_MASK) * MESHLET_CORNERS + corner]];`,
-      ),
+  let stored = uMeshletVertices[uMeshletCorners[(item & MESHLET_MASK) * MESHLET_CORNERS + vertexIndex]];${FETCH_END}`,
     },
   },
 };
@@ -122,12 +84,9 @@ export const meshletCornerVertexBit: ShaderBit = {
   gpu: {
     vertex: {
       header: MESHLET_WGSL,
-      source: vertexSource(
-        '@builtin(vertex_index) corner: u32, @builtin(instance_index) slot: u32',
-        `  let item = uMeshletVisible[slot];
+      fetch: /* wgsl */ `let item = uMeshletVisible[instanceIndex];
   let meshRow = uMeshletMeshes[item >> MESH_ROW_SHIFT];
-  let stored = uMeshletCornerVertices[(item & MESHLET_MASK) * MESHLET_CORNERS + corner];`,
-      ),
+  let stored = uMeshletCornerVertices[(item & MESHLET_MASK) * MESHLET_CORNERS + vertexIndex];${FETCH_END}`,
     },
   },
 };
@@ -148,12 +107,9 @@ export const meshletIndexedVertexBit: ShaderBit = {
   gpu: {
     vertex: {
       header: MESHLET_WGSL,
-      source: vertexSource(
-        '@builtin(vertex_index) index: u32',
-        `  let meshRow = uMeshletMeshes[index >> MESH_ROW_SHIFT];
+      fetch: /* wgsl */ `let meshRow = uMeshletMeshes[vertexIndex >> MESH_ROW_SHIFT];
   // The low 18 bits, here a vertex's number rather than a meshlet's.
-  let stored = uMeshletVertices[index & MESHLET_MASK];`,
-      ),
+  let stored = uMeshletVertices[vertexIndex & MESHLET_MASK];${FETCH_END}`,
     },
   },
 };
@@ -184,7 +140,7 @@ fn meshletColor(item: u32) -> vec3<f32> {
   },
 };
 
-/** What `compileMaterialShader` takes as the pipe's bits */
+/** What `compilePassShader` takes as the pipe's bits */
 export const meshletBits: readonly ShaderBit[] = [meshletVertexBit];
 /** The same, with each meshlet in its own colour */
 export const meshletColorBits: readonly ShaderBit[] = [meshletVertexBit, meshletColorBit];

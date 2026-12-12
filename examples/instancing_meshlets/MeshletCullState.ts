@@ -1,10 +1,10 @@
 /**
- * One camera's cull: its inputs, its work list, its draw args, its visible list, and the bind groups over them, three
+ * One pass's cull: its inputs, its work list, its draw args, its visible list, and the bind groups over them, three
  * for the compute pass and one for the draw. With room for an index buffer, also that buffer, its split args, the
  * geometry that carries it to the draw, and the groups `indexShader.ts` lays out
  *
- * Every camera has its own, a shadow cascade included. Pixi submits a frame's draws after every cull has run, so two
- * cameras sharing one visible list would both draw the last one's.
+ * Every pass has its own, each shadow cascade included. Pixi submits a frame's draws after every cull has run, so two
+ * passes sharing one visible list would both draw the last one's.
  */
 
 import { BindGroup, Buffer, BufferUsage, Geometry } from 'pixi.js';
@@ -22,11 +22,6 @@ import type { MeshletStore } from './MeshletStore';
 const WORK_ARGS_BYTES = 16;
 
 export class MeshletCullState {
-  /** The pipe's frame number of the last cull, so a second pass from the same camera doesn't cull again */
-  public culledFrame = -1;
-  /** The frame of the last prepare or draw, which `IdleFreeMap` frees states by */
-  public usedFrame = 0;
-
   public readonly cullInputs: Buffer;
   /** The meshlets of the level each mesh that passed picked; as long as every meshlet at level 0 */
   public readonly work: Buffer;
@@ -36,7 +31,7 @@ export class MeshletCullState {
   public readonly drawArgs: Buffer;
   /** The items that passed, each material's in its own range */
   public readonly visible: Buffer;
-  /** The draw's `pipe` group: this camera's visible list beside the store's static buffers */
+  /** The draw's `pipe` group: this pass's visible list beside the store's static buffers */
   public readonly bindGroup: BindGroup;
   /** Meshlets the index buffer holds; 0 for no index buffer, so every meshlet draws from the visible list */
   public readonly indexRoom: number;
@@ -67,7 +62,7 @@ export class MeshletCullState {
   private _unusedHalf: GPUBuffer | null = null;
 
   /**
-   * @param store - The meshes and meshlets the camera culls.
+   * @param store - The meshes and meshlets the pass culls.
    * @param indexRoom - Meshlets the index buffer holds; 0 for none.
    * @param cornerVertices - Whether the instance draw reads each corner's own copy of its vertex.
    */
@@ -233,7 +228,7 @@ export class MeshletCullState {
 }
 
 /**
- * Meshlets a camera's index buffer holds: every meshlet the store could draw, up to what one buffer takes, which is
+ * Meshlets a pass's index buffer holds: every meshlet the store could draw, up to what one buffer takes, which is
  * twice what one binding takes, as the cull writes it through two
  */
 export function indexRoom(limits: GPUSupportedLimits, store: MeshletStore): number {

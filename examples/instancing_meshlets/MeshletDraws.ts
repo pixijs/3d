@@ -2,13 +2,14 @@
  * The meshlet pipe's draws for one pass and camera: one indirect draw per material, or one for every material in a
  * shadow map whose shader doesn't read it. With an index buffer, a material's meshlets that fit draw indexed and the
  * rest draw an instance each; without one, all draw an instance each. Each shader is compiled on first use, per pass,
- * set of bits and material; materials of one kind share a shader, which `bindMaterial` switches
+ * set of bits and material; materials of one kind share a shader, which `bindMaterial` switches. Each material hears
+ * of the draws through a `MaterialUser` of its own, which drops the shaders when the material's shader changes
  */
 
-import { RenderPassBit, stateFor3D } from '@pixi/3d';
-import type { BaseMaterial3D, PipeDraw, RenderSession, ShaderBit } from '@pixi/3d';
+import { RenderPassBit } from '@pixi/3d';
+import type { BaseMaterial3D, MaterialUser, PipeDrawOptions, RenderSession, ShaderBit } from '@pixi/3d';
 import { Geometry } from 'pixi.js';
-import type { BindGroup, Buffer, GpuEncoderSystem, Shader, State, WebGPURenderer } from 'pixi.js';
+import type { BindGroup, Buffer, GpuEncoderSystem, State, WebGPURenderer } from 'pixi.js';
 
 import { OVERFLOW_OFFSET, SPLIT_WORDS } from './indexShader';
 import { meshletBits, meshletIndexedBits } from './meshletBits';
@@ -18,8 +19,9 @@ import type { MeshletCullState } from './MeshletCullState';
 const DRAW_ARGS_BYTES = 16;
 /** Bytes of one material's split args */
 const SPLIT_BYTES = SPLIT_WORDS * 4;
-/** The material's bind group; the engine's `MATERIAL_GROUP` is internal (ENGINE-LOG.md, entry 7) */
-const MATERIAL_GROUP = 3;
+
+/** A shader `compilePassShader` made, and whether it reads the material */
+type PassShader = ReturnType<WebGPURenderer['material3d']['compilePassShader']>;
 
 /** Refilled per draw and emptied after, so a draw allocates nothing and pins nothing */
 const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
@@ -30,11 +32,9 @@ const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
   indirectOffset: 0,
 };
 
-/** What a pass draws with, besides the camera's cull */
+/** What a pass draws with, besides its cull */
 export interface PassDraws {
   materials: readonly BaseMaterial3D[];
-  /** Draws a shadow map takes: 1 or one per material */
-  shadowDraws: number;
   /** What the forward pass's instance draw compiles with */
   bits: readonly ShaderBit[];
   /** What the shadow map's instance draw compiles with */
@@ -46,8 +46,6 @@ export interface PassDraws {
 }
 
 export class MeshletDraws {
-  /** Front faces only, as the engine's shadow pass draws a mesh; it keeps that state to itself (ENGINE-LOG.md, entry 26) */
-  public readonly shadowState = stateFor3D();
   /** Draws encoded since `drawCount` was last zeroed */
   public drawCount = 0;
 
@@ -58,21 +56,27 @@ export class MeshletDraws {
   private readonly _emptyGeometry = new Geometry({
     attributes: { aMeshletUnread: { buffer: new Uint32Array(1), format: 'uint32' } },
   });
-  private readonly _shaders: Record<number, Map<readonly ShaderBit[], Map<BaseMaterial3D, Shader>>> = {
+  private readonly _shaders: Record<number, Map<readonly ShaderBit[], Map<BaseMaterial3D, PassShader>>> = {
     [RenderPassBit.OPAQUE]: new Map(),
     [RenderPassBit.SHADOW]: new Map(),
   };
+  /** Draws a shadow map takes, 1 or one per material; 0 until `shadowDrawCount` counts them */
+  private _shadowDraws = 0;
+  /** One user per material, since a user hears one material at a time */
+  private readonly _users = new Map<BaseMaterial3D, MaterialUser>();
 
-  /** Encodes the pass's draws from the camera's cull */
+  /** Encodes the pass's draws from its cull */
   public encode(
     renderer: WebGPURenderer,
-    draw: PipeDraw,
+    options: PipeDrawOptions,
     session: RenderSession,
     cull: MeshletCullState,
     pass: PassDraws,
   ): void {
-    const shadow = draw.passBit === RenderPassBit.SHADOW;
-    const count = shadow ? pass.shadowDraws : pass.materials.length;
+    const shadow = options.passBit === RenderPassBit.SHADOW;
+    // A shadow map draws with its pass's state, which keeps the faces the light sees; a colour pass keeps none.
+    const passState = session.view3d.passByBit[options.passBit].descriptor?.state;
+    const count = shadow ? this._shadowDraws : pass.materials.length;
     const bits = shadow ? pass.shadowBits : pass.bits;
     const splits = cull.splits;
     const indexed = splits !== null && (shadow || !pass.pullAll);
@@ -80,42 +84,45 @@ export class MeshletDraws {
 
     for (let d = 0; d < count; d++) {
       const material = pass.materials[d];
-      const state = shadow ? this.shadowState : material.state;
+      const state = passState ?? material.state;
 
       if (indexed) {
-        const shader = this._shader(renderer, material, draw.passBit, session, meshletIndexedBits);
+        const shader = this._shader(material, options.passBit, session, meshletIndexedBits).shader;
 
-        this._encode(renderer, draw, session, material, shader, cull.indexGeometry!, cull.indexBindGroup!, state);
+        this._encode(renderer, options, session, material, shader, cull.indexGeometry!, cull.indexBindGroup!, state);
         this._drawIndirect(renderer, splits, d * SPLIT_BYTES);
       }
       if (instanced) {
-        const shader = this._shader(renderer, material, draw.passBit, session, bits);
+        const shader = this._shader(material, options.passBit, session, bits).shader;
 
-        this._encode(renderer, draw, session, material, shader, this._emptyGeometry, cull.bindGroup, state);
+        this._encode(renderer, options, session, material, shader, this._emptyGeometry, cull.bindGroup, state);
         if (splits) this._drawIndirect(renderer, splits, d * SPLIT_BYTES + OVERFLOW_OFFSET);
         else this._drawIndirect(renderer, cull.drawArgs, d * DRAW_ARGS_BYTES);
       }
     }
   }
 
-  /** 1 if no material's shadow shader binds the material group, so depth alone tells them apart, else one each */
-  public shadowDrawCount(
-    renderer: WebGPURenderer,
-    session: RenderSession,
-    materials: readonly BaseMaterial3D[],
-  ): number {
+  /**
+   * 1 if no material's shadow shader reads its material, so depth alone tells them apart, else one each; counted once
+   * after the shaders or the materials change
+   */
+  public shadowDrawCount(session: RenderSession, materials: readonly BaseMaterial3D[]): number {
+    if (this._shadowDraws > 0) return this._shadowDraws;
+    this._shadowDraws = 1;
     for (const material of materials) {
-      if (this._shader(renderer, material, RenderPassBit.SHADOW, session, meshletBits).groups[MATERIAL_GROUP]) {
-        return materials.length;
+      if (this._shader(material, RenderPassBit.SHADOW, session, meshletBits).bindsMaterial) {
+        this._shadowDraws = materials.length;
       }
     }
 
-    return 1;
+    return this._shadowDraws;
   }
 
   /** Whether every draw of the pass shows counter-clockwise front faces only, so the expand may drop the rest first */
-  public frontOnly(shadow: boolean, materials: readonly BaseMaterial3D[]): boolean {
-    if (shadow) return frontOnly(this.shadowState);
+  public frontOnly(passBit: number, session: RenderSession, materials: readonly BaseMaterial3D[]): boolean {
+    const passState = session.view3d.passByBit[passBit].descriptor?.state;
+
+    if (passState) return frontOnly(passState);
     for (let m = 0; m < materials.length; m++) if (!frontOnly(materials[m].state)) return false;
 
     return true;
@@ -125,15 +132,49 @@ export class MeshletDraws {
   public clearShaders(): void {
     this._shaders[RenderPassBit.OPAQUE].clear();
     this._shaders[RenderPassBit.SHADOW].clear();
+    this._shadowDraws = 0;
+  }
+
+  /**
+   * Joins the `users` of each material the pipe draws and leaves the ones it no longer does, and gives each new one
+   * its row in the material store before the frame uploads it
+   */
+  public followMaterials(renderer: WebGPURenderer, materials: readonly BaseMaterial3D[]): void {
+    const users = this._users;
+
+    this._shadowDraws = 0;
+    users.forEach((user, material) => {
+      if (materials.includes(material)) return;
+      material.users.remove(user);
+      users.delete(material);
+    });
+    for (const material of materials) {
+      if (users.has(material)) continue;
+
+      const user: MaterialUser = {
+        onMaterialShaderChanged: () => this.clearShaders(),
+        // The pipe picks its passes itself, so a material's `disablePass` doesn't move its stones.
+        onMaterialPassesChanged: () => {},
+      };
+
+      material.users.add(user);
+      users.set(material, user);
+      renderer.material3d.materialStoreBuffer.register(material);
+    }
+  }
+
+  /** Leaves every material's `users`, as the pipe unloads */
+  public leaveMaterials(): void {
+    this._users.forEach(leaveMaterial);
+    this._users.clear();
   }
 
   private _shader(
-    renderer: WebGPURenderer,
     material: BaseMaterial3D,
     passBit: number,
     session: RenderSession,
     bits: readonly ShaderBit[],
-  ): Shader {
+  ): PassShader {
     const byBits = this._shaders[passBit];
     let shaders = byBits.get(bits);
 
@@ -142,7 +183,9 @@ export class MeshletDraws {
     let shader = shaders.get(material);
 
     if (!shader) {
-      shader = renderer.material3d.compileMaterialShader(material, passBit, session, bits);
+      const view3d = session.view3d;
+
+      shader = session.renderer.material3d.compilePassShader(material, view3d.passByBit[passBit], view3d, bits);
       shaders.set(material, shader);
     }
 
@@ -152,17 +195,17 @@ export class MeshletDraws {
   /** Binds the material and fills the draw's options but for its args */
   private _encode(
     renderer: WebGPURenderer,
-    draw: PipeDraw,
+    options: PipeDrawOptions,
     session: RenderSession,
     material: BaseMaterial3D,
-    shader: Shader,
+    shader: PassShader['shader'],
     geometry: Geometry,
     group: BindGroup,
     state: State,
   ): void {
     renderer.material3d.bindMaterial(shader, material);
     shader.groups[0] = session.globalBindGroup;
-    shader.groups[1] = draw.cameraData.bindGroup;
+    shader.groups[1] = options.cameraData.bindGroup;
     shader.groups[2] = group;
     drawOptions.geometry = geometry;
     drawOptions.shader = shader;
@@ -184,4 +227,8 @@ export class MeshletDraws {
 
 function frontOnly(state: State): boolean {
   return state.culling && !state.clockwiseFrontFace;
+}
+
+function leaveMaterial(user: MaterialUser, material: BaseMaterial3D): void {
+  material.users.remove(user);
 }

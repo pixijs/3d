@@ -2,9 +2,9 @@
  * Meshlets: a draw pipe of your own that draws ordinary `Mesh3D`s as meshlets, small patches of 64 triangles each,
  * culled on the GPU and drawn with one indexed draw per material, from an index buffer the GPU fills
  *
- * The view takes a `MeshletPipe` in `pipes`, and every stone whose `renderPipeId` is `'meshlets'` goes to it instead of
- * the engine's mesh pipe. The stones stay plain nodes with a geometry, a material and a transform; only who draws them
- * changes, so the `drawn by` row is a one-line A/B. The pipe picks each stone's level of detail and culls each patch
+ * The view takes a `MeshletPipe` in `pipes`, and every stone made with `renderPipeId: 'meshlets'` goes to it instead
+ * of the engine's mesh pipe. The stones stay plain nodes with a geometry, a material and a transform; only who draws
+ * them changes, so the `drawn by` row is an A/B that makes the same stones for the other pipe. The pipe picks each stone's level of detail and culls each patch
  * against the camera on the GPU, dropping the ones that face away, which a mesh pipe that culls whole meshes can't do.
  * For the mesh pipe, the lesson picks the same levels in JavaScript and swaps each stone's geometry.
  *
@@ -73,25 +73,28 @@ let drawnBy: StonePipe = webgpu ? 'meshlets' : 'mesh';
 app.stage.addChild(view3d);
 
 const placements = layOutRings(RINGS);
-const stones = placements.map(
-  (stone) =>
-    new Mesh3D({
-      geometry: levels[stone.shape][0],
-      material: materials[stone.color],
-      renderPipeId: drawnBy,
-      castShadow: true,
-      position: { x: stone.x, y: 0, z: stone.z },
-      rotation: { x: stone.lean, y: stone.yaw, z: 0 },
-      scale: { x: stone.scale, y: stone.scale, z: stone.scale },
-      parent: view3d.root,
-    }),
-);
+const placedLevels = placements.map((stone) => levels[stone.shape]);
 
+/** Makes every stone at its finest, for the pipe with this id: a node keeps the pipe it was made with */
+function makeStones(pipeId: StonePipe): Mesh3D[] {
+  return placements.map(
+    (stone) =>
+      new Mesh3D({
+        geometry: levels[stone.shape][0],
+        material: materials[stone.color],
+        renderPipeId: pipeId,
+        castShadow: true,
+        position: { x: stone.x, y: 0, z: stone.z },
+        rotation: { x: stone.lean, y: stone.yaw, z: 0 },
+        scale: { x: stone.scale, y: stone.scale, z: stone.scale },
+        parent: view3d.root,
+      }),
+  );
+}
+
+let stones = makeStones(drawnBy);
 // For the mesh pipe, the same levels picked in JavaScript.
-const levelPick = new LevelPick(
-  stones,
-  placements.map((stone) => levels[stone.shape]),
-);
+let levelPick = new LevelPick(stones, placedLevels);
 
 // Past 256 casters the engine fits the shadow box once and warns, so the stage keeps it over the stones instead.
 stage.shadowOverFloor();
@@ -102,15 +105,15 @@ const orbit = new OrbitCamera({ view: view3d, target: { x: 0, y: 0.5, z: 0 }, en
 const visuals = createVisuals({ view3d });
 
 /**
- * Moves every stone to the other pipe: the view detaches each from one and attaches it to the other at once. The
- * meshlet pipe takes each stone at its finest and picks the level itself
+ * Hands the stones to the other pipe. A node's `renderPipeId` is fixed when it is made, so the old stones go, and the
+ * view detaches each from its pipe; the new ones, the same but for the id, attach to the other. The geometries and
+ * materials are shared, so nothing is built again but the nodes
  */
 function drawBy(pipeId: StonePipe): void {
   drawnBy = pipeId;
-  stones.forEach((stone, i) => {
-    if (pipeId === 'meshlets') stone.geometry = levels[placements[i].shape][0];
-    stone.renderPipeId = pipeId;
-  });
+  for (const stone of stones) stone.destroy();
+  stones = makeStones(pipeId);
+  levelPick = new LevelPick(stones, placedLevels);
 }
 
 /**
