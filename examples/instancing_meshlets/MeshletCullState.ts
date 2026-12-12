@@ -96,7 +96,7 @@ export class MeshletCullState {
         : {
             uMeshletVisible: this.visible,
             uMeshletMeshes: store.meshRows!,
-            uMeshletCorners: store.geometries.corners!,
+            uMeshletData: store.geometries.meshletData!,
             uMeshletVertices: store.geometries.vertices!,
           },
     );
@@ -150,7 +150,7 @@ export class MeshletCullState {
     current[7] = buffers.getGPUBuffer(this.visible);
     if (indexPipelines) {
       current[8] = buffers.getGPUBuffer(this.splits!);
-      current[9] = buffers.getGPUBuffer(store.geometries.corners!);
+      current[9] = buffers.getGPUBuffer(store.geometries.meshletData!);
       current[10] = buffers.getGPUBuffer(this.indexGeometry!.indexBuffer);
       current[11] = buffers.getGPUBuffer(this.expandArgs!);
       current[12] = buffers.getGPUBuffer(store.geometries.vertices!);
@@ -196,7 +196,8 @@ export class MeshletCullState {
 
   /** The index dispatches' groups: the index buffer as two bindings, as one binding holds at most 128 MiB */
   private _bindIndex(device: GPUDevice, pipelines: IndexPipelines): void {
-    const [inputs, meshes, , , , , drawArgs, visible, splits, corners, indices, expandArgs, vertices] = this._current;
+    const [inputs, meshes, , , , , drawArgs, visible, splits, meshletData, indices, expandArgs, vertices] =
+      this._current;
     const low = Math.min(indices.size, device.limits.maxStorageBufferBindingSize);
     const entries = (buffers: [number, GPUBuffer, number?, number?][]) =>
       buffers.map(([binding, buffer, offset, size]) => ({ binding, resource: { buffer, offset, size } }));
@@ -217,7 +218,7 @@ export class MeshletCullState {
         [3, inputs],
         [4, splits],
         [5, visible],
-        [6, corners],
+        [6, meshletData],
         [7, meshes],
         [8, vertices],
         [9, indices, 0, low],

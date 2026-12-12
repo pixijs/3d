@@ -9,7 +9,7 @@
 
 import type { ShaderBit } from '@pixi/3d';
 
-import { MESHLET_CORNERS } from './buildMeshlets';
+import { MESHLET_CORNERS, MESHLET_STRIDE, MESHLET_VERTICES } from './buildMeshlets';
 
 /** An item packs a mesh's row and a meshlet's number into one `u32`: the row takes the high 14 bits */
 export const MESH_ROW_SHIFT = 18;
@@ -21,6 +21,8 @@ const MESHLET_WGSL = /* wgsl */ `
 const MESH_ROW_SHIFT: u32 = ${MESH_ROW_SHIFT}u;
 const MESHLET_MASK: u32 = ${MESHLET_MASK}u;
 const MESHLET_CORNERS: u32 = ${MESHLET_CORNERS}u;
+const MESHLET_STRIDE: u32 = ${MESHLET_STRIDE}u;
+const MESHLET_VERTICES: u32 = ${MESHLET_VERTICES}u;
 
 fn meshletNormal(packed: u32) -> vec3<f32> {
   let folded = unpack2x16snorm(packed);
@@ -53,7 +55,7 @@ export const meshletVertexBit: ShaderBit = {
     pipe: {
       uMeshletVisible: { type: 'storage<u32>', visibility: 'vertex' },
       uMeshletMeshes: { type: 'storage<MeshletMesh>', visibility: 'vertex' },
-      uMeshletCorners: { type: 'storage<u32>', visibility: 'vertex' },
+      uMeshletData: { type: 'storage<u32>', visibility: 'vertex' },
       uMeshletVertices: { type: 'storage<vec4<f32>>', visibility: 'vertex' },
     },
   },
@@ -62,7 +64,10 @@ export const meshletVertexBit: ShaderBit = {
       header: MESHLET_WGSL,
       fetch: /* wgsl */ `let item = uMeshletVisible[instanceIndex];
   let meshRow = uMeshletMeshes[item >> MESH_ROW_SHIFT];
-  let stored = uMeshletVertices[uMeshletCorners[(item & MESHLET_MASK) * MESHLET_CORNERS + vertexIndex]];${FETCH_END}`,
+  let base = (item & MESHLET_MASK) * MESHLET_STRIDE;
+  let tri = uMeshletData[base + MESHLET_VERTICES + vertexIndex / 3u];
+  let local = (tri >> ((vertexIndex % 3u) * 8u)) & 0xffu;
+  let stored = uMeshletVertices[uMeshletData[base + local]];${FETCH_END}`,
     },
   },
 };

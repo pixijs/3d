@@ -15,7 +15,7 @@
  * the first 128 MiB and the rest, which holds 349,525 meshlets in the 256 MiB a buffer can take.
  */
 
-import { MESHLET_CORNERS, MESHLET_TRIANGLES } from './buildMeshlets';
+import { MESHLET_CORNERS, MESHLET_STRIDE, MESHLET_TRIANGLES, MESHLET_VERTICES } from './buildMeshlets';
 import { CULL_STRUCT } from './cullShader';
 import { MESH_ROW_SHIFT, MESHLET_MASK } from './meshletBits';
 
@@ -37,6 +37,8 @@ const INDEX_WGSL = /* wgsl */ `
 const MESH_ROW_SHIFT: u32 = ${MESH_ROW_SHIFT}u;
 const MESHLET_MASK: u32 = ${MESHLET_MASK}u;
 const CORNERS: u32 = ${MESHLET_CORNERS}u;
+const MESHLET_STRIDE: u32 = ${MESHLET_STRIDE}u;
+const MESHLET_VERTICES: u32 = ${MESHLET_VERTICES}u;
 const SPLIT_WORDS: u32 = ${SPLIT_WORDS}u;
 const MAX_WORKGROUPS: u32 = ${MAX_WORKGROUPS}u;
 
@@ -51,7 +53,7 @@ struct MeshRow { world: mat4x4<f32>, info: vec4<f32> };
 @group(0) @binding(3) var<uniform> cull: Cull;
 @group(0) @binding(4) var<storage, read_write> splits: array<atomic<u32>>;
 @group(0) @binding(5) var<storage, read> visible: array<u32>;
-@group(0) @binding(6) var<storage, read> corners: array<u32>;
+@group(0) @binding(6) var<storage, read> meshletData: array<u32>;
 @group(0) @binding(7) var<storage, read> meshes: array<MeshRow>;
 @group(0) @binding(8) var<storage, read> vertices: array<vec4<f32>>;
 @group(0) @binding(9) var<storage, read_write> indicesLow: array<u32>;
@@ -131,11 +133,13 @@ fn expandMeshlets(@builtin(workgroup_id) group: vec3<u32>, @builtin(num_workgrou
     }
     let found = workgroupUniformLoad(&meshlet);
     let row = found.z >> MESH_ROW_SHIFT;
-    let corner = (found.z & MESHLET_MASK) * CORNERS + lane * 3u;
-    let a = corners[corner];
-    let b = corners[corner + 1u];
-    let c = corners[corner + 2u];
-    let keep = cull.flags.w == 0u || facesCamera(meshes[row].world, a, b, c);
+    let base = (found.z & MESHLET_MASK) * MESHLET_STRIDE;
+    let tri = meshletData[base + MESHLET_VERTICES + lane];
+    let live = (tri >> 24u) != 0u;
+    let a = meshletData[base + (tri & 0xffu)];
+    let b = meshletData[base + ((tri >> 8u) & 0xffu)];
+    let c = meshletData[base + ((tri >> 16u) & 0xffu)];
+    let keep = live && (cull.flags.w == 0u || facesCamera(meshes[row].world, a, b, c));
 
     var slot = 0u;
     if (keep) { slot = atomicAdd(&keptCount, 1u); }

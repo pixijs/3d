@@ -1,29 +1,38 @@
 /**
- * Geometry in, meshlets out: cuts a geometry into meshlets of 64 triangles on the CPU, once per geometry, with no GPU
- *
- * Each triangle gets the Morton code of its centre in the geometry's box, and the triangles sort by it. Neighbours in
- * Morton order are neighbours in space, so every 64 triangles in that order make a compact patch of the surface.
- * meshoptimizer builds tighter meshlets, but an example imports only the public API, and this is good enough to cull.
+ * Geometry in, meshlets out: groups triangles on the CPU, once per geometry, into patches of at most 64 triangles
+ * and 64 unique vertices, scored by vertex reuse, normal-cone alignment and distance so every patch culls tightly
+ * and fits one vertex per thread in a 64-lane compute workgroup
  */
 
-/** Triangles a meshlet holds. Fixed, so every meshlet draws as one instance of the same vertex count */
+import { buildAdjacency, measureTriangles, packVertices, writeMeshletBounds } from './meshletPack';
+
+/** Maximum triangles a meshlet holds */
 export const MESHLET_TRIANGLES = 64;
-/** Corners a meshlet draws: three a triangle, with no index buffer */
+/** Maximum unique vertices a meshlet holds, matching one compute workgroup lane per vertex */
+export const MESHLET_VERTICES = 64;
+/** Words per meshlet in `Meshlets.data`: 64 global vertex indices followed by 64 packed local triangles */
+export const MESHLET_STRIDE = MESHLET_VERTICES + MESHLET_TRIANGLES;
+/** Corners a meshlet draws in the non-indexed path: three per triangle slot */
 export const MESHLET_CORNERS = MESHLET_TRIANGLES * 3;
 /** Floats a meshlet's bounds take: a sphere, then a cone axis and cutoff */
 export const MESHLET_BOUNDS_FLOATS = 8;
 
-/** Under this, the triangles of a meshlet face too many ways for a cone to cull anything */
-const MIN_CONE_SPREAD = 0.1;
-/** Morton codes interleave 10 bits an axis */
-const MORTON_STEPS = 1023;
+/** Weight on normal alignment when choosing the next triangle, so patches follow smooth faces instead of sharp ridges */
+const CONE_WEIGHT = 3;
+/** Weight on normalised distance from the patch centre, keeping bounding spheres tight */
+const DIST_WEIGHT = 10;
+/** Bit set in a packed triangle word to mark a live triangle; padded slots hold 0 */
+const LIVE_TRIANGLE_BIT = 0x01000000;
 
 /** A geometry cut into meshlets, ready to append to the pipe's buffers */
 export interface Meshlets {
-  /** Four floats a vertex: the position, then the normal packed as two signed 16-bit numbers in the fourth's bits */
+  /** Four floats a vertex: position, then octahedral normal in two signed 16-bit lanes */
   vertices: Float32Array;
-  /** {@link MESHLET_CORNERS} vertex numbers a meshlet, into `vertices`; a short meshlet repeats its last corner */
-  corners: Uint32Array;
+  /**
+   * {@link MESHLET_STRIDE} `u32` words per meshlet: 64 geometry vertex numbers (unused slots repeat the last vertex),
+   * then 64 packed triangles `(a | (b << 8) | (c << 16) | 0x01000000)` with 0 for padded slots
+   */
+  data: Uint32Array;
   /** {@link MESHLET_BOUNDS_FLOATS} a meshlet: the sphere's centre and radius, then the cone's axis and cutoff */
   bounds: Float32Array;
   /** How many meshlets */
@@ -33,7 +42,7 @@ export interface Meshlets {
 }
 
 /**
- * Cuts one geometry into meshlets
+ * Cuts one geometry into cone-aligned meshlets capped at 64 unique vertices and 64 triangles
  * @param positions - Three floats a vertex.
  * @param normals - Three floats a vertex, unit length.
  * @param indices - Three vertex numbers a triangle.
@@ -41,201 +50,141 @@ export interface Meshlets {
 export function buildMeshlets(positions: Float32Array, normals: Float32Array, indices: ArrayLike<number>): Meshlets {
   const vertexCount = positions.length / 3;
   const triangleCount = indices.length / 3;
-  const count = Math.ceil(triangleCount / MESHLET_TRIANGLES);
-  const order = sortByMorton(positions, indices, triangleCount);
-  const corners = new Uint32Array(count * MESHLET_CORNERS);
+  const { data, bounds, count } = clusterTriangles(positions, indices, vertexCount, triangleCount);
 
-  for (let i = 0; i < count * MESHLET_TRIANGLES; i++) {
-    // Past the last triangle, the meshlet repeats its last corner: a triangle with no area draws nothing.
-    const triangle = order[Math.min(i, triangleCount - 1)];
-
-    for (let c = 0; c < 3; c++) {
-      corners[i * 3 + c] = indices[triangle * 3 + (i < triangleCount ? c : 2)];
-    }
-  }
-
-  return {
-    vertices: packVertices(positions, normals, vertexCount),
-    corners,
-    bounds: measureMeshlets(positions, corners, count),
-    count,
-    triangleCount,
-  };
+  return { vertices: packVertices(positions, normals, vertexCount), data, bounds, count, triangleCount };
 }
 
-/** The triangle numbers, in the Morton order of their centres */
-function sortByMorton(positions: Float32Array, indices: ArrayLike<number>, triangleCount: number): Uint32Array {
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
+/** Builds vertex-to-triangle adjacency, grows cone-aligned meshlets and writes each meshlet's sphere and cone */
+function clusterTriangles(pos: Float32Array, idx: ArrayLike<number>, vc: number, tc: number) {
+  const { triC, triN, invDiag } = measureTriangles(pos, idx, tc);
+  const { adjOff, adjTris } = buildAdjacency(idx, vc, tc);
+  let cap = Math.max(16, Math.ceil(tc / 48));
+  let data = new Uint32Array(cap * MESHLET_STRIDE);
+  let bounds = new Float32Array(cap * MESHLET_BOUNDS_FLOATS);
+  let count = 0;
 
-  for (let i = 0; i < positions.length; i++) {
-    min[i % 3] = Math.min(min[i % 3], positions[i]);
-    max[i % 3] = Math.max(max[i % 3], positions[i]);
+  const used = new Uint8Array(tc);
+  const vStamp = new Int32Array(vc);
+  const localSlot = new Uint8Array(vc);
+  const cStamp = new Int32Array(tc);
+  const mTris = new Uint32Array(MESHLET_TRIANGLES);
+  const cand: number[] = [];
+  let nextSeed = 0;
+  let usedTotal = 0;
+
+  while (usedTotal < tc) {
+    if (count === cap) {
+      cap *= 2;
+      data = grow(data, new Uint32Array(cap * MESHLET_STRIDE));
+      bounds = grow(bounds, new Float32Array(cap * MESHLET_BOUNDS_FLOATS));
+    }
+
+    while (nextSeed < tc && used[nextSeed]) nextSeed++;
+    let cur = nextSeed;
+
+    const mId = count + 1;
+    const base = count * MESHLET_STRIDE;
+    let vCount = 0;
+    let tCount = 0;
+    let ax = 0;
+    let ay = 0;
+    let az = 0;
+    let cx = 0;
+    let cy = 0;
+    let cz = 0;
+
+    cand.length = 0;
+    while (tCount < MESHLET_TRIANGLES && usedTotal < tc) {
+      used[cur] = 1;
+      usedTotal++;
+      mTris[tCount] = cur;
+
+      const i0 = idx[cur * 3];
+      const i1 = idx[cur * 3 + 1];
+      const i2 = idx[cur * 3 + 2];
+
+      for (let c = 0; c < 3; c++) {
+        const v = c === 0 ? i0 : c === 1 ? i1 : i2;
+
+        if (vStamp[v] !== mId) {
+          vStamp[v] = mId;
+          localSlot[v] = vCount;
+          data[base + vCount++] = v;
+          for (let p = adjOff[v]; p < adjOff[v + 1]; p++) {
+            const nt = adjTris[p];
+
+            if (!used[nt] && cStamp[nt] !== mId) {
+              cStamp[nt] = mId;
+              cand.push(nt);
+            }
+          }
+        }
+      }
+      data[base + MESHLET_VERTICES + tCount++] =
+        (localSlot[i0] | (localSlot[i1] << 8) | (localSlot[i2] << 16) | LIVE_TRIANGLE_BIT) >>> 0;
+      ax += triN[cur * 3];
+      ay += triN[cur * 3 + 1];
+      az += triN[cur * 3 + 2];
+      cx += triC[cur * 3];
+      cy += triC[cur * 3 + 1];
+      cz += triC[cur * 3 + 2];
+      if (tCount === MESHLET_TRIANGLES || usedTotal >= tc) break;
+
+      const al = Math.hypot(ax, ay, az) || 1;
+      const nax = ax / al;
+      const nay = ay / al;
+      const naz = az / al;
+      const mcx = cx / tCount;
+      const mcy = cy / tCount;
+      const mcz = cz / tCount;
+      let best = -1;
+      let bestIdx = -1;
+      let bestScore = -Infinity;
+
+      for (let j = 0; j < cand.length;) {
+        const t = cand[j];
+
+        if (used[t]) {
+          cand[j] = cand[cand.length - 1];
+          cand.pop();
+          continue;
+        }
+        const sh =
+          (vStamp[idx[t * 3]] === mId ? 1 : 0) +
+          (vStamp[idx[t * 3 + 1]] === mId ? 1 : 0) +
+          (vStamp[idx[t * 3 + 2]] === mId ? 1 : 0);
+
+        if (vCount + 3 - sh <= MESHLET_VERTICES) {
+          const ndot = nax * triN[t * 3] + nay * triN[t * 3 + 1] + naz * triN[t * 3 + 2];
+          const dist = Math.hypot(triC[t * 3] - mcx, triC[t * 3 + 1] - mcy, triC[t * 3 + 2] - mcz);
+          const score = sh + CONE_WEIGHT * ndot - dist * DIST_WEIGHT * invDiag;
+
+          if (score > bestScore) {
+            bestScore = score;
+            best = t;
+            bestIdx = j;
+          }
+        }
+        j++;
+      }
+      if (best < 0) break;
+      cur = best;
+      cand[bestIdx] = cand[cand.length - 1];
+      cand.pop();
+    }
+
+    const lastVertex = data[base + vCount - 1];
+
+    for (let v = vCount; v < MESHLET_VERTICES; v++) data[base + v] = lastVertex;
+    writeMeshletBounds(bounds, count++, pos, data, base, vCount, mTris, tCount, triN, ax, ay, az);
   }
 
-  const codes = new Uint32Array(triangleCount);
-  const order = new Uint32Array(triangleCount);
-  const cell = [0, 0, 0];
-
-  for (let t = 0; t < triangleCount; t++) {
-    for (let axis = 0; axis < 3; axis++) {
-      const centre =
-        (positions[indices[t * 3] * 3 + axis] +
-          positions[indices[t * 3 + 1] * 3 + axis] +
-          positions[indices[t * 3 + 2] * 3 + axis]) /
-        3;
-
-      cell[axis] = Math.round(((centre - min[axis]) / Math.max(max[axis] - min[axis], 1e-6)) * MORTON_STEPS);
-    }
-    codes[t] = (spreadBits(cell[0]) | (spreadBits(cell[1]) << 1) | (spreadBits(cell[2]) << 2)) >>> 0;
-    order[t] = t;
-  }
-
-  return order.sort((a, b) => codes[a] - codes[b]);
+  return { data: data.slice(0, count * MESHLET_STRIDE), bounds: bounds.slice(0, count * MESHLET_BOUNDS_FLOATS), count };
 }
 
-/** Puts two zero bits after each of a 10-bit number's bits, so three of them interleave into one Morton code */
-function spreadBits(value: number): number {
-  let x = value & 0x3ff;
+function grow<T extends Float32Array | Uint32Array>(source: T, next: T): T {
+  next.set(source);
 
-  x = (x | (x << 16)) & 0x030000ff;
-  x = (x | (x << 8)) & 0x0300f00f;
-  x = (x | (x << 4)) & 0x030c30c3;
-  x = (x | (x << 2)) & 0x09249249;
-
-  return x;
-}
-
-/**
- * Four floats a vertex. The normal is octahedral-encoded into two signed 16-bit numbers, written through a `u32` view
- * of the same memory so no float conversion touches the bits; `meshletNormal` in the vertex stage undoes it
- */
-function packVertices(positions: Float32Array, normals: Float32Array, vertexCount: number): Float32Array {
-  const vertices = new Float32Array(vertexCount * 4);
-  const words = new Uint32Array(vertices.buffer);
-
-  for (let v = 0; v < vertexCount; v++) {
-    const x = normals[v * 3];
-    const y = normals[v * 3 + 1];
-    const z = normals[v * 3 + 2];
-    const sum = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1;
-    let u = x / sum;
-    let w = y / sum;
-
-    // The lower half folds out over the corners of the square.
-    if (z < 0) {
-      const foldedU = (1 - Math.abs(w)) * (u >= 0 ? 1 : -1);
-
-      w = (1 - Math.abs(u)) * (w >= 0 ? 1 : -1);
-      u = foldedU;
-    }
-
-    vertices[v * 4] = positions[v * 3];
-    vertices[v * 4 + 1] = positions[v * 3 + 1];
-    vertices[v * 4 + 2] = positions[v * 3 + 2];
-    words[v * 4 + 3] = ((toSnorm16(w) << 16) | toSnorm16(u)) >>> 0;
-  }
-
-  return vertices;
-}
-
-/** -1 to 1 as WGSL's `unpack2x16snorm` reads it back */
-function toSnorm16(value: number): number {
-  return Math.round(Math.max(-1, Math.min(1, value)) * 32767) & 0xffff;
-}
-
-/**
- * Each meshlet's sphere and cone, as meshoptimizer names them. The sphere is the centre of the corners' box and the
- * furthest corner from it. The cone's axis is the normalised sum of the triangles' facing; with `d` the smallest dot of
- * the axis with any of them, the cutoff is `sqrt(1 - d * d)`, or 1, which never culls, when they spread too wide
- */
-function measureMeshlets(positions: Float32Array, corners: Uint32Array, count: number): Float32Array {
-  const bounds = new Float32Array(count * MESHLET_BOUNDS_FLOATS);
-  const facings = new Float32Array(MESHLET_TRIANGLES * 3);
-
-  for (let m = 0; m < count; m++) {
-    const first = m * MESHLET_CORNERS;
-    let minX = Infinity;
-    let minY = Infinity;
-    let minZ = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    let maxZ = -Infinity;
-
-    for (let c = 0; c < MESHLET_CORNERS; c++) {
-      const p = corners[first + c] * 3;
-
-      minX = Math.min(minX, positions[p]);
-      minY = Math.min(minY, positions[p + 1]);
-      minZ = Math.min(minZ, positions[p + 2]);
-      maxX = Math.max(maxX, positions[p]);
-      maxY = Math.max(maxY, positions[p + 1]);
-      maxZ = Math.max(maxZ, positions[p + 2]);
-    }
-
-    const cx = (minX + maxX) / 2;
-    const cy = (minY + maxY) / 2;
-    const cz = (minZ + maxZ) / 2;
-    let radius = 0;
-
-    for (let c = 0; c < MESHLET_CORNERS; c++) {
-      const p = corners[first + c] * 3;
-
-      radius = Math.max(radius, Math.hypot(positions[p] - cx, positions[p + 1] - cy, positions[p + 2] - cz));
-    }
-
-    let axisX = 0;
-    let axisY = 0;
-    let axisZ = 0;
-    let faced = 0;
-
-    for (let t = 0; t < MESHLET_TRIANGLES; t++) {
-      const a = corners[first + t * 3] * 3;
-      const b = corners[first + t * 3 + 1] * 3;
-      const c = corners[first + t * 3 + 2] * 3;
-      const abX = positions[b] - positions[a];
-      const abY = positions[b + 1] - positions[a + 1];
-      const abZ = positions[b + 2] - positions[a + 2];
-      const acX = positions[c] - positions[a];
-      const acY = positions[c + 1] - positions[a + 1];
-      const acZ = positions[c + 2] - positions[a + 2];
-      const nX = abY * acZ - abZ * acY;
-      const nY = abZ * acX - abX * acZ;
-      const nZ = abX * acY - abY * acX;
-      const length = Math.hypot(nX, nY, nZ);
-
-      // A repeated corner, or a sliver, faces no way.
-      if (length < 1e-12) continue;
-      facings[faced * 3] = nX / length;
-      facings[faced * 3 + 1] = nY / length;
-      facings[faced * 3 + 2] = nZ / length;
-      axisX += facings[faced * 3];
-      axisY += facings[faced * 3 + 1];
-      axisZ += facings[faced * 3 + 2];
-      faced++;
-    }
-
-    const axisLength = Math.hypot(axisX, axisY, axisZ) || 1;
-    let spread = 1;
-
-    axisX /= axisLength;
-    axisY /= axisLength;
-    axisZ /= axisLength;
-    for (let t = 0; t < faced; t++) {
-      spread = Math.min(spread, axisX * facings[t * 3] + axisY * facings[t * 3 + 1] + axisZ * facings[t * 3 + 2]);
-    }
-
-    const o = m * MESHLET_BOUNDS_FLOATS;
-
-    bounds[o] = cx;
-    bounds[o + 1] = cy;
-    bounds[o + 2] = cz;
-    bounds[o + 3] = radius;
-    bounds[o + 4] = axisX;
-    bounds[o + 5] = axisY;
-    bounds[o + 6] = axisZ;
-    bounds[o + 7] = spread < MIN_CONE_SPREAD ? 1 : Math.sqrt(1 - spread * spread);
-  }
-
-  return bounds;
+  return next;
 }
