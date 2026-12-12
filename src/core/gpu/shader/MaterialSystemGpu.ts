@@ -624,7 +624,8 @@ export class MaterialSystemGpu {
     const normalTexture = material.textures.normal;
     const hasTangent = !!inputs?.tangent;
 
-    const normalHasUvs = !!inputs?.uv || (!!inputs?.uv1 && uvSets[material._slotByName.normal] === 1);
+    const normalHasUvs =
+      !!inputs?.uv || !!inputs?.pipeUv || (!!inputs?.uv1 && uvSets[material._slotByName.normal] === 1);
     if (normalTexture && normalTexture !== NORMAL_MAP && normalHasUvs) {
       bitsGpu.push(hasTangent ? tangentNormalMappingBit : normalMappingBit);
     }

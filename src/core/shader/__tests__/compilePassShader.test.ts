@@ -53,20 +53,31 @@ const quadBit: ShaderBit = {
   },
 };
 
+const quadOwnUvBit: ShaderBit = {
+  name: 'compilePassShaderTestQuadOwnUv',
+  attributes: { aQuadUV: 'float32x2' },
+  gpu: { vertex: { fetch: 'uv = input.aQuadUV;' } },
+  gl: { vertex: { fetch: 'uv = aQuadUV;' } },
+};
+
 const quadBits = [quadBit];
 const quadInputs: MaterialShaderInputs = { normal: true, uv: 'float32x2' };
+const ownUvBits = [quadBit, quadOwnUvBit];
+const ownUvInputs: MaterialShaderInputs = { normal: true, pipeUv: true };
 
 class MaterialQuadPipe implements DrawPipe {
   public readonly modes = DrawModeBit.SHADED | DrawModeBit.DEPTH;
   public enabled = true;
   public castsShadow = false;
   public form: MaterialShaderForm = 'direct';
+  public ownUv = false;
 
   private readonly _geometry = new Geometry({
     attributes: {
       aPosition: { buffer: POSITIONS, format: 'float32x3' },
       aNormal: { buffer: NORMALS, format: 'float32x3' },
       aUV: { buffer: UVS, format: 'float32x2' },
+      aQuadUV: { buffer: UVS, format: 'float32x2' },
     },
     indexBuffer: INDICES,
   });
@@ -78,7 +89,7 @@ class MaterialQuadPipe implements DrawPipe {
 
   private readonly _bindGroup = new BindGroup({ pipe: this._uniforms });
 
-  private _shaders: Partial<Record<MaterialShaderForm | 'shadow', Shader>> = {};
+  private _shaders: Partial<Record<MaterialShaderForm | 'shadow' | 'ownUv', Shader>> = {};
 
   constructor(private readonly _material: BaseMaterial3D) {}
 
@@ -100,12 +111,13 @@ class MaterialQuadPipe implements DrawPipe {
     const view3d = session.view3d;
     const pass = view3d.passByBit[options.passBit];
     const inShadowMap = options.passBit === RenderPassBit.SHADOW;
-    const shader = (this._shaders[inShadowMap ? 'shadow' : this.form] ??= materialSystem.compilePassShader(
+    const key = inShadowMap ? 'shadow' : this.ownUv ? 'ownUv' : this.form;
+    const shader = (this._shaders[key] ??= materialSystem.compilePassShader(
       material,
       pass,
       view3d,
-      quadBits,
-      { inputs: quadInputs, form: this.form },
+      this.ownUv ? ownUvBits : quadBits,
+      { inputs: this.ownUv ? ownUvInputs : quadInputs, form: this.form },
     ).shader);
 
     if (this.form === 'direct') materialSystem.bindMaterial(shader, material);
@@ -125,6 +137,18 @@ function checkerTexture(): Texture {
   return new Texture({
     source: new BufferImageSource({
       resource: new Uint8Array([255, 255, 255, 255, 255, 64, 64, 255, 64, 255, 64, 255, 64, 64, 255, 255]),
+      width: 2,
+      height: 2,
+      format: 'rgba8unorm',
+      scaleMode: 'nearest',
+    }),
+  });
+}
+
+function bumpTexture(): Texture {
+  return new Texture({
+    source: new BufferImageSource({
+      resource: new Uint8Array([230, 128, 200, 255, 26, 128, 200, 255, 128, 230, 200, 255, 128, 26, 200, 255]),
       width: 2,
       height: 2,
       format: 'rgba8unorm',
@@ -212,6 +236,58 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         view3d.destroy({ children: true, geometry: true, material: true });
         pipeMaterial.destroy();
         texture.destroy(true);
+      } finally {
+        app.destroy();
+      }
+    });
+
+    it('reads a normal map at the uv a pipe sets itself, when its inputs say `pipeUv`', async () => {
+      const app = await getApp<Renderer>({
+        id: `compile-pass-shader-pipe-uv-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE },
+      });
+
+      try {
+        const bumps = bumpTexture();
+        const options = { baseColor: 0xc08040, roughness: 0.4, normalTexture: bumps };
+        const pipeMaterial = new Material3D(options);
+        const meshMaterial = new Material3D(options);
+        const flatMaterial = new Material3D({ baseColor: 0xc08040, roughness: 0.4 });
+        const pipe = new MaterialQuadPipe(pipeMaterial);
+        const view3d = new View3D({ width: SIZE, height: SIZE, pipes: [pipe] });
+        const mesh = new Mesh3D({
+          geometry: new Geometry3D({
+            positions: new Float32Array(POSITIONS),
+            normals: new Float32Array(NORMALS),
+            uvs: new Float32Array(UVS),
+            indices: new Uint16Array(INDICES),
+          }),
+          material: meshMaterial,
+        });
+
+        pipe.ownUv = true;
+        mesh.rotation.y = TILT;
+        view3d.root.addChild(mesh, new AmbientLight({ intensity: 0.5 }), new DirectionalLight({ intensity: 3 }));
+        view3d.camera.position.set(0, 0, 4);
+        app.stage.addChild(view3d);
+
+        mesh.visible = false;
+        const fromPipe = (await renderFrame(app)).slice();
+
+        pipe.enabled = false;
+        mesh.visible = true;
+        const fromMesh = (await renderFrame(app)).slice();
+
+        mesh.material = flatMaterial;
+        const flat = (await renderFrame(app)).slice();
+
+        expect(worstDifference(fromMesh, flat), 'the normal map shows on the mesh').toBeGreaterThan(20);
+        expect(worstDifference(fromPipe, fromMesh), 'and the same on the pipe').toBeLessThanOrEqual(1);
+
+        view3d.destroy({ children: true, geometry: true, material: true });
+        pipeMaterial.destroy();
+        meshMaterial.destroy();
+        bumps.destroy(true);
       } finally {
         app.destroy();
       }

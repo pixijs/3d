@@ -14,8 +14,13 @@ import type { ShaderBit } from './ShaderBit';
 export interface MaterialShaderInputs {
   /** Whether the geometry has `aNormal`, read into `normal` */
   normal?: boolean;
-  /** The format of the geometry's `aUV`, read into `uv`; a normal map is read only with it */
+  /** The format of the geometry's `aUV`, read into `uv`; a normal map is read only with it or with `pipeUv` */
   uv?: VertexFormat;
+  /**
+   * Whether the pipe's own vertex stage sets `uv`, as a pipe that reads its vertices from a buffer of its own does, so
+   * a normal map is read as it is with `uv`. Leave `uv` out with it
+   */
+  pipeUv?: boolean;
   /**
    * The format of the geometry's `aUV1`, the second UV set, read into `vUV1` when a texture of the material samples
    * that set; a normal map on that set is read with it too
