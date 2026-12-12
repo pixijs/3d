@@ -74,13 +74,17 @@ function emitAttributesWgsl(attributes: Record<string, VertexFormat>): string {
   return out.join('\n');
 }
 
-/** @internal */
+/**
+ * `vertexAttributesParam` is the material template's `input` parameter, left out with no attributes since WGSL has
+ * no empty struct
+ * @internal
+ */
 export const wgslAttributesPlugin: ShaderCompilerPlugin = {
   collectData(context) {
     context.data.attributes = collectAttributes(context.bits);
   },
   injectCode(context) {
     const attributesSource = emitAttributesWgsl(context.data.attributes!);
-    return { header: attributesSource };
+    return { header: attributesSource, vertexAttributesParam: attributesSource && 'input: VertexInput,' };
   },
 };

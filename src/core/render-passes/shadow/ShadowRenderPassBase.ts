@@ -1,4 +1,4 @@
-import { Point } from 'pixi.js';
+import { Point, uid } from 'pixi.js';
 import type { RenderTarget, TextureSource } from 'pixi.js';
 
 import { Matrix4 } from '../../../math/matrix/Matrix4';
@@ -10,9 +10,10 @@ import type { View3D } from '../../../scene/View3D';
 import { warnOnce } from '../../../utils/warnOnce';
 import { CameraData } from '../../CameraData';
 import { DrawModeBit } from '../../DrawPipe';
-import type { PipeDraw } from '../../DrawPipe';
+import type { PipeDrawOptions } from '../../DrawPipe';
 import type { PassBuilder } from '../../render-graph/PassBuilder';
 import type { DepthHandle } from '../../render-graph/ResourceHandle';
+import type { TextureBinding } from '../../render-graph/TextureBinding';
 import { DEPTH_EMPTY } from '../../textures/DefaultTextures';
 import type { View3DPipe } from '../../View3DPipe';
 import { RenderPass } from '../RenderPass';
@@ -40,6 +41,10 @@ const tempEye = new Vector3();
 const tempFrameSize = new Point();
 
 const _scratchVec = new Vector3();
+
+/** Where the far and near planes start in `Frustum.planesData`, in `Frustum.getPlane` order */
+const FAR_PLANE_OFFSET = 16;
+const NEAR_PLANE_OFFSET = 20;
 
 const DEFAULT_SHADOW_BIAS = 0.001;
 /** Default `shadow.normalBias` of a spot light, which `LightShadow.normalBias` in `Light.ts` states */
@@ -96,22 +101,25 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
    */
   public targetVersion = 0;
 
-  /** Kept so `unload`, which runs outside a frame, can unbind the map it frees */
+  /** Kept so `unload`, `destroy` and `releaseShadow`, which run outside a frame, reach the view */
   private _view3d: View3D | null = null;
 
   /** Refilled per cascade, so a frame allocates none */
-  protected readonly _draw: PipeDraw = {
+  protected readonly _drawOptions: PipeDrawOptions = {
     passBit: this.bit,
     mode: DrawModeBit.DEPTH,
     cameraData: null!,
     cullFrustum: null!,
-    owner: null!,
+    passUid: -1,
     sort: 'key',
-    cache: true,
+    cacheable: true,
   };
 
   /** The graph's handle on the shadow map, imported in `createDefaultGraph3D` */
   public readonly shadowMapHandle: DepthHandle;
+
+  /** The view's global shadow-map slot, taken in `setup` */
+  protected _shadowMapBinding!: TextureBinding;
 
   constructor(options: ShadowRenderPassBaseOptions) {
     super(options);
@@ -150,7 +158,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
   }
 
   /**
-   * Start-of-frame bookkeeping; the lighting system calls it every frame, even when the pass is
+   * Start-of-frame bookkeeping; `prepareLights` calls it every frame, even when the pass is
    * skipped, and nothing is bound yet, so a new `shadowQuality` can free the map here
    */
   public beginFrame(view3d: View3D): void {
@@ -161,9 +169,56 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
     view3d._shadowDataList.reset();
   }
 
-  /** Frees the shadow map; the next frame that needs shadows makes it again and every light re-renders */
+  /**
+   * Frees the shadow map and every light's cascades; the next frame that needs shadows makes them again and every
+   * light re-renders
+   */
   public unload(): void {
+    this._releaseAllShadows();
     this._releaseTarget();
+  }
+
+  /** Frees a light's cascades and drops its shadow data; the view calls it when the light leaves */
+  public releaseShadow(light: Light): void {
+    if (!light._gpuShadowData) return;
+
+    this._releaseShadowCascades(light._gpuShadowData, 0);
+    light._gpuShadowData = null;
+  }
+
+  /**
+   * Frees the cascades from `first` up: their camera buffers, which pixi's GC skips on WebGPU, and, through
+   * `releasePass` on the view's pipes, what each pipe keeps for them, such as the mesh pipe's cull
+   */
+  private _releaseShadowCascades(data: ShadowData, first: number): void {
+    const cascades = data.cascades;
+    if (!cascades || cascades.length <= first) return;
+
+    const pipes = this._view3d?._pipes;
+    for (let i = first; i < cascades.length; i++) {
+      const slot = cascades[i];
+      if (!slot) continue;
+
+      slot.cameraData.destroy();
+      if (!pipes) continue;
+      for (let p = 0; p < pipes.length; p++) pipes[p].releasePass?.(slot.uid);
+    }
+
+    cascades.length = first;
+  }
+
+  /**
+   * Calls `releaseShadow` and then `refreshShadows()` on each of the view's lights, since a light's new data starts
+   * current and a slow update rate would otherwise skip its redraw
+   */
+  private _releaseAllShadows(): void {
+    const lights = this._view3d?.lights;
+    if (!lights) return;
+
+    for (let i = 0; i < lights.length; i++) {
+      this.releaseShadow(lights[i]);
+      lights[i].refreshShadows();
+    }
   }
 
   /**
@@ -189,7 +244,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
    * change; it compares with the slot itself, since the view can re-create its global group
    */
   protected _bindShadowSource(view3d: View3D, source: TextureSource): void {
-    const { group, slot } = view3d._graph.globalTextureBindings.shadowMap;
+    const { group, slot } = this._shadowMapBinding;
     if (group.getResource(slot) === source) return;
 
     group.setResource(source, slot);
@@ -199,6 +254,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
   /** Declares the shadow map as a produce, so the graph binds no target and the pass binds its own layers */
   public override setup(b: PassBuilder): void {
     b.produce(this.shadowMapHandle);
+    this._shadowMapBinding = b.globalTextureBindings.shadowMap;
   }
 
   /** Skips the frame when no light can cast or no pipe has anything in the shadow pass, hidden or not */
@@ -217,11 +273,11 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
     if (this._hasCastersFrame === this._frameCount) return this._hasCastersValue;
     this._hasCastersFrame = this._frameCount;
 
-    const pipes = view3d._pipes;
+    const pipes = view3d._pipesByMode[this._drawOptions.mode];
     let hasCasters = false;
 
     for (let i = 0; i < pipes.length && !hasCasters; i++) {
-      hasCasters = (pipes[i].modes & this._draw.mode) !== 0 && pipes[i].hasDraws(this.bit);
+      hasCasters = pipes[i].hasDraws(this.bit);
     }
 
     this._hasCastersValue = hasCasters;
@@ -250,8 +306,10 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
     const cascades = (this.getShadowGPUData(light).cascades ??= []);
 
     return (cascades[cascadeIndex] ??= {
+      uid: uid('passUid'),
       cameraData: new CameraData(),
       bias: 0,
+      biasScale: 1,
       normalBias: 0,
       mapSize: 0,
       cascadeCount: 0,
@@ -261,8 +319,10 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
   }
 
   /**
-   * Writes a fitted cascade's matrices and cull volume into its camera data, so a cascade throttled
-   * off later frames keeps a frustum that matches its frozen matrices
+   * Writes a fitted cascade's matrices and cull volume into its camera data, so a cascade throttled off later frames
+   * keeps a frustum that matches its frozen matrices. An orthographic map culls with its far plane in place of its near
+   * plane, since `shadowDepthClampBit` draws casters past the near plane. A plane with a zero normal in its place turns
+   * into NaN in `transformFrustumToBatch`
    */
   protected _commitCascadeCamera(slot: CascadeSlot, view: Matrix4, projection: Matrix4, mapSize: number): void {
     tempEyeMatrix.getInverse(view);
@@ -273,6 +333,10 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
     tempFrameSize.set(mapSize, mapSize);
     cameraData.set(tempEye, view, projection, tempFrameSize);
     cameraData.frustum.setFromProjectionMatrix(cameraData.viewProjection);
+
+    if (projection.elements[15] === 1) {
+      cameraData.frustum.planesData.copyWithin(NEAR_PLANE_OFFSET, FAR_PLANE_OFFSET, FAR_PLANE_OFFSET + 4);
+    }
   }
 
   /**
@@ -285,6 +349,8 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
     const camera = view3d.camera;
     const shadowData = this.getShadowGPUData(light);
     const { inverseLightMatrix, lightProjectionMatrix } = shadowData;
+
+    this._releaseShadowCascades(shadowData, cascadeCountFor(light));
     const targetStale = shadowData.targetVersion !== this.targetVersion;
     const mapSize = SHADOW_QUALITY_SIZE[this._quality];
     const forceUpdate = light._shadowRefreshRequested;
@@ -304,14 +370,20 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
           const bounds = light.shadow.bounds ?? this._resolveAutoShadowBounds(light, view3d, mapSize);
           if (bounds !== undefined && !bounds.isEmpty()) {
             inverseLightMatrix.getInverse(light.worldTransform);
-            computeFixedBoxMatrix(bounds, inverseLightMatrix, lightProjectionMatrix, mapSize, this._applyZRangeFix);
+            slot.biasScale = computeFixedBoxMatrix(
+              bounds,
+              inverseLightMatrix,
+              lightProjectionMatrix,
+              mapSize,
+              this._applyZRangeFix,
+            );
             this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix, mapSize);
             slot.normalBias = this._resolveNormalBias(light, lightProjectionMatrix, mapSize);
           }
         }
       }
 
-      slot.bias = bias;
+      slot.bias = bias * slot.biasScale;
       slot.mapSize = mapSize;
       slot.cascadeCount = 0;
       slot.splits = null;
@@ -339,12 +411,19 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
 
       if (!renderSkip) {
         const splitNear = c === 0 ? camera.near : splits[c - 1];
-        computeCascadeMatrix(camera, splitNear, splits[c], lightProjectionMatrix, mapSize, this._applyZRangeFix);
+        slot.biasScale = computeCascadeMatrix(
+          camera,
+          splitNear,
+          splits[c],
+          lightProjectionMatrix,
+          mapSize,
+          this._applyZRangeFix,
+        );
         this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix, mapSize);
         slot.normalBias = this._resolveNormalBias(light, lightProjectionMatrix, mapSize);
       }
 
-      slot.bias = bias;
+      slot.bias = bias * slot.biasScale;
       slot.mapSize = mapSize;
       slot.cascadeCount = c === 0 && cascadeCount > 1 ? cascadeCount : 0;
       if (c > 0) slot.splits = null;
@@ -391,11 +470,11 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
   }
 
   private _countSceneCasters(view3d: View3D): number {
-    const pipes = view3d._pipes;
+    const pipes = view3d._pipesByMode[this._drawOptions.mode];
     let count = 0;
 
     for (let i = 0; i < pipes.length; i++) {
-      if (pipes[i].modes & this._draw.mode) count += pipes[i].renderableCount?.(this.bit) ?? 0;
+      count += pipes[i].renderableCount?.(this.bit) ?? 0;
     }
 
     return count;
@@ -407,10 +486,10 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
     this._sceneBoundsFrame = this._frameCount;
 
     const box = this._sceneCasterBounds.makeEmpty();
-    const pipes = view3d._pipes;
+    const pipes = view3d._pipesByMode[this._drawOptions.mode];
 
     for (let i = 0; i < pipes.length; i++) {
-      if (pipes[i].modes & this._draw.mode) pipes[i].renderableBounds?.(this.bit, box);
+      pipes[i].renderableBounds?.(this.bit, box);
     }
 
     return box;
@@ -434,7 +513,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
 
   /**
    * Claims a light's shadow slots, fits it, and adds its slots to the view's shadow list; the
-   * lighting systems' one entry point, so they never track shadow state
+   * one entry point for `prepareLights`, so it never tracks shadow state
    */
   public prepareShadow(light: Light, view3d: View3D): void {
     const list = view3d._shadowDataList;
@@ -475,6 +554,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
     if (this._destroyed) return;
     this._destroyed = true;
 
+    this._releaseAllShadows();
     this._view3d = null;
     this._releaseTarget();
 

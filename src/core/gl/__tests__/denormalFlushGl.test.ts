@@ -2,7 +2,6 @@ import { getApp, readCanvasPixels } from '@test-utils';
 import type { WebGLRenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import { MERGE_THRESHOLD } from '~/core/batcher/batchConstants';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { integerFieldsBit } from '~/core/shader/__tests__/integerFieldsBit';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
@@ -10,6 +9,7 @@ import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Geometry3D } from '~/geometry/Geometry3D';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
+import { MERGE_THRESHOLD } from '~/pipes/mesh/batch/batchConstants';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
 

@@ -1,5 +1,5 @@
 import type { RenderGraph } from '../../core/render-graph/RenderGraph';
-import { ForwardRenderPass } from '../../core/render-passes/ForwardRenderPass';
+import { ShadedRenderPass } from '../../core/render-passes/ShadedRenderPass';
 import type { ShaderBitLevel } from '../../core/shader/ShaderBit';
 import type { PassDescriptorOptions } from '../../materials/PassDescriptor';
 import type { Camera3D } from '../../scene/cameras/Camera3D';
@@ -36,7 +36,7 @@ export interface MeshPassOptions extends Pass3DOptions {
   /** How much of each material's shader the pass draws it with; see {@link RenderPassOptions#level} */
   level?: ShaderBitLevel;
   /**
-   * Draw order; {@link ForwardRenderPassOptions#sort} has the choices
+   * Draw order; {@link ShadedRenderPassOptions#sort} has the choices
    * @default 'key'
    */
   sort?: 'key' | 'distance';
@@ -93,7 +93,7 @@ export class MeshPass extends Pass3D {
   public build(graph: RenderGraph, ctx: PassContext): void {
     const options = this._options;
     graph.addPass(
-      new ForwardRenderPass({
+      new ShadedRenderPass({
         renderer: ctx.renderer,
         name: options.name,
         description: options.description,

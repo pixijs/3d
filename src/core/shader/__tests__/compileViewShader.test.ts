@@ -4,11 +4,11 @@ import type { Renderer, Shader } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { DrawModeBit } from '~/core/DrawPipe';
-import type { DrawPipe, PipeDraw } from '~/core/DrawPipe';
+import type { DrawPipe, PipeDrawOptions } from '~/core/DrawPipe';
 import type { RenderGraph } from '~/core/render-graph/RenderGraph';
-import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { RenderSession } from '~/core/render-passes/RenderSession';
+import { ShadedRenderPass } from '~/core/render-passes/ShadedRenderPass';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
 import type { ShaderBitTemplate } from '~/core/shader/ShaderBitTemplate';
 import { Pass3D } from '~/post-processing/Pass3D';
@@ -63,7 +63,7 @@ class FeedPass extends Pass3D {
   }
 
   public build(graph: RenderGraph, ctx: PassContext): void {
-    graph.addPass(new ForwardRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera }));
+    graph.addPass(new ShadedRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera }));
   }
 }
 
@@ -90,13 +90,13 @@ class CompiledTrianglePipe implements DrawPipe {
     return passBit === RenderPassBit.OPAQUE;
   }
 
-  public draw(draw: PipeDraw, session: RenderSession): void {
-    if (draw.passBit !== RenderPassBit.OPAQUE) return;
+  public draw(options: PipeDrawOptions, session: RenderSession): void {
+    if (options.passBit !== RenderPassBit.OPAQUE) return;
 
     const shader = (this._shader ??= session.renderer.material3d.compileViewShader([triangleBit], triangleTemplate));
 
     shader.groups[0] = session.globalBindGroup;
-    shader.groups[1] = draw.cameraData.bindGroup;
+    shader.groups[1] = options.cameraData.bindGroup;
     shader.groups[2] = this._bindGroup;
     session.renderer.encoder.draw({ geometry: this._geometry, shader, state: this._state });
   }

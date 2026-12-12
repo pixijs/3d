@@ -2,15 +2,15 @@ import { definedProps, RendererType, UniformGroup } from 'pixi.js';
 import type { Geometry, Shader, State, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import { DrawModeBit } from '../../core/DrawPipe';
-import type { DrawPipe, PipeDraw } from '../../core/DrawPipe';
+import type { DrawPipe, PipeDrawOptions } from '../../core/DrawPipe';
 import { RenderPassBit } from '../../core/render-passes/RenderPass';
 import type { RenderSession } from '../../core/render-passes/RenderSession';
 import { stateFor3D } from '../../materials/BaseMaterial3D';
-import type { BaseMaterial3D } from '../../materials/BaseMaterial3D';
+import type { BaseMaterial3D, MaterialUser } from '../../materials/BaseMaterial3D';
 import { Box } from '../../math/shapes/Box';
+import { GrassAdaptorGl } from './GrassAdaptorGl';
+import { GrassAdaptorGpu } from './GrassAdaptorGpu';
 import { GRASS_COVERAGE, GRASS_GUST, GRASS_LEAN, grassInputs } from './grassBits';
-import { GrassDrawGl } from './GrassDrawGl';
-import { GrassDrawGpu } from './GrassDrawGpu';
 import { buildGrassBlades, createGrassBladeGeometry, layOutGrassField } from './grassField';
 import type { GrassCullInput, GrassField } from './grassField';
 
@@ -173,7 +173,7 @@ export interface GrassPipeOptions {
  * @category extras:grass
  * @standard
  */
-export class GrassPipe implements DrawPipe {
+export class GrassPipe implements DrawPipe, MaterialUser {
   /**
    * Defaults for every new `GrassPipe`; an option passed as `undefined` keeps its default
    * @example
@@ -272,8 +272,8 @@ export class GrassPipe implements DrawPipe {
     patchRadius: 0,
   };
   /** One per renderer it draws with, made by `init` and freed by `unload` */
-  private _gpu: GrassDrawGpu | null = null;
-  private _gl: GrassDrawGl | null = null;
+  private _gpu: GrassAdaptorGpu | null = null;
+  private _gl: GrassAdaptorGl | null = null;
   private _shaders: Partial<Record<number, Shader>> = {};
   private _drawCallCount = 0;
 
@@ -307,7 +307,7 @@ export class GrassPipe implements DrawPipe {
     this._bladeWidth = bladeWidth;
     this._uniforms = new UniformGroup({
       uGrassWind: { value: new Float32Array(4), type: 'vec4<f32>' },
-      uGrassBlade: {
+      uGrassLayout: {
         value: new Float32Array([
           this._field.bladesPerPatch,
           this._field.bladesPerChunk,
@@ -341,10 +341,11 @@ export class GrassPipe implements DrawPipe {
   public init(renderer: WebGLRenderer | WebGPURenderer): void {
     const blades = this._blades!;
 
-    this.material._users.add(this);
+    this.material.users.add(this);
+    renderer.material3d.materialStoreBuffer.register(this.material);
 
     if (renderer.type === RendererType.WEBGPU) {
-      this._gpu = new GrassDrawGpu(
+      this._gpu = new GrassAdaptorGpu(
         renderer as WebGPURenderer,
         this._field,
         blades,
@@ -353,23 +354,22 @@ export class GrassPipe implements DrawPipe {
         this._indexCount,
       );
     } else {
-      this._gl = new GrassDrawGl(renderer as WebGLRenderer, this._field, blades, this._uniforms, this._geometry);
+      this._gl = new GrassAdaptorGl(renderer as WebGLRenderer, this._field, blades, this._uniforms, this._geometry);
     }
   }
 
   /** @ignore */
   public update(): void {
-    const wind = this.wind.direction;
-    const length = Math.hypot(wind[0], wind[2]) || 1;
+    const direction = this.wind.direction;
+    const length = Math.hypot(direction[0], direction[2]) || 1;
     const value = this._uniforms.uniforms.uGrassWind as Float32Array;
 
-    value[0] = wind[0] / length;
-    value[1] = wind[2] / length;
+    value[0] = direction[0] / length;
+    value[1] = direction[2] / length;
     value[2] = this.wind.strength;
     value[3] = this.time;
-    (this._uniforms.uniforms.uGrassBlade as Float32Array)[3] = this._thinDistance();
+    (this._uniforms.uniforms.uGrassLayout as Float32Array)[3] = this._clampedThinDistance();
     this._uniforms.update();
-    this._gpu?.update();
     this._drawCallCount = 0;
   }
 
@@ -379,33 +379,39 @@ export class GrassPipe implements DrawPipe {
   }
 
   /** @ignore */
-  public prepare(draw: PipeDraw, session: RenderSession): void {
-    if (!this._gpu || !this._drawsIn(draw.passBit)) return;
+  public prepare(options: PipeDrawOptions, session: RenderSession): void {
+    if (!this._gpu || !this._drawsIn(options.passBit)) return;
 
-    this._gpu.prepare(draw, this._fillCull(draw, session));
+    this._gpu.prepare(options, this._fillCull(options, session));
   }
 
   /** @ignore */
-  public draw(draw: PipeDraw, session: RenderSession): void {
-    if (!this._drawsIn(draw.passBit)) return;
+  public draw(options: PipeDrawOptions, session: RenderSession): void {
+    if (!this._drawsIn(options.passBit)) return;
 
-    const material3d = session.renderer.material3d;
-    const shader = (this._shaders[draw.passBit] ??= material3d.compileMaterialShader(
+    const materialSystem = session.renderer.material3d;
+    const view3d = session.view3d;
+    const shader = (this._shaders[options.passBit] ??= materialSystem.compilePassShader(
       this.material,
-      draw.passBit,
-      session,
+      view3d.passByBit[options.passBit],
+      view3d,
       this._gpu ? this._gpu.bits : this._gl!.bits,
-      grassInputs,
-    ));
-    const state = draw.passBit === RenderPassBit.SHADOW ? this._shadowState : this.material.state;
+      { inputs: grassInputs },
+    ).shader);
+    const state = options.passBit === RenderPassBit.SHADOW ? this._shadowState : this.material.state;
 
-    material3d.bindMaterial(shader, this.material);
+    materialSystem.bindMaterial(shader, this.material);
     this._drawCallCount++;
     shader.groups[0] = session.globalBindGroup;
-    shader.groups[1] = draw.cameraData.bindGroup;
+    shader.groups[1] = options.cameraData.bindGroup;
 
-    if (this._gpu) this._gpu.draw(draw, shader, state);
-    else this._gl!.draw(draw, this._fillCull(draw, session), shader, state);
+    if (this._gpu) this._gpu.draw(options, shader, state);
+    else this._gl!.draw(options, this._fillCull(options, session), shader, state);
+  }
+
+  /** @ignore */
+  public releasePass(passUid: number): void {
+    this._gpu?.releasePass(passUid);
   }
 
   /** @ignore */
@@ -413,13 +419,16 @@ export class GrassPipe implements DrawPipe {
     return this._drawCallCount;
   }
 
-  /**
-   * Drops the shaders when what the material is made of changes
-   * @internal
-   */
-  public _onMaterialChanged(change: 'descriptor' | 'passes'): void {
-    if (change === 'descriptor') this.onShaderSettingsChanged();
+  /** @ignore */
+  public onMaterialShaderChanged(): void {
+    this.onShaderSettingsChanged();
   }
+
+  /**
+   * Empty: grass picks its passes itself, in `hasDraws`
+   * @ignore
+   */
+  public onMaterialPassesChanged(): void {}
 
   /** @ignore */
   public onShaderSettingsChanged(): void {
@@ -442,7 +451,7 @@ export class GrassPipe implements DrawPipe {
    * @ignore
    */
   public unload(): void {
-    this.material._users.remove(this);
+    this.material.users.remove(this);
     this._shaders = {};
     this._gpu?.destroy();
     this._gl?.destroy();
@@ -469,13 +478,13 @@ export class GrassPipe implements DrawPipe {
     this._blades = null;
   }
 
-  /** Forward passes other than the opaque one, such as the transparent one, draw no grass */
+  /** Shaded passes other than the opaque one, such as the transparent one, draw no grass */
   private _drawsIn(passBit: number): boolean {
     return passBit === RenderPassBit.OPAQUE || passBit === RenderPassBit.SHADOW;
   }
 
   /** A shader can't take `Infinity`, so a field that doesn't thin starts thinning further out than any field reaches */
-  private _thinDistance(): number {
+  private _clampedThinDistance(): number {
     return Math.min(Math.max(this.thinDistance, 1e-3), 1e9);
   }
 
@@ -484,25 +493,25 @@ export class GrassPipe implements DrawPipe {
    * shadow. The radius grows with the wind, which moves a blade's tip up to its strongest gust, and with how much the
    * furthest blades widen
    */
-  private _fillCull(draw: PipeDraw, session: RenderSession): GrassCullInput {
+  private _fillCull(options: PipeDrawOptions, session: RenderSession): GrassCullInput {
     const cull = this._cull;
     const field = this._field;
 
-    if (draw.mode === DrawModeBit.DEPTH) {
-      const eye = session.view3d.camera.worldTransform.elements;
+    if (options.mode === DrawModeBit.DEPTH) {
+      const cameraWorld = session.view3d.camera.worldTransform.elements;
 
-      cull.eyeX = eye[12];
-      cull.eyeY = eye[13];
-      cull.eyeZ = eye[14];
+      cull.eyeX = cameraWorld[12];
+      cull.eyeY = cameraWorld[13];
+      cull.eyeZ = cameraWorld[14];
     } else {
-      const eye = draw.cameraData.position;
+      const eye = options.cameraData.position;
 
       cull.eyeX = eye.x;
       cull.eyeY = eye.y;
       cull.eyeZ = eye.z;
     }
 
-    const thinDistance = this._thinDistance();
+    const thinDistance = this._clampedThinDistance();
     const widen = Math.max(1, this.drawDistance / (thinDistance * GRASS_COVERAGE));
     const reach =
       field.bladeHeight * (GRASS_LEAN + this.wind.strength * (1 + GRASS_GUST)) + (this._bladeWidth / 2) * widen;

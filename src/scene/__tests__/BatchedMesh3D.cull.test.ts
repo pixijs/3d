@@ -2,12 +2,12 @@ import { cullResultFor, getApp } from '@test-utils';
 import type { Buffer, Renderer, WebGPURenderer } from 'pixi.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { Mesh3DBatch } from '~/core/batcher/Mesh3DBatch';
-import { gpuCull } from '~/core/cull';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
 import { Matrix4 } from '~/math/matrix/Matrix4';
+import type { Mesh3DBatch } from '~/pipes/mesh/batch/Mesh3DBatch';
+import { gpuCull } from '~/pipes/mesh/cull';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import { SpotLight } from '~/scene/lights/SpotLight';
 import { Mesh3D } from '~/scene/Mesh3D';

@@ -22,11 +22,11 @@ A view takes its pipes only when you make it.
 
 A pipe brings its own geometry and its own shader, and draws with pixi's `renderer.encoder`. How much of that shader the engine writes for you is a choice of three steps:
 
-| Step            | What you call              | What the engine adds                                                                                                                  | Use it for                                                                                                      |
-| --------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Raw             | Nothing: any pixi `Shader` | Nothing. Your shader declares everything it reads, the camera included                                                                | A shader you already have                                                                                       |
-| View shader     | `compileViewShader`        | The view's `global` and `camera` bind groups, which your code reads without declaring                                                 | Unlit drawing in the scene, such as a ground grid or helper lines                                               |
-| Material shader | `compileMaterialShader`    | A material's whole shader around a vertex stage of yours: its colour, lighting, shadows, fog and tone mapping, and each pass's output | Anything that should look part of the scene. The view's meshes compile through the same code, and grass uses it |
+| Step            | What you call              | What the engine adds                                                                                                                     | Use it for                                                                                                      |
+| --------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Raw             | Nothing: any pixi `Shader` | Nothing. Your shader declares everything it reads, the camera included                                                                   | A shader you already have                                                                                       |
+| View shader     | `compileViewShader`        | The view's `global` and `camera` bind groups, which your code reads without declaring                                                    | Unlit drawing in the scene, such as a ground grid or helper lines                                               |
+| Material shader | `compilePassShader`        | A material's whole shader around vertices your code fetches: its colour, lighting, shadows, fog and tone mapping, and each pass's output | Anything that should look part of the scene. The view's meshes compile through the same code, and grass uses it |
 
 Both calls are on `renderer.material3d`, on WebGPU and on WebGL, and their reference pages have a full example each.
 
@@ -42,10 +42,10 @@ class MyPipe implements DrawPipe {
     return passBit === RenderPassBit.OPAQUE;
   }
 
-  public draw(draw: PipeDraw, session: RenderSession): void {
-    if (draw.passBit !== RenderPassBit.OPAQUE) return;
+  public draw(options: PipeDrawOptions, session: RenderSession): void {
+    if (options.passBit !== RenderPassBit.OPAQUE) return;
 
-    myShader.groups[0] = draw.cameraData.bindGroup;
+    myShader.groups[0] = options.cameraData.bindGroup;
     session.renderer.encoder.draw({ geometry: myGeometry, shader: myShader, state: myState });
   }
 }
@@ -60,10 +60,10 @@ import type { Shader } from 'pixi.js';
 
 let gridShader: Shader | null = null;
 
-function drawGrid(draw: PipeDraw, session: RenderSession): void {
+function drawGrid(options: PipeDrawOptions, session: RenderSession): void {
   gridShader ??= session.renderer.material3d.compileViewShader([gridBit], gridTemplate);
   gridShader.groups[0] = session.globalBindGroup;
-  gridShader.groups[1] = draw.cameraData.bindGroup;
+  gridShader.groups[1] = options.cameraData.bindGroup;
   gridShader.groups[2] = gridBindGroup;
   session.renderer.encoder.draw({ geometry: gridGeometry, shader: gridShader, state: gridState });
 }
@@ -71,7 +71,7 @@ function drawGrid(draw: PipeDraw, session: RenderSession): void {
 
 ### Material shader
 
-Your bits bring the vertex stage, and {@link MaterialShaderInputs} names the attributes your geometry carries. The call compiles every time, so keep the shader per pass. Drop it in your pipe's {@link DrawPipe#onShaderSettingsChanged | onShaderSettingsChanged}, which the view calls when its fog, lights or shadows change, and after you change what the material is made of, such as its `alphaMode`. Materials of one kind share a shader, so `bindMaterial` binds yours before each draw.
+Your bit's `vertex.fetch` code sets where each vertex is, and {@link MaterialShaderInputs} names the attributes your geometry carries; the engine's vertex stage does the rest. Calls that compile the same bits get the same shader, and each call works those bits out again, so keep the shader per pass. Drop it in your pipe's {@link DrawPipe#onShaderSettingsChanged | onShaderSettingsChanged}, which the view calls when its fog, lights or shadows change, and when the material's shader changes, which the material tells you as a {@link MaterialUser}. Materials of one kind share a shader, so before each draw `bindMaterial` binds yours and you set the other groups again.
 
 ```ts
 import type { Shader } from 'pixi.js';
@@ -83,18 +83,42 @@ function onShaderSettingsChanged(): void {
   groundShader = null;
 }
 
-function drawGround(draw: PipeDraw, session: RenderSession): void {
-  const material3d = session.renderer.material3d;
+function drawGround(options: PipeDrawOptions, session: RenderSession): void {
+  const materialSystem = session.renderer.material3d;
+  const view3d = session.view3d;
+  const pass = view3d.passByBit[options.passBit];
 
-  groundShader ??= material3d.compileMaterialShader(groundMaterial, draw.passBit, session, groundBits, groundInputs);
-  material3d.bindMaterial(groundShader, groundMaterial);
+  groundShader ??= materialSystem.compilePassShader(groundMaterial, pass, view3d, groundBits, {
+    inputs: groundInputs,
+  }).shader;
+  materialSystem.bindMaterial(groundShader, groundMaterial);
 
   groundShader.groups[0] = session.globalBindGroup;
-  groundShader.groups[1] = draw.cameraData.bindGroup;
+  groundShader.groups[1] = options.cameraData.bindGroup;
   groundShader.groups[2] = groundBindGroup;
   session.renderer.encoder.draw({ geometry: groundGeometry, shader: groundShader, state: groundMaterial.state });
 }
 ```
+
+The compile gives the material a row in the renderer's material store when it has none. Give it one earlier, with `renderer.material3d.materialStoreBuffer.register` in your pipe's {@link DrawPipe#init | init}, as {@link GrassPipe} does, so the row is there before the frame uploads the store.
+
+The shader reads the material's own row, so each draw draws one material. To draw many materials that share textures in one draw, compile with `{ form: 'merged' }`, register each material with `renderer.material3d.materialStoreBuffer.register` in your `update`, and set `vMaterialIndex = row;` in your fetch from each one's {@link BaseMaterial3D#materialIndex | materialIndex}; see {@link MaterialShaderForm}.
+
+The material tells each {@link MaterialUser} in its {@link BaseMaterial3D#users | users} when it changes. Add your pipe with `material.users.add(this)` when it starts drawing the material and remove it with `material.users.remove(this)` when it stops, as {@link GrassPipe} does in its `init` and `unload`:
+
+- {@link MaterialUser#onMaterialShaderChanged | onMaterialShaderChanged} runs when what the material's shader is made of changes, such as its `alphaMode`. Drop your shaders, as above.
+- {@link MaterialUser#onMaterialPassesChanged | onMaterialPassesChanged} runs when {@link BaseMaterial3D#disablePass | disablePass} takes the material out of a pass. A pipe that picks its own passes, as grass does, leaves it empty, and the material's `enablePass` and `disablePass` don't change where that pipe draws.
+
+```ts
+const groundUser: MaterialUser = {
+  onMaterialShaderChanged: () => onShaderSettingsChanged(),
+  onMaterialPassesChanged: () => {},
+};
+
+groundMaterial.users.add(groundUser);
+```
+
+A geometry tells each {@link GeometryUser} in its {@link Geometry3D#users | users} the same way, with `geometry.users.add(this)` and `geometry.users.remove(this)`: {@link GeometryUser#onGeometryChanged | onGeometryChanged} runs when {@link Geometry3D#unload | unload} frees a packed or dynamic geometry's GPU data, so drop what you kept from its buffers.
 
 ## Every pipe picks its passes
 
@@ -106,9 +130,61 @@ The view treats its own mesh pipe and yours alike. Each pipe says where it draws
 
 A pipe that casts shadows also answers {@link DrawPipe#renderableCount | renderableCount} and {@link DrawPipe#renderableBounds | renderableBounds}, which a directional light reads to fit its shadow around what casts.
 
+In a shadow map, draw with the shadow pass's state rather than your material's. The pass is at {@link View3D#passByBit | view3d.passByBit}, and it keeps the state on its {@link RenderPass#descriptor | descriptor}. That state culls the faces the light can't see, and its winding differs between WebGPU and WebGL. With your material's state, a caster on WebGL loses the faces the light sees, so a flat one casts no shadow. The view's colour passes keep no state of their own, so one line picks the right state in every pass:
+
+```ts
+import type { State } from 'pixi.js';
+
+function groundState(options: PipeDrawOptions, session: RenderSession): State {
+  const pass = session.view3d.passByBit[options.passBit];
+
+  return pass.descriptor?.state ?? groundMaterial.state;
+}
+```
+
+A caster seen from both sides, as a grass blade is, needs culling off in the shadow map too, so {@link GrassPipe} draws its shadow with a state of its own.
+
+## Passes of your own
+
+A pipe that needs a pass the view doesn't have, such as one that samples scene outputs or draws into a target of its own, lists it in {@link DrawPipe#passes | passes}. The view reads the list once, when it is made, and adds each {@link Pass3D} to its graph before its own {@link View3D#passes | passes}, once even if two pipes share it. They stay out of `view.passes`, so replacing that list keeps them, and the graph builds them as it builds the view's own. A {@link ShadedRenderPass} with a name of its own draws the pipes whose `hasDraws` answers for its bit, and any material that joins that name.
+
+```ts
+class LightingPass extends Pass3D {
+  public readonly stage = 'afterOpaque';
+
+  constructor(private readonly _pipe: LightPipe) {
+    super();
+  }
+
+  public build(graph: RenderGraph, ctx: PassContext): void {
+    const pass = new ShadedRenderPass({ renderer: ctx.renderer, name: 'lights', sort: 'key' });
+
+    this._pipe.lightsBit = pass.bit;
+    graph.addPass(pass);
+  }
+}
+
+class LightPipe implements DrawPipe {
+  public readonly modes = DrawModeBit.SHADED;
+  public readonly passes = [new LightingPass(this)];
+  public lightsBit = -1;
+
+  public hasDraws(passBit: number): boolean {
+    return passBit === this.lightsBit;
+  }
+
+  public draw(options: PipeDrawOptions, session: RenderSession): void {
+    if (options.passBit !== this.lightsBit) return;
+    // draw the lights
+  }
+}
+
+const view = new View3D({ pipes: [new LightPipe()] });
+```
+
 ## Scene nodes of your own
 
-A pipe can take nodes from the view's scene, as the view's mesh pipe takes its meshes. Give the pipe an {@link DrawPipe#id | id}, and give each node that {@link Container3D#renderPipeId | renderPipeId}; a `Mesh3D` takes it as an option. The view hands each such node to the pipe's {@link DrawPipe#attach | attach} when the node joins the scene, at any depth, and to {@link DrawPipe#detach | detach} when it leaves.
+A pipe can take nodes from the view's scene, as the view's mesh pipe takes its meshes. Give the pipe an {@link DrawPipe#id | id}, and give each node that {@link Container3D#renderPipeId | renderPipeId} as an option when you make it. The view hands each such node to the pipe's {@link DrawPipe#attach | attach} when the node joins the scene, at any depth, and to {@link DrawPipe#detach | detach} when it leaves.
 
 ```ts
 import type { Container3D } from '@pixi/3d';
@@ -130,7 +206,7 @@ class MarkerPipe implements DrawPipe {
     return passBit === RenderPassBit.OPAQUE && this._markers.length > 0;
   }
 
-  public draw(draw: PipeDraw, session: RenderSession): void {
+  public draw(options: PipeDrawOptions, session: RenderSession): void {
     // one instanced draw of every marker, at its worldTransform
   }
 }
@@ -140,16 +216,17 @@ const view3d = new View3D({ pipes: [new MarkerPipe()] });
 view3d.root.addChild(new Mesh3D({ geometry, material, renderPipeId: 'markers' }));
 ```
 
-The mesh pipe's id is `'mesh'`, which every `Mesh3D` and `BatchedMesh3D` has unless you name another. Setting a node's `renderPipeId` moves it to the other pipe at once, as removing and adding it would. A node whose id names no pipe of its view stays in the scene and draws nothing, and the view warns once.
+The mesh pipe's id is `'mesh'`, which every `Mesh3D` and `BatchedMesh3D` has unless you name another. A node keeps the id it was made with. A node whose id names no pipe of its view stays in the scene and draws nothing, and the view warns once.
 
 ## A compute pass of your own
 
 On WebGPU a pipe can run its own compute pass each frame, on the device pixi already holds, `renderer.gpu.device`. Grass culls its patches this way.
 
 - Work done once a frame, such as moving particles, goes in {@link DrawPipe#update | update}, which runs before any pass.
-- Work that depends on the camera, such as culling, goes in {@link DrawPipe#prepare | prepare}, which runs before each pass binds its target. It runs once per forward pass and once per shadow cascade, so remember which cameras you've done this frame.
+- Work that depends on the camera, such as culling, goes in {@link DrawPipe#prepare | prepare}, which runs before each pass binds its target. It runs once per shaded pass and once per shadow cascade, each with its own {@link PipeDrawOptions#passUid | passUid}, so keep what you work out per pass by that id.
 - Encode the pass on a command encoder of your own and submit it straight away. Pixi records the frame's draws on one encoder and submits it at the end of the frame. WebGPU runs submitted work in order, so your compute pass finishes before every draw of the frame, even draws pixi recorded before it.
-- So a pass per camera writes buffers of its own. If two cameras share one output buffer, every draw reads the last camera's result.
+- So each pass writes buffers of its own. If two passes share one output buffer, every draw reads the last pass's result.
+- Free a pass's buffers in {@link DrawPipe#releasePass | releasePass}, which a pass calls with its `passUid` when it goes: when the view rebuilds its graph or unloads, or when a light that casts shadows leaves the view or asks for fewer cascades.
 - Call a changed pixi `Buffer`'s `update()` before you submit. It uploads at once if the buffer has a GPU copy, so the pass reads the new data. `renderer.buffer.getGPUBuffer` makes that copy, which is also how your bind group gets the buffer.
 
 ```ts
@@ -175,6 +252,62 @@ function moveSwarm(session: RenderSession): void {
 ```
 
 WebGL has no compute. Do the work on the CPU there, as grass does its culling, or leave the feature out.
+
+## A render bundle of your own
+
+On WebGPU a pipe can record its draws once as a render bundle and replay it every frame, which saves the CPU from encoding each draw again. It pays for a pipe with many draws, and the view's mesh pipe draws its batches this way. Pixi's `renderer.encoder` records between `beginBundle` and `endBundle`, and `executeBundle` replays.
+
+- Record in {@link DrawPipe#draw | draw}, once the pass has bound its target, and keep one bundle per {@link PipeDrawOptions#passUid | passUid}. A bundle holds one pass's draws from one camera, and each shadow cascade has a camera of its own.
+- A bundle keeps every bind group as it was when you recorded. New values in a group's buffers reach the replay, so the camera can move. Another texture or buffer in a group doesn't reach it, so record again.
+- A replay uploads no uniforms, where a draw uploads the shader's. The view uploads its `global` uniforms and each pass's camera. After you change a uniform group of your own, call `renderer.ubo.updateUniformGroup` with it.
+- Before each replay, ask `encoder.isBundleValid`, which says no when the bundle no longer fits the target the pass bound. Check too that the camera's {@link CameraData#bindGroup | bindGroup} is the one you recorded with, since replacing {@link View3D#camera | view3d.camera} gives the pass another.
+- {@link PipeDrawOptions#cacheable | cacheable} says whether the pass draws the same things most frames, which is when a bundle pays. The transparent pass draws back to front and says no.
+
+The engine's own bind groups change too, and two hooks tell you when to record again:
+
+- {@link DrawPipe#invalidateBundleCaches | invalidateBundleCaches} runs when the view binds another texture, such as a cube map {@link View3D#environment | environment} that is set, replaced or removed, or a new shadow map. When only one pass samples a new texture, such as the copy of the scene that glass refracts, the call brings that pass's bit, and the other passes' bundles are still good.
+- {@link DrawPipe#invalidateDrawCaches | invalidateDrawCaches} runs when the renderer makes its material store, and again when the store grows. The view's `global` group binds that store, and so does a material's own group.
+
+```ts
+import { RendererType } from 'pixi.js';
+import type { BindGroup, RenderBundle, WebGPURenderer } from 'pixi.js';
+
+const gridBundles = new Map<number, { bundle: RenderBundle; cameraBindGroup: BindGroup }>();
+
+function drawGridBundled(options: PipeDrawOptions, session: RenderSession): void {
+  if (options.passBit !== RenderPassBit.OPAQUE) return;
+
+  if (session.renderer.type !== RendererType.WEBGPU || !options.cacheable) {
+    drawGrid(options, session);
+
+    return;
+  }
+
+  const encoder = (session.renderer as WebGPURenderer).encoder;
+  const cameraBindGroup = options.cameraData.bindGroup;
+  let recorded = gridBundles.get(options.passUid);
+
+  if (!recorded || recorded.cameraBindGroup !== cameraBindGroup || !encoder.isBundleValid(recorded.bundle)) {
+    encoder.beginBundle('grid');
+    drawGrid(options, session);
+    recorded = { bundle: encoder.endBundle(), cameraBindGroup };
+    gridBundles.set(options.passUid, recorded);
+  }
+
+  encoder.executeBundle(recorded.bundle);
+}
+
+const gridPipe: DrawPipe = {
+  modes: DrawModeBit.SHADED,
+  hasDraws: (passBit) => passBit === RenderPassBit.OPAQUE,
+  draw: drawGridBundled,
+  invalidateBundleCaches: () => gridBundles.clear(),
+  invalidateDrawCaches: () => gridBundles.clear(),
+  releasePass: (passUid) => gridBundles.delete(passUid),
+};
+```
+
+{@link DrawPipe#releasePass | releasePass} drops the bundle of a pass that went. WebGL has no render bundles, so the pipe draws each frame there.
 
 ## Next steps
 

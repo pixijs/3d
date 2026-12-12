@@ -2,13 +2,13 @@ import { cullResultFor, expectCleanRender, getApp } from '@test-utils';
 import type { Application, Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import type { CullResult } from '~/core/render-passes/CullResult';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { cascadeCountFor } from '~/core/render-passes/shadow/shadowPassUtils';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
 import { Matrix4 } from '~/math/matrix/Matrix4';
+import type { CullResult } from '~/pipes/mesh/gpu/CullResult';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import { DirectionalLight } from '~/scene/lights/DirectionalLight';
 import type { Light } from '~/scene/lights/Light';
@@ -83,7 +83,7 @@ function collectStale(renderer: Renderer, ...stale: GcClocked[]): void {
 
 for (const preference of ['webgpu', 'webgl'] as const) {
   describe(`shadow capture lifecycle (${preference})`, () => {
-    it('lets the last shadow build’s geometry age out once nothing casts, while the ground keeps the forward passes running', async () => {
+    it('lets the last shadow build’s geometry age out once nothing casts, while the ground keeps the shaded passes running', async () => {
       const app = await getApp<Renderer>({
         id: `shadow-capture-cull-${preference}`,
         appOptions: { preference, width: SIZE, height: SIZE },
@@ -249,7 +249,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           held.map(resultResidency),
           'a pooled result holds no GPU memory, or a warm pool would keep buffers no unload reaches',
         ).toEqual(held.map(() => 0));
-        expect(view3d._meshPipe.backend, 'the mesh pipe let go of the half that kept them').toBeNull();
+        expect(view3d._meshPipe.adaptor, 'the mesh pipe let go of the half that kept them').toBeNull();
         expect(light._gpuShadowData, 'and the light drops its shadow data').toBeNull();
 
         app.render();

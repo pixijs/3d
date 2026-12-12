@@ -19,7 +19,7 @@ Most often hit first. Each line is the fix.
 - HemisphereLight intensity: three divides it by π and the view's `environment` doesn't, so pass `intensity: i / Math.PI`. Directional, point, spot and ambient intensities port 1:1.
 - No light targets: lights shine down their local −Z, so call `light.lookAt(target)` after setting the position and again after every move. An unrotated `DirectionalLight` shines horizontally; three's default shines straight down.
 - Shadows are on by default: `Mesh3D` and `Model3D` cast and receive. Set `castShadow: false` on floors and terrain, which otherwise also stretch the auto-fitted shadow box.
-- `shadow.bias` has the opposite sign: negate three's value or keep the default +0.001. `shadow.mapSize` is the view's `shadowQuality`; the shadow camera box is `shadow.bounds`, a world-space `Box`.
+- `shadow.bias` has the opposite sign: negate three's value or keep the default +0.001. On a spot light it scales with distance, not three's distance squared, so keep the default there. `shadow.mapSize` is the view's `shadowQuality`; the shadow camera box is `shadow.bounds`, a world-space `Box`.
 
 **Time and updates**
 

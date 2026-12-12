@@ -125,7 +125,7 @@ The {@link View3DOptions#graph | graph} option replaces the view's graph with on
 The graph below draws the opaque meshes in white into a texture. That makes a silhouette mask with no shadows, sky or lighting, and a sprite shows it:
 
 ```ts
-import { Camera3D, ForwardRenderPass, RenderGraph, View3D } from '@pixi/3d';
+import { Camera3D, RenderGraph, ShadedRenderPass, View3D } from '@pixi/3d';
 import { solidMeshDescriptor } from '@pixi/3d/extras';
 import { RenderTexture, Sprite } from 'pixi.js';
 
@@ -146,7 +146,7 @@ const view3d = new View3D({
     });
 
     graph.addPass(
-      new ForwardRenderPass({
+      new ShadedRenderPass({
         renderer,
         name: 'opaque',
         sort: 'key',
@@ -164,7 +164,7 @@ view3d.root.addChild(maskCamera);
 app.stage.addChild(view3d, new Sprite(mask));
 ```
 
-- The {@link ForwardRenderPass} is named `'opaque'`, so it draws the meshes whose materials put them in the opaque pass. At `level: 'shape'` it keeps each mesh's shape and colours every pixel with the shader in its `descriptor`, in place of the materials' own colour and lighting.
+- The {@link ShadedRenderPass} is named `'opaque'`, so it draws the meshes whose materials put them in the opaque pass. At `level: 'shape'` it keeps each mesh's shape and colours every pixel with the shader in its `descriptor`, in place of the materials' own colour and lighting.
 - It draws from the mask's camera, so place and move that camera. No pass here draws from `view3d.camera`, so moving it changes nothing. The mask's camera has a render texture, so the view puts nothing on screen and the sprite shows the texture instead.
 - A pass with no `level` draws with its `descriptor`'s shader alone, so that {@link ShaderDescriptorOptions | shader descriptor} must bring a {@link ShaderBitTemplate | template} of its own. A template is the shader source that shader bits fill in, and shader bits are small pieces of shader code. [Toon and custom materials](../../extras/__docs__/custom-materials.md#adding-your-own-shader-code) covers writing shader bits.
 

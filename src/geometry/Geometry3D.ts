@@ -1,11 +1,11 @@
 import { Buffer, BufferUsage, Geometry, NOOP } from 'pixi.js';
 import type { Attribute, Topology, TypedArray } from 'pixi.js';
 
-import type { GeometryDataStoreBuffer } from '../core/buffers/GeometryDataStoreBuffer';
-import type { MorphStoreBuffer } from '../core/buffers/MorphStoreBuffer';
 import type { ShaderBit } from '../core/shader/ShaderBit';
 import { Box } from '../math/shapes/Box';
 import { Sphere } from '../math/shapes/Sphere';
+import type { GeometryDataStoreBuffer } from '../pipes/mesh/stores/GeometryDataStoreBuffer';
+import type { MorphStoreBuffer } from '../pipes/mesh/stores/MorphStoreBuffer';
 import { UnstableList } from '../utils/UnstableList';
 import type { GeometryAllocation } from './GeometryAtlas';
 import { TriangleBvh } from './TriangleBvh';
@@ -335,13 +335,26 @@ export interface Geometry3DOptions {
 }
 
 /**
- * What draws a geometry and hears when its GPU data goes: a mesh
- * @internal
+ * Something that draws a geometry and hears when its GPU data goes, such as a pipe of your own
+ *
+ * Join the geometry's {@link Geometry3D#users | users} with `geometry.users.add(this)` when you start drawing it,
+ * such as in your pipe's `init`, and leave with `geometry.users.remove(this)` when you stop, such as in its `unload`.
+ * @category geometry
+ * @advanced
  */
 export interface GeometryUser {
-  /** Its place in the geometry's `_users`; -1 while it's in none */
-  _geometryUserIndex: number;
-  _onGeometryChanged(): void;
+  /**
+   * Its place in the geometry's `users`; -1 or unset while it's in none, so one user hears one geometry at a time
+   * @internal
+   */
+  _geometryUserIndex?: number;
+  /**
+   * Called when {@link Geometry3D#unload | unload} frees the geometry's GPU data. It runs only for a geometry the mesh
+   * pipe packed into its shared buffers, which gives up its place there, or a
+   * {@link Geometry3DOptions#dynamic | dynamic} one, which frees its own buffers. Drop what you kept from those
+   * buffers, such as offsets or a recorded draw, and build it again on your next draw; a mesh marks its batch dirty.
+   */
+  onGeometryChanged(): void;
 }
 
 /**
@@ -465,10 +478,14 @@ export class Geometry3D extends Geometry {
   public _atlasVacated = false;
 
   /**
-   * What draws this geometry and hears when its GPU data goes: the meshes the mesh pipe holds; batch slots aren't listed
-   * @internal
+   * What draws this geometry and hears when its GPU data goes; see {@link GeometryUser}
+   *
+   * A pipe of your own joins with `geometry.users.add(this)` when it starts drawing the geometry, such as in its
+   * `init`, and leaves with `geometry.users.remove(this)` when it stops. The view's mesh pipe lists the meshes it holds;
+   * batch slots aren't listed.
+   * @advanced
    */
-  public readonly _users = new UnstableList<GeometryUser>('_geometryUserIndex');
+  public readonly users = new UnstableList<GeometryUser>('_geometryUserIndex');
 
   /**
    * Row in the renderer's `GeometryDataStoreBuffer`; -1 until the store assigns one
@@ -768,7 +785,7 @@ export class Geometry3D extends Geometry {
     super.unload();
     this._bvh = null;
     // oxlint-disable-next-line pixijs-3d/destroy-release -- a user still drawing the destroyed geometry removes itself from this list when it detaches or swaps geometry, and clear() resets its index so that remove is a no-op
-    this._users.clear();
+    this.users.clear();
     this._destroyed = true;
 
     super.destroy(destroyBuffers);
@@ -804,8 +821,8 @@ export class Geometry3D extends Geometry {
 
     if (allocation === null && !this.dynamic) return;
 
-    const users = this._users.items;
-    for (let i = 0; i < users.length; i++) users[i]._onGeometryChanged();
+    const users = this.users.items;
+    for (let i = 0; i < users.length; i++) users[i].onGeometryChanged();
   }
 
   /**

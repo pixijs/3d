@@ -1,6 +1,5 @@
 import { assignWithIgnore, DEG_TO_RAD, EventEmitter } from 'pixi.js';
 
-import type { DrawPipe } from '../core/DrawPipe';
 import { Matrix4 } from '../math/matrix/Matrix4';
 import { ObservableQuaternion } from '../math/rotation/ObservableQuaternion';
 import { Quaternion } from '../math/rotation/Quaternion';
@@ -328,6 +327,12 @@ export interface Container3DOptions extends PixiMixins.Container3DOptions {
    */
   children?: Container3D[];
   /**
+   * The {@link DrawPipe#id | id} of the view's pipe that draws the node; see {@link Container3D#renderPipeId}
+   * @default null
+   * @advanced
+   */
+  renderPipeId?: string | null;
+  /**
    * Parent to add this node to, once everything else is applied
    * @example
    * ```ts
@@ -426,9 +431,9 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
    * World transform: the parent's world transform times this node's
    * {@link Container3D.localTransform | localTransform}
    *
-   * The view updates it once per frame, before drawing, for visible nodes only, and not at all
-   * while the view holds no mesh. So it can be out of date after a change this frame or while the
-   * node or an ancestor is hidden, and a node outside any view keeps the identity matrix.
+   * The view updates it once per frame, before drawing, for visible nodes only. So it can be out
+   * of date after a change this frame or while the node or an ancestor is hidden, and a node
+   * outside any view keeps the identity matrix.
    * {@link Container3D.getGlobalTransform | getGlobalTransform} always works out a current one.
    */
   // oxlint-disable-next-line pixijs-3d/require-standard-example -- rebuilt by the view, never set by hand
@@ -462,14 +467,15 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   /** @internal */
   public _view3d: View3D | null = null;
 
-  /** @internal */
-  public _renderPipeId: string | null = null;
-
   /**
-   * The pipe the view handed this node to, from its `attach` to its `detach`
-   * @internal
+   * The {@link DrawPipe#id | id} of the view's pipe that draws this node, or `null` when the node draws nothing itself
+   *
+   * Set once, from the {@link Container3DOptions#renderPipeId | renderPipeId} option. A {@link Mesh3D} and a
+   * {@link BatchedMesh3D} have `'mesh'`, the view's own mesh pipe, and a mesh can name another pipe. A node whose id
+   * names no pipe of its view stays in the scene and draws nothing, and the view warns once.
+   * @advanced
    */
-  public _pipe: DrawPipe | null = null;
+  public readonly renderPipeId: string | null = null;
 
   /**
    * A fixed local-space box measured in place of this container and its subtree, or `null` to
@@ -537,31 +543,6 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
     if (depth !== undefined) this.depth = depth;
 
     parent?.addChild(this);
-  }
-
-  /**
-   * The {@link DrawPipe#id | id} of the view's pipe that draws this node, or `null` when the node draws nothing itself
-   *
-   * A {@link Mesh3D} and a {@link BatchedMesh3D} have `'mesh'`, the view's own mesh pipe, and a mesh can name another
-   * pipe in its {@link Mesh3DOptions#renderPipeId | options}. A node whose id names no pipe of its view stays in the
-   * scene and draws nothing, and the view warns once.
-   *
-   * Setting it moves the node to the other pipe at once, as removing and adding it would, and the next render draws it
-   * there.
-   * @advanced
-   */
-  public get renderPipeId(): string | null {
-    return this._renderPipeId;
-  }
-
-  /**
-   * Moves the node to another of its view's pipes
-   * @param value - The pipe's id, or `null` to draw nothing
-   */
-  public set renderPipeId(value: string | null) {
-    if (value === this._renderPipeId) return;
-    this._renderPipeId = value;
-    this._view3d?._switchPipe(this);
   }
 
   /**

@@ -2,13 +2,13 @@ import { cullResultFor, getApp } from '@test-utils';
 import type { Application, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { Mesh3DData } from '~/core/batcher/Mesh3DData';
 import { MAX_LIGHTS } from '~/core/lightLimits';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
 import { Matrix4 } from '~/math/matrix/Matrix4';
+import type { Mesh3DData } from '~/pipes/mesh/batch/Mesh3DData';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import { AmbientLight } from '~/scene/lights/AmbientLight';
 import { DirectionalLight } from '~/scene/lights/DirectionalLight';

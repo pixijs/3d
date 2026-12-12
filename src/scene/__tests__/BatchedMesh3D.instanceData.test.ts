@@ -3,16 +3,9 @@ import { ShaderStage } from 'pixi.js';
 import type { Renderer, Shader, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { PIPE_GROUP } from '~/core/batcher/batchConstants';
 import { createInstanceDataLayout } from '~/core/batcher/instanceDataLayout';
-import { EMPTY_BUFFER_RESOURCE } from '~/core/buffers/emptyBufferResource';
-import type { InstanceDataStoreBuffer } from '~/core/buffers/InstanceDataStoreBuffer';
-import { meshPipeBitsGl, meshPipePluginsGl, meshPipeTrailingBitsGl } from '~/core/gl/shader/meshPipeBitGl';
-import { GPU_VISIBILITY_MIN } from '~/core/gpu/cull';
-import { meshPipeBitsGpu, meshPipePluginsGpu, meshPipeTrailingBitsGpu } from '~/core/gpu/shader/meshPipeBitGpu';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
-import type { RenderSession } from '~/core/render-passes/RenderSession';
-import { instanceFetchBitGl } from '~/core/shader/bits/instanceFetchBitGl';
+import { PIPE_GROUP } from '~/core/shader/bitRegistry';
 import { resolveInstanceAccess } from '~/core/shader/codegen/instanceAccess';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
 import type { ShaderBitTemplate } from '~/core/shader/ShaderBitTemplate';
@@ -21,6 +14,11 @@ import { UINT_EMPTY } from '~/core/textures/DefaultTextures';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Matrix4 } from '~/math/matrix/Matrix4';
+import { meshShaderBitsGl, meshPipePluginsGl } from '~/pipes/mesh/gl/bits/meshPipeBitGl';
+import { meshShaderBitsGpu, meshPipePluginsGpu } from '~/pipes/mesh/gpu/bits/meshPipeBitGpu';
+import { GPU_VISIBILITY_MIN } from '~/pipes/mesh/gpu/cull';
+import { EMPTY_BUFFER_RESOURCE } from '~/pipes/mesh/gpu/emptyBufferResource';
+import type { InstanceDataStoreBuffer } from '~/pipes/mesh/stores/InstanceDataStoreBuffer';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
@@ -629,10 +627,10 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         await renderFrame(app);
 
         const material = new FlatMaterial({ extraBits: [tintBit] });
-        const session = { view3d } as unknown as RenderSession;
         const { material3d } = app.renderer as WebGLRenderer | WebGPURenderer;
+        const pass = view3d.passByBit[RenderPassBit.OPAQUE];
 
-        expect(() => material3d.compileMaterialShader(material, RenderPassBit.OPAQUE, session, [])).toThrow(
+        expect(() => material3d.compilePassShader(material, pass, view3d, [])).toThrow(
           /"testInstanceTint" reads instance data, but only the mesh pipe reads it/,
         );
 
@@ -732,7 +730,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         expect(coloursAcross(await renderFrame(app))).toEqual(['100', '010', '100']);
         expect(gpuCopies(store)).toBe(1);
 
-        const pipeBindGroup = view3d._meshPipe.backend!.bindGroup;
+        const pipeBindGroup = view3d._meshPipe.adaptor!.bindGroup;
         const bound = preference === 'webgpu' ? store.bufferResource : store.texture.source;
         expect(pipeBindGroup.getResource(name), 'the doomed batch drew last, so the group holds its store').toBe(bound);
 
@@ -768,7 +766,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         );
 
         const { name, meshStore } = INSTANCE_BINDING[preference];
-        const pipeBindGroup = view3d._meshPipe.backend!.bindGroup;
+        const pipeBindGroup = view3d._meshPipe.adaptor!.bindGroup;
         const names = Object.values(pipeBindings(shaderOf(reading)));
         const plainNames = Object.values(pipeBindings(shaderOf(plain)));
 
@@ -829,7 +827,6 @@ for (const preference of ['webgl', 'webgpu'] as const) {
               pipeBits: readonly ShaderBit[],
               descriptor: ShaderDescriptor,
               material: unknown,
-              pipeTrailingBits: readonly ShaderBit[],
               pipePlugins: readonly unknown[],
               instanceLayout: unknown,
             ): { shader: Shader };
@@ -838,17 +835,16 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         const descriptor = (slots: boolean): ShaderDescriptor =>
           new ShaderDescriptor({
             bitsGpu: [customPassBit],
-            bitsGl: [instanceFetchBitGl, customPassBit],
+            bitsGl: [customPassBit],
             template: customTemplate(slots),
           });
 
         const item = batched.batch.items[0];
         const compile = (slots: boolean): { shader: Shader } =>
           material3d.compileShader(
-            preference === 'webgpu' ? meshPipeBitsGpu : meshPipeBitsGl,
+            preference === 'webgpu' ? meshShaderBitsGpu(item) : meshShaderBitsGl(item),
             descriptor(slots),
             material,
-            preference === 'webgpu' ? meshPipeTrailingBitsGpu(item) : meshPipeTrailingBitsGl(item),
             preference === 'webgpu' ? meshPipePluginsGpu : meshPipePluginsGl,
             batched.batch.instanceStoreBuffer!.layout,
           );

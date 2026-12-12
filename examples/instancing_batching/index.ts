@@ -159,7 +159,7 @@ function readFrame(): void {
   for (const pass of frame.batches[0].passes) {
     if (pass.name !== 'opaque') continue;
     for (const draw of pass.draws) {
-      // The debugger runs a GPU cull's test again on the CPU for a forward pass, so the count is never null here.
+      // The debugger runs a GPU cull's test again on the CPU for a shaded pass, so the count is never null here.
       if (pieceGeometries.has(draw.geometryIds[0])) counts.drawn += draw.drawnInstanceCount ?? 0;
     }
   }

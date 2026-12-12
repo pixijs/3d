@@ -3,7 +3,7 @@ import { createLightingBit } from '../../../core/shader/createLightingBit';
 
 /**
  * The GGX divide takes no epsilon, which would flatten smooth highlights; `pbrMaterialBit` floors roughness
- * instead. The sheen and anisotropy lobes read this bit's locals, and anisotropy replaces its `specular`
+ * instead. The sheen and anisotropy lobes and the light map read this bit's locals; anisotropy replaces its `specular`
  * @internal
  */
 export const pbrLightingBit = createLightingBit({

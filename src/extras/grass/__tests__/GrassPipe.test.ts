@@ -3,6 +3,8 @@ import { BufferImageSource, RenderTexture, Texture } from 'pixi.js';
 import type { Application, Buffer, Renderer, SCALE_MODE, TextureSource } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
+import { DrawModeBit } from '~/core/DrawPipe';
+import type { DrawPipe } from '~/core/DrawPipe';
 import { RenderGraphDebugger } from '~/extras/debug/GraphDebugSnapshot';
 import { GrassPipe } from '~/extras/grass/GrassPipe';
 import type { GrassPipeOptions } from '~/extras/grass/GrassPipe';
@@ -21,7 +23,7 @@ const STILL_AIR = { direction: [1, 0, 0] as [number, number, number], strength: 
 
 interface GrassProbe {
   _gpu: {
-    _states: Map<unknown, { args: Buffer; visibleChunks: Buffer; cullUniforms: Buffer }>;
+    _culls: Record<number, { args: Buffer; visibleChunks: Buffer; cullUniforms: Buffer }>;
     _blades: Buffer;
   } | null;
   _gl: { _bladeTexture: Texture; _chunkTexture: Texture } | null;
@@ -245,13 +247,18 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         let cullStates = 0;
         const shadowed = brightness(
-          await drawOnce(app, caster, shadowView, () => (cullStates = probe(caster)._gpu?._states.size ?? 0)),
+          await drawOnce(
+            app,
+            caster,
+            shadowView,
+            () => (cullStates = Object.keys(probe(caster)._gpu?._culls ?? {}).length),
+          ),
         );
         const unshadowed = brightness(await drawOnce(app, plain, shadowView));
 
         expect(shadowed, "the grass's shadow darkens the ground").toBeLessThan(unshadowed * 0.9);
 
-        expect(cullStates, 'on WebGPU, the view camera and the two cascades cull apart').toBe(
+        expect(cullStates, 'on WebGPU, the opaque pass and the two cascades cull apart').toBe(
           preference === 'webgpu' ? 3 : 0,
         );
 
@@ -344,6 +351,29 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       });
     });
 
+    it("has its material's row before the first frame's pipes update, so the frame's one upload carries it", async () => {
+      await withApp('row-before-update', async (app) => {
+        const grass = field();
+        const rowsAtUpdate: number[] = [];
+        const observer: DrawPipe = {
+          modes: DrawModeBit.SHADED,
+          hasDraws: () => false,
+          draw() {},
+          update: () => rowsAtUpdate.push(grass.material.materialIndex),
+        };
+        const view3d = new View3D({ width: SIZE, height: SIZE, pipes: [grass, observer] });
+
+        app.stage.addChild(view3d);
+        await renderFrame(app);
+
+        expect(rowsAtUpdate[0], 'registered in init, not in its first draw').toBeGreaterThanOrEqual(0);
+
+        view3d.destroy({ children: true });
+        grass.material.destroy();
+        grass.destroy();
+      });
+    });
+
     it('counts its draw in a debug capture of the frame', async () => {
       await withApp('debug-draws', async (app) => {
         const grass = field();
@@ -373,7 +403,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const gpu = probe(grass)._gpu;
         const gl = probe(grass)._gl;
         const gpuBuffers: Buffer[] = gpu
-          ? [gpu._blades, ...[...gpu._states.values()].flatMap((s) => [s.args, s.visibleChunks, s.cullUniforms])]
+          ? [gpu._blades, ...Object.values(gpu._culls).flatMap((s) => [s.args, s.visibleChunks, s.cullUniforms])]
           : [];
         const glSources: TextureSource[] = gl ? [gl._bladeTexture.source, gl._chunkTexture.source] : [];
 
@@ -390,7 +420,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         grass.destroy();
         grass.destroy();
 
-        expect(grass.material._users.items.includes(grass), 'its material lets go of it').toBe(false);
+        expect(grass.material.users.items.includes(grass), 'its material lets go of it').toBe(false);
 
         grass.material.destroy();
       });
@@ -437,9 +467,9 @@ describe('GrassPipe (webgpu)', () => {
     }
   });
 
-  it("frees a camera's cull state once the camera stops drawing", async () => {
+  it("frees a pass's cull state when the pass goes", async () => {
     const app = await getApp<Renderer>({
-      id: 'grass-pipe-idle-webgpu',
+      id: 'grass-pipe-release-webgpu',
       appOptions: { preference: 'webgpu', width: SIZE, height: SIZE },
     });
 
@@ -456,22 +486,22 @@ describe('GrassPipe (webgpu)', () => {
       app.stage.addChild(view3d);
       await renderFrame(app);
 
-      const states = probe(grass)._gpu!._states;
-      const both = [...states.values()];
+      const states = probe(grass)._gpu!._culls;
+      const both = Object.values(states);
 
-      expect(states.size, 'one per camera').toBe(2);
+      expect(both.length, 'one per pass: the opaque pass and the feed').toBe(2);
 
       view3d.passes = [];
-      for (let i = 0; i < 130; i++) app.render();
 
-      const kept = [...states.values()];
-      const freed = both.filter((state) => !kept.includes(state));
-
-      expect(kept.length, "the view camera's stays").toBe(1);
+      expect(Object.keys(states), 'rebuilding the graph releases both passes at once').toEqual([]);
       expect(
-        freed.every((state) => state.args.destroyed && state.visibleChunks.destroyed),
-        "the feed camera's buffers",
+        both.every((state) => state.args.destroyed && state.visibleChunks.destroyed),
+        'and their buffers',
       ).toBe(true);
+
+      await renderFrame(app);
+
+      expect(Object.keys(states).length, "the new graph's opaque pass culls again").toBe(1);
 
       view3d.destroy({ children: true });
       feed.destroy(true);

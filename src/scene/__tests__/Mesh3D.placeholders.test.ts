@@ -3,7 +3,6 @@ import { Rectangle } from 'pixi.js';
 import type { Application, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import { MESH3D_LANE_MORPH_WEIGHT, MESH3D_STORE_STRIDE } from '~/core/buffers/Mesh3DDataStoreBuffer';
 import { updateCameraProjectionForView } from '~/core/prepareCamera';
 import { passBitRegistry } from '~/core/render-passes/passBitRegistry';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
@@ -12,6 +11,7 @@ import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Geometry3D } from '~/geometry/Geometry3D';
 import { BaseMaterial3D } from '~/materials/BaseMaterial3D';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
+import { MESH3D_LANE_MORPH_WEIGHT, MESH3D_STORE_STRIDE } from '~/pipes/mesh/stores/Mesh3DDataStoreBuffer';
 import { DirectionalLight } from '~/scene/lights/DirectionalLight';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { updateView3DTransforms } from '~/scene/utils/updateView3DTransforms';
@@ -315,7 +315,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           view3d._meshPipe.sceneBatch.storeBuffer.u32Data[
             mesh._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_MORPH_WEIGHT
           ];
-        const morphStore = app.renderer.renderPipes.view3d.meshShared!.morphStoreBuffer;
+        const morphStore = app.renderer.mesh3d.morphStoreBuffer;
 
         expect(morph._slot).toBeGreaterThanOrEqual(0);
         expect(lane).toBe(morph._weightIndex);

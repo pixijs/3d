@@ -60,7 +60,7 @@ fn grassSway(blade: vec4<f32>, facing: vec2<f32>) -> vec2<f32> {
 }
 
 fn grassThin(root: vec2<f32>, rank: f32, eye: vec3<f32>) -> vec2<f32> {
-  let thinDistance = pipe.uGrassBlade.w;
+  let thinDistance = pipe.uGrassLayout.w;
   let toEye = distance(eye, vec3<f32>(root.x, 0.0, root.y));
   let cutoff = thinDistance / rank;
   let keep = select(0.0, 1.0 - smoothstep(cutoff, cutoff * GRASS_FADE_END, toEye), rank < 1.0);
@@ -84,20 +84,20 @@ vec2 grassSway(vec4 blade, vec2 facing) {
 
 vec2 grassThin(vec2 root, float rank, vec3 eye) {
   float toEye = distance(eye, vec3(root.x, 0.0, root.y));
-  float cutoff = uGrassBlade.w / rank;
+  float cutoff = uGrassLayout.w / rank;
   float keep = rank < 1.0 ? 1.0 - smoothstep(cutoff, cutoff * GRASS_FADE_END, toEye) : 0.0;
-  return vec2(keep * max(1.0, toEye / (uGrassBlade.w * GRASS_COVERAGE)), keep);
+  return vec2(keep * max(1.0, toEye / (uGrassLayout.w * GRASS_COVERAGE)), keep);
 }
 `;
 
 /**
  * Must match the uniform group `GrassPipe` builds, field for field: `uGrassWind` is the wind's direction on the
- * ground, its strength and the time, and `uGrassBlade` the blades per patch, the blades per chunk, the chunks per
+ * ground, its strength and the time, and `uGrassLayout` the blades per patch, the blades per chunk, the chunks per
  * patch and the thin distance
  */
 const pipeUniforms = {
   uGrassWind: 'vec4<f32>',
-  uGrassBlade: 'vec4<f32>',
+  uGrassLayout: 'vec4<f32>',
 } as const;
 
 const grassBitGpu: ShaderBit = {
@@ -114,17 +114,13 @@ const grassBitGpu: ShaderBit = {
   gpu: {
     vertex: {
       header: SWAY_WGSL,
-      source: /* wgsl */ `@vertex
-fn mainVertex(input: VertexInput, @builtin(instance_index) slot: u32) -> VertexOutput {
-  var output: VertexOutput;
-
-  let bladesPerPatch = u32(pipe.uGrassBlade.x);
-  let bladesPerChunk = u32(pipe.uGrassBlade.y);
-  let chunksPerPatch = u32(pipe.uGrassBlade.z);
-  let chunk = uGrassVisibleChunks[slot / bladesPerChunk];
-  let bladeInPatch = (chunk % chunksPerPatch) * bladesPerChunk + slot % bladesPerChunk;
+      fetch: /* wgsl */ `let bladesPerPatch = u32(pipe.uGrassLayout.x);
+  let bladesPerChunk = u32(pipe.uGrassLayout.y);
+  let chunksPerPatch = u32(pipe.uGrassLayout.z);
+  let chunk = uGrassVisibleChunks[instanceIndex / bladesPerChunk];
+  let bladeInPatch = (chunk % chunksPerPatch) * bladesPerChunk + instanceIndex % bladesPerChunk;
   let blade = uGrassBlades[(chunk / chunksPerPatch) * bladesPerPatch + min(bladeInPatch, bladesPerPatch - 1u)];
-  let size = grassThin(blade.xy, (f32(bladeInPatch) + 0.5) / pipe.uGrassBlade.x, uGrassCull[GRASS_CULL_EYE].xyz);
+  let size = grassThin(blade.xy, (f32(bladeInPatch) + 0.5) / pipe.uGrassLayout.x, uGrassCull[GRASS_CULL_EYE].xyz);
   let height = blade.w * size.y;
   let facing = vec2<f32>(sin(blade.z), cos(blade.z));
   let sway = grassSway(blade, facing);
@@ -133,7 +129,7 @@ fn mainVertex(input: VertexInput, @builtin(instance_index) slot: u32) -> VertexO
   let lean = sway * (rise * rise * height * shorten);
   let across = input.aPosition.x * size.x;
 
-  var position = vec4<f32>(
+  position = vec4<f32>(
     facing.y * across + lean.x,
     rise * height * shorten,
     -facing.x * across + lean.y,
@@ -142,36 +138,8 @@ fn mainVertex(input: VertexInput, @builtin(instance_index) slot: u32) -> VertexO
   let bentFace = vec3<f32>(facing.x, -2.0 * rise * dot(facing, sway), facing.y);
   let toCamera = camera.uCameraPosition.xyz - vec3<f32>(blade.x + position.x, position.y, blade.y + position.z);
   let cameraSide = select(-1.0, 1.0, dot(bentFace, toCamera) >= 0.0);
-  var normal = normalize(vec3<f32>(facing.x, cameraSide * GRASS_NORMAL_RISE, facing.y));
-  var tangent = vec3<f32>(0.0);
-  var uv = vec2<f32>(0.0);
-  var modelMatrix = mat4x4<f32>(
-    vec4<f32>(1.0, 0.0, 0.0, 0.0),
-    vec4<f32>(0.0, 1.0, 0.0, 0.0),
-    vec4<f32>(0.0, 0.0, 1.0, 0.0),
-    vec4<f32>(blade.x, 0.0, blade.y, 1.0)
-  );
-
-  {{vertexInput}}
-
-  {{vertexBeforeTransform}}
-
-  var worldPosition = modelMatrix * position;
-  let modelMatrix3 = mat3x3<f32>(modelMatrix[0].xyz, modelMatrix[1].xyz, modelMatrix[2].xyz);
-  var worldNormal = modelMatrix3 * normal;
-  var clipPosition = camera.uViewProjectionMatrix * worldPosition;
-
-  {{vertexAfterTransform}}
-
-  {{vertexEnd}}
-
-  output.position = clipPosition;
-  output.vPosition = worldPosition.xyz;
-  output.vNormal = worldNormal;
-  output.vUV = uv;
-
-  return output;
-}`,
+  normal = normalize(vec3<f32>(facing.x, cameraSide * GRASS_NORMAL_RISE, facing.y));
+  modelMatrix[3] = vec4<f32>(blade.x, 0.0, blade.y, 1.0);`,
     },
   },
 };
@@ -190,10 +158,9 @@ const grassBitGl: ShaderBit = {
   gl: {
     vertex: {
       header: SWAY_GLSL,
-      source: /* glsl */ `void main() {
-  int bladesPerPatch = int(uGrassBlade.x);
-  int bladesPerChunk = int(uGrassBlade.y);
-  int chunksPerPatch = int(uGrassBlade.z);
+      fetch: /* glsl */ `int bladesPerPatch = int(uGrassLayout.x);
+  int bladesPerChunk = int(uGrassLayout.y);
+  int chunksPerPatch = int(uGrassLayout.z);
   int visibleSlot = gl_InstanceID / bladesPerChunk;
   ivec2 chunkTexel = ivec2(visibleSlot % GRASS_CHUNK_TEXTURE_WIDTH, visibleSlot / GRASS_CHUNK_TEXTURE_WIDTH);
   int chunk = int(texelFetch(uGrassVisibleChunks, chunkTexel, 0).r);
@@ -201,7 +168,7 @@ const grassBitGl: ShaderBit = {
   int bladeIndex = (chunk / chunksPerPatch) * bladesPerPatch + min(bladeInPatch, bladesPerPatch - 1);
   ivec2 bladeTexel = ivec2(bladeIndex % GRASS_BLADE_TEXTURE_WIDTH, bladeIndex / GRASS_BLADE_TEXTURE_WIDTH);
   vec4 blade = texelFetch(uGrassBlades, bladeTexel, 0);
-  vec2 size = grassThin(blade.xy, (float(bladeInPatch) + 0.5) / uGrassBlade.x, uGrassEye.xyz);
+  vec2 size = grassThin(blade.xy, (float(bladeInPatch) + 0.5) / uGrassLayout.x, uGrassEye.xyz);
   float height = blade.w * size.y;
   vec2 facing = vec2(sin(blade.z), cos(blade.z));
   vec2 sway = grassSway(blade, facing);
@@ -210,7 +177,7 @@ const grassBitGl: ShaderBit = {
   vec2 lean = sway * (rise * rise * height * shorten);
   float across = aPosition.x * size.x;
 
-  vec4 position = vec4(
+  position = vec4(
     facing.y * across + lean.x,
     rise * height * shorten,
     -facing.x * across + lean.y,
@@ -219,31 +186,8 @@ const grassBitGl: ShaderBit = {
   vec3 bentFace = vec3(facing.x, -2.0 * rise * dot(facing, sway), facing.y);
   vec3 toCamera = uCameraPosition.xyz - vec3(blade.x + position.x, position.y, blade.y + position.z);
   float cameraSide = dot(bentFace, toCamera) >= 0.0 ? 1.0 : -1.0;
-  vec3 normal = normalize(vec3(facing.x, cameraSide * GRASS_NORMAL_RISE, facing.y));
-  vec3 tangent = vec3(0.0);
-  vec2 uv = vec2(0.0);
-  mat4 modelMatrix = mat4(1.0);
-  modelMatrix[3] = vec4(blade.x, 0.0, blade.y, 1.0);
-
-  {{input}}
-
-  {{storeAccess}}
-
-  {{beforeTransform}}
-
-  vec4 worldPosition = modelMatrix * position;
-  mat3 modelMatrix3 = mat3(modelMatrix);
-  vec3 worldNormal = modelMatrix3 * normal;
-  gl_Position = uViewProjectionMatrix * worldPosition;
-
-  {{afterTransform}}
-
-  {{end}}
-
-  vPosition = worldPosition.xyz;
-  vNormal = worldNormal;
-  vUV = uv;
-}`,
+  normal = normalize(vec3(facing.x, cameraSide * GRASS_NORMAL_RISE, facing.y));
+  modelMatrix[3] = vec4(blade.x, 0.0, blade.y, 1.0);`,
     },
   },
 };
@@ -253,7 +197,7 @@ export const grassBitsGpu: readonly ShaderBit[] = [grassBitGpu];
 
 /**
  * The WebGL twin of `grassBitsGpu`: the blades and the visible list are textures, read with `texelFetch`, and the eye
- * is a uniform `GrassDrawGl` sets before each draw, where WebGPU reads it from the camera's cull buffer
+ * is a uniform `GrassAdaptorGl` sets before each draw, where WebGPU reads it from the camera's cull buffer
  * @internal
  */
 export const grassBitsGl: readonly ShaderBit[] = [grassBitGl];

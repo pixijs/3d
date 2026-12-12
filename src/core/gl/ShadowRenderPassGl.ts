@@ -6,6 +6,7 @@ import { RenderPassBit } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
 import { cascadeCountFor, castsShadowThisFrame } from '../render-passes/shadow/shadowPassUtils';
 import { ShadowRenderPassBase } from '../render-passes/shadow/ShadowRenderPassBase';
+import { shadowDepthClampBit } from '../shader/bits/shadowDepthClampBit';
 import type { View3DPipeGl } from './View3DPipeGl';
 
 interface ShadowRenderPassGlOptions {
@@ -35,6 +36,7 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl> {
       level: 'cutout',
       descriptor: {
         state: shadowState,
+        shaderDescriptor: { bitsGl: [shadowDepthClampBit] },
       },
     });
   }
@@ -45,8 +47,8 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl> {
   /** Asks each pipe to prepare each cascade it will draw, before any layer is bound */
   public override prepare(session: RenderSession): void {
     const { view3d, lights } = session;
-    const pipes = view3d._pipes;
-    const draw = this._draw;
+    const pipes = view3d._pipesByMode[this._drawOptions.mode];
+    const options = this._drawOptions;
 
     for (const light of lights) {
       if (!castsShadowThisFrame(light)) continue;
@@ -57,28 +59,24 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl> {
         const slot = this._cascadeSlot(light, c);
         if (!slot.needsRender) continue;
 
-        draw.owner = slot;
-        draw.cameraData = slot.cameraData;
-        draw.cullFrustum = slot.cameraData.frustum;
+        options.passUid = slot.uid;
+        options.cameraData = slot.cameraData;
+        options.cullFrustum = slot.cameraData.frustum;
 
-        for (let p = 0; p < pipes.length; p++) {
-          if (pipes[p].modes & draw.mode) pipes[p].prepare?.(draw, session);
-        }
+        for (let p = 0; p < pipes.length; p++) pipes[p].prepare?.(options, session);
       }
     }
   }
 
   /** Layers are bound, not pushed, so `session.activeTarget` is reset */
-  public render(session: RenderSession): void {
+  public override render(session: RenderSession): void {
     const { view3d, lights } = session;
-
-    if (!lights.find((light) => light.canCastShadow)) return;
 
     this._bindShadowSource(view3d, this.renderTarget.depthStencilTexture!);
 
     const renderer = this.pipe.renderer;
-    const pipes = view3d._pipes;
-    const draw = this._draw;
+    const pipes = view3d._pipesByMode[this._drawOptions.mode];
+    const options = this._drawOptions;
 
     renderer.colorMask.setMask(0);
 
@@ -93,13 +91,11 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl> {
 
         renderer.renderTarget.bind({ target: this.renderTarget, clear: true, layer: light._shadowDataIndex + c });
 
-        draw.owner = slot;
-        draw.cameraData = slot.cameraData;
-        draw.cullFrustum = slot.cameraData.frustum;
+        options.passUid = slot.uid;
+        options.cameraData = slot.cameraData;
+        options.cullFrustum = slot.cameraData.frustum;
 
-        for (let p = 0; p < pipes.length; p++) {
-          if (pipes[p].modes & draw.mode) pipes[p].draw(draw, session);
-        }
+        for (let p = 0; p < pipes.length; p++) pipes[p].draw(options, session);
       }
 
       this._completeShadowUpdate(light);

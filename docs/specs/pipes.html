@@ -380,10 +380,10 @@
           </div>
           <div class="flow">
             <span class="box new">DrawPipe</span><span class="arrow">=</span> <span class="box new">update</span
-            ><span class="box new">prepare(PipeDraw)</span><span class="box new">draw(PipeDraw)</span>
+            ><span class="box new">prepare(PipeDrawOptions)</span><span class="box new">draw(PipeDrawOptions)</span>
           </div>
           <div class="flow">
-            <span class="box new">MeshPipeGpu / MeshPipeGl</span><span class="mode">DEPTH</span
+            <span class="box new">MeshAdaptorGpu / MeshAdaptorGl</span><span class="mode">DEPTH</span
             ><span class="mode">SHADED</span><span class="arrow">&rarr;</span>
             <span class="box">batcher, DrawList, CullResults</span>
           </div>
@@ -492,7 +492,7 @@
         <div class="card">
           <b>2. Draw pipes</b><code>chore:</code>
           <ul>
-            <li>DrawPipe, MeshPipeGpu, MeshPipeGl</li>
+            <li>DrawPipe, MeshAdaptorGpu, MeshAdaptorGl</li>
             <li>DrawModeBit: renderForward fills SHADED, shadow fills DEPTH</li>
             <li>renderForward and the shadow passes loop the pipes</li>
             <li>No shader change, no public change</li>

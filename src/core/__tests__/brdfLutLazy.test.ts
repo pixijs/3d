@@ -12,8 +12,8 @@ import { View3D } from '~/scene/View3D';
 const SIZE = 64;
 
 function brdfLut(app: Application<Renderer>): Texture | undefined {
-  const pipes = app.renderer.renderPipes as unknown as Record<string, { _brdfLutTexture?: Texture }>;
-  return pipes.view3d._brdfLutTexture;
+  const renderer = app.renderer as unknown as Record<string, { _brdfLutTexture?: Texture }>;
+  return renderer.environment3d._brdfLutTexture;
 }
 
 function centreBrightness(canvas: HTMLCanvasElement): number {

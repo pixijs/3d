@@ -26,11 +26,15 @@
 export * from './animation';
 export * from './assets';
 export * from './core';
+/** The backend folders stay out of the docs, but a pipe calls these two as `renderer.material3d`, so they get a page */
+export * from './core/gl/shader/MaterialSystemGl';
+export * from './core/gpu/shader/MaterialSystemGpu';
 export * from './events';
 export * from './extras';
 export * from './geometry';
 export * from './materials';
 export * from './math';
+export * from './pipes';
 export * from './post-processing';
 export * from './scene';
 export * from './utils';
