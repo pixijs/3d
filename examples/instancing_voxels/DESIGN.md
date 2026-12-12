@@ -38,7 +38,7 @@ flowchart LR
 - Each camera culls pages. It tests the chunk against the frustum and the face direction against where the camera is. WebGPU does it in a compute pass in `prepare`. WebGL does it on the CPU before the draw.
 - Each camera then draws every surviving page with one instanced draw, which is an indirect draw on WebGPU.
 
-Grass is the model throughout. Where this design says "as grass does", read `src/extras/grass/GrassPipe.ts`, `src/extras/grass/GrassDrawGpu.ts` and `src/extras/grass/GrassDrawGl.ts`.
+Grass is the model throughout. Where this design says "as grass does", read `src/extras/grass/GrassPipe.ts`, `src/extras/grass/GrassAdaptorGpu.ts` and `src/extras/grass/GrassAdaptorGl.ts`.
 
 One naming note. Grass calls its fixed run of blades a chunk. Here a chunk is a 32-block cube of voxels, as every voxel engine uses the word, so the fixed run of quads is a page.
 
@@ -46,7 +46,7 @@ One naming note. Grass calls its fixed run of blades a chunk. Here a chunk is a 
 
 Two classes carry the routing, and the example teaches both.
 
-**VoxelVolume, the scene node.** It extends `Container3D` and sets its own `renderPipeId` to 'voxels'. It holds CPU data only:
+**VoxelVolume, the scene node.** It extends `Container3D` and passes 'voxels' to its base as the `renderPipeId` option. It holds back its `parent` until its sizes are set, since joining the scene hands it to the pipe at once. It holds CPU data only:
 
 - its size in chunks and its block size in metres
 - the voxels, a `Uint8Array`, 0 for empty and 1 to 255 for a block type
@@ -60,13 +60,14 @@ A write on a chunk's border also marks the neighbour chunks, up to eight at a co
 
 - `attach(node)`: gives the volume a row in the volume table and marks every chunk dirty. It can run before `init`, so it touches no GPU object.
 - `detach(node)`: returns every page of the volume to the free list and clears its row.
-- `init(renderer)`: makes the WebGPU half or the WebGL half.
-- `update(session)`: writes each volume's matrix, remeshes dirty chunks, uploads changed ranges, counts the frame for the per-camera state.
+- `init(renderer)`: makes the pipe's WebGPU or WebGL half, its adaptor. It joins the material's `users` and gives the material its row in the material store.
+- `update(session)`: writes each volume's matrix, remeshes dirty chunks, uploads changed ranges.
 - `hasDraws(passBit)`: true for `RenderPassBit.OPAQUE`, and for `RenderPassBit.SHADOW` with castShadow, while any page is in use.
-- `prepare(draw, session)`: WebGPU only. Culls for `draw.cameraData`, once per camera per frame.
-- `draw(draw, session)`: binds and draws. WebGL culls here.
+- `prepare(options, session)`: WebGPU only. Culls for one pass into buffers kept by `options.passUid`.
+- `draw(options, session)`: binds and draws. WebGL culls here.
+- `releasePass(passUid)`: frees the cull buffers of a pass or shadow cascade that went.
 - `renderableCount` and `renderableBounds`: one caster per volume, and the union of the volumes' boxes in world space through `Box.applyMatrix4`.
-- `onShaderSettingsChanged`: drops the kept shaders.
+- `onShaderSettingsChanged`, and `onMaterialShaderChanged` as the material's `MaterialUser`: drop the kept shaders.
 - `drawCallCount`, `unload`, and a destroy the app calls after the view's.
 
 Chunks are not scene nodes. A volume is one node however many chunks it has, so the scene graph and the transform pass see two or three nodes for the whole world.
@@ -173,7 +174,7 @@ The eye is a `vec4`. For a perspective camera it is the position with w 1. For a
 
 **WebGL.** The CPU runs the same test, but walks chunks and then each visible chunk's pages, since it has the lists. It writes the visible list into an `r32uint` texture and uploads it before the draw.
 
-State per camera on WebGPU: the draw args, the visible list, the cull uniforms and the two bind groups. It is keyed by `PipeDraw.cameraData`, which is the same object from frame to frame for one camera or one cascade, and freed after 120 frames unused. The example keeps a small map of its own for this. See the engine log.
+State per pass on WebGPU: the draw args, the visible list, the cull uniforms and the two bind groups. It is keyed by `PipeDrawOptions.passUid`, the same from frame to frame for one pass or one shadow cascade, and freed in `releasePass` when the pass goes. Pipes-branch port: before it, the state was keyed by the camera's data and freed after 120 frames unused, by a map of the example's own (ENGINE-LOG entry 5).
 
 Not in this example: occlusion culling and levels of detail. Both are in the engine log as wishes.
 
@@ -188,7 +189,10 @@ The vertex stage, in both languages:
 3. An instance past the quads in use collapses to nothing.
 4. The quad's two words give the position in the chunk, the size, the colour and the shading.
 5. The corner number, turned by the flip bit, picks the corner on the face from the face table.
-6. It sets the locals the engine's bits read: `position` in block units, `normal` from the face table, `uv` and `tangent` zero, and `modelMatrix` from the volume's row.
+6. It sets the locals the engine's vertex stage goes on from: `position` in block units, `normal` from the face table, and `modelMatrix` from the volume's row. `uv` and `tangent` keep their zero start.
+7. After the transform it sets `worldNormal` again, turned by the inverse's transpose from the volume's row.
+
+Steps 1 to 6 are the pass shader's `fetch` slot and step 7 its `afterTransform` slot. Pipes-branch port: the bit wrote the whole vertex `main` in a `source` slot, transform included, which the pass template no longer has. The engine's own normal, the matrix's columns each divided by their squared length, is right for a turn and a scale along the volume's axes but not for a volume whose non-uniformly scaled parent turns it, so the bit keeps its own.
 
 Where the data lives:
 
@@ -196,24 +200,24 @@ Where the data lives:
 | ------------ | ------------------------------------- | ---------------------------------------------- |
 | Quads        | storage buffer of `u32`               | `rg32uint` texture, one texel a quad           |
 | Page headers | storage buffer of `u32`               | `rg32uint` texture, one texel a page           |
-| Volume rows  | storage buffer of `vec4`              | `rgba32float` texture, five texels a row       |
-| Visible list | storage buffer per camera             | `r32uint` texture, rewritten per draw          |
+| Volume rows  | storage buffer of `vec4`              | `rgba32float` texture, eight texels a row      |
+| Visible list | storage buffer per pass               | `r32uint` texture, rewritten per draw          |
 | Draw         | `renderer.encoder.drawIndirect`, once | `renderer.encoder.draw` with an instance count |
 
 All of the pipe's own bindings sit in the `pipe` group, bound at group 2 after `session.globalBindGroup` and the camera's `bindGroup`.
 
 ### The shader
 
-The pipe compiles through `renderer.material3d.compileMaterialShader`, so the blocks get the material's lighting, the view's shadows, fog and tone mapping, and each pass's output, with no fragment code for any of that. The material is the kit's clay in white.
+The pipe compiles through `renderer.material3d.compilePassShader`, for the pass `view3d.passByBit` names, so the blocks get the material's lighting, the view's shadows, fog and tone mapping, and each pass's output, with no fragment code for any of that. The material is the kit's clay in white.
 
 Two bits per backend:
 
 - The vertex bit: the bindings, the face table, the vertex stage above.
 - The colour bit: two varyings, the tint and the position in block units, a line in the vertex `end` slot that writes them, and a line in the fragment `material` slot that multiplies `albedo` by the tint and by a small per-block brightness change. The brightness comes from hashing the floor of the block position, so a merged quad still shows each block.
 
-The forward passes compile with both bits. The shadow pass compiles with the vertex bit alone. Review fix: the build picked the bits by `PipeDraw.mode`, thinking the engine doesn't filter a pipe's bits by the pass's level. It does filter `shapeBits`, so the pipe passes the colour bit there and the shadow pass drops it (ENGINE-LOG entry 3). The pipe keeps one shader per pass and drops them in `onShaderSettingsChanged`.
+The forward passes compile with both bits. The shadow pass compiles with the vertex bit alone. Review fix: the build picked the bits by the draw's `mode`, thinking the engine doesn't filter a pipe's bits by the pass's level. It does filter `shapeBits`, so the pipe passes the colour bit there and the shadow pass drops it (ENGINE-LOG entry 3). The pipe keeps one shader per pass and drops them in `onShaderSettingsChanged`.
 
-The shadow pass draws with a `stateFor3D()` state of the pipe's own with depth writing on. Its fronts are clockwise on WebGL, where drawing into a texture flips y, as the engine's WebGL shadow pass sets them; the build first left them counter-clockwise on both, and the review caught it (ENGINE-LOG entry 8).
+The shadow pass draws with the state that pass keeps on its `descriptor`, which culls the faces the light can't see with the right winding on each backend; the colour pass draws with the material's. Pipes-branch port: before it, the pipe made a `stateFor3D()` state of its own, first with counter-clockwise fronts on both backends, which the review caught on WebGL, then with the WebGL winding set by hand (ENGINE-LOG entry 8).
 
 ## Picking and editing
 
@@ -274,10 +278,10 @@ VolumeTable.ts       the pipe's CPU side: volumes, their rows, their page lists,
 VoxelPages.ts        the page store: quads, headers, free pages, dirty ranges
 meshChunk.ts         one chunk's voxels to quads
 voxelFaces.ts        the face table, and the shader constants made from it
-VoxelDrawGpu.ts      WebGPU: buffers, the compute cull, the indirect draw
-VoxelCullStateGpu.ts WebGPU: one camera's args, visible list and bind groups
+VoxelAdaptorGpu.ts   the pipe's WebGPU half: buffers, the compute cull, the indirect draw
+VoxelCullStateGpu.ts WebGPU: one pass's args, visible list and bind groups
 voxelCullWgsl.ts     the compute shader
-VoxelDrawGl.ts       WebGL: textures, the CPU cull, the instanced draw
+VoxelAdaptorGl.ts    the pipe's WebGL half: textures, the CPU cull, the instanced draw
 voxelBitGpu.ts       the WGSL vertex bit
 voxelBitGl.ts        the GLSL vertex bit
 voxelColorBit.ts     the tint, both languages
@@ -314,7 +318,7 @@ Steps 1 to 8 and 11 are the example. Steps 9, 10 and 12 are the numbers. If time
 
 Things this design assumes from reading, in the order the build meets them:
 
-- A pipe's bit can add a varying and a fragment `material` line through `compileMaterialShader`, on both backends. `vertexColorBit` does the same from inside the engine.
+- A pipe's bit can add a varying and a fragment `material` line through `compilePassShader`, on both backends. `vertexColorBit` does the same from inside the engine.
 - The binding types a `ShaderBit` accepts cover a `u32` storage buffer and a `texture_2d<u32>` on an `rg32uint` texture. Grass uses both shapes with `r32uint`.
 - A material shader's vertex stage has room for four storage buffers of the pipe's on WebGPU. `assertStageBindingBudget` throws by name if not.
 - `Buffer.update` with an offset can run several times in one frame without one range replacing another. `src/core/buffers/DataStoreBuffer.ts` is the engine's own user of ranged uploads: copy how it calls them.
@@ -374,7 +378,7 @@ The frame times sit inside the reload spread, so page size doesn't show in frame
 
 `voxels` is judged on GPU frame time and `voxels edit` on CPU frame time.
 
-- **The pipe against a `Mesh3D` per chunk: a tie on frame time.** The same quads, as 72 meshes (one per chunk that has blocks), cost the same GPU time within 2%. benchy reads both arms as GPU-bound, so the meshes' 32% less CPU time is frames waiting on the GPU, not a verdict. The review found three things this run didn't control: 72 meshes are under the 128 from which the engine culls on the GPU (`src/core/cull.ts:15`), so the mesh arm culled on the CPU; the pipe's open corners shaded at 1.02 where the mesh's table says 1.00; and the pipe read its drawn count back from the GPU every few frames. "After the review" below reruns it with the last two fixed and the first in the arm's name.
+- **The pipe against a `Mesh3D` per chunk: a tie on frame time.** The same quads, as 72 meshes (one per chunk that has blocks), cost the same GPU time within 2%. benchy reads both arms as GPU-bound, so the meshes' 32% less CPU time is frames waiting on the GPU, not a verdict. The review found three things this run didn't control: 72 meshes are under the 128 from which the engine culls on the GPU (`src/pipes/mesh/cull.ts:15`), so the mesh arm culled on the CPU; the pipe's open corners shaded at 1.02 where the mesh's table says 1.00; and the pipe read its drawn count back from the GPU every few frames. "After the review" below reruns it with the last two fixed and the first in the arm's name.
 - **Memory.** benchy's probe recorded a peak of 1,386,324 bytes of GPU buffers for `pipe` against 8,720,516 for `mesh`, with textures equal at 66,371,640: 7.3 MB less. That is the number to quote. The earlier comparison here, 1.07 MB against about 6.9 MB, set the pipe's own buffers against an estimate of the mesh geometry with 16-bit indices, while the engine's geometry atlas holds 32-bit indices (`src/geometry/GeometryAtlas.ts:116`) and reserves room. The JS heap at the window's end, 22 MB against 45 MB, is the whole page, not what each arm keeps. The mesh variant doesn't edit, so what rebuilding a chunk's geometry costs is not measured.
 - **Shadows nearly double the GPU time.** The sun's default is one shadow map, so a frame is two culls and two draws, not the five the perf story pictured with four cascades. The example's key light casts one map too: the pane's draw row reads 2. The 93% is the whole shadowed frame, the shadow map's draw and the lighting that reads it, not the cost of one more submit.
 - **An edit costs its remesh.** Each frame of `pipe-edit` puts the last ball of radius 4 back and digs a new one, 2.7 chunks remeshed and about 34 KB of pages uploaded on average (replayed in Node with the same path), so 1.54 ms of CPU a frame is about 0.57 ms a chunk, as the pane's remesh row says. That is a budget for this pattern of edits, not the mesher timed alone or a tap measured end to end. The GPU's rise to 696 µs is mostly not the edit: a probe that spent 1.5 ms of CPU a frame with no edit read 719 µs (`2026-12-08T02-23-31-645-voxels-probe-chrome-5d13`, 4 blocks, a scratch file not kept), so frames further apart reproduce the rise. That doesn't show the uploads cost the GPU nothing.

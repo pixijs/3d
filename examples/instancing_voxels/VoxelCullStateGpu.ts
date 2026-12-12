@@ -1,9 +1,9 @@
 /**
- * One camera's cull on WebGPU: its indirect draw args, its list of visible pages, its cull uniforms, and the two bind
+ * One pass's cull on WebGPU: its indirect draw args, its list of visible pages, its cull uniforms, and the two bind
  * groups that read them
  *
- * Each camera, and each shadow cascade, has its own. A WebGPU frame runs every draw after its last buffer write, so
- * cameras that shared one list would all draw the last camera's pages.
+ * Each pass, and each shadow cascade, has its own. A WebGPU frame runs every draw after its last buffer write, so
+ * passes that shared one list would all draw the last pass's pages.
  */
 
 import { BindGroup, Buffer, BufferUsage } from 'pixi.js';
@@ -12,10 +12,6 @@ import type { UniformGroup, WebGPURenderer } from 'pixi.js';
 import { CULL_UNIFORM_BYTES } from './voxelCullWgsl';
 
 export class VoxelCullStateGpu {
-  /** The frame of the last cull, so a second pass from the same camera reuses it */
-  public culledFrame = -1;
-  /** The frame of the last prepare or draw; `VoxelDrawGpu` frees a state left unused for long */
-  public usedFrame = 0;
   /** `drawIndexedIndirect`'s five words; the cull adds to the instance count after the pipe zeroes it, and the pane reads it back */
   public readonly args: Buffer;
   public readonly visible: Buffer;

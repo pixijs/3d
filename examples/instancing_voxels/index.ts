@@ -4,7 +4,7 @@
  * Each `VoxelVolume` is one scene node holding a box of blocks, and its `renderPipeId` routes it to `VoxelPipe`. The
  * pipe meshes chunks into 8-byte quads in shared pages, and draws every page a camera can see in one draw: a compute
  * cull and an indirect draw on WebGPU, a CPU cull and an instanced draw on WebGL. The clay material's lighting,
- * shadows and fog come through `compileMaterialShader`. The idea to leave with: an edit remeshes only the chunks it
+ * shadows and fog come through `compilePassShader`. The idea to leave with: an edit remeshes only the chunks it
  * touched, and moving a volume costs one matrix.
  *
  * Controls: tap to dig or build, drag to orbit; the pane picks the brush, adds clouds and shows what the pipe costs.

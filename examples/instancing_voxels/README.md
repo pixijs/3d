@@ -16,22 +16,25 @@ matrix a frame and no meshing at all.
   through `attach` and `detach`; `modes` with `DrawModeBit` `SHADED` and `DEPTH` put it in the opaque pass and every
   shadow cascade; `update` meshes what changed and uploads it once a frame; `prepare` runs the WebGPU cull before a
   pass begins; `draw` draws a pass; `hasDraws`, `renderableCount` and `renderableBounds` let the shadow fit include
-  the volumes; `drawCallCount`, `onShaderSettingsChanged` and `unload` round it out.
-- `PipeDraw`: one pass's call. Its `passBit` and `RenderPassBit` pick the pass, `mode` tells the colour pass from a
-  depth pass, `cullFrustum` gives the planes, and `cameraData`, a `CameraData` that stays the same object for one
-  camera or one cascade, keys the WebGPU cull state per camera. A camera's draws carry its `Camera3D.cullFrustum`, so
-  the pipe's `mainCamera` picks out the one Freeze cull holds and the pane counts.
-- `RenderSession` and `renderer.material3d`: `compileMaterialShader` builds the clay material's shader around the
-  pipe's own `ShaderBit`s, and `bindMaterial` binds it. The vertex bit reads quads, page headers and volume rows from
-  storage buffers on WebGPU and data textures on WebGL, so no vertex comes from a geometry. A second bit carries the
+  the volumes; `releasePass` frees the WebGPU cull state of a pass that went; `drawCallCount`,
+  `onShaderSettingsChanged` and `unload` round it out.
+- `PipeDrawOptions`: one pass's call. Its `passBit` and `RenderPassBit` pick the pass, `mode` tells the colour pass
+  from a depth pass, `cullFrustum` gives the planes, `cameraData` the camera's bind group, and `passUid`, the same
+  every frame for one pass or one shadow cascade, keys the WebGPU cull state. A camera's draws carry its
+  `Camera3D.cullFrustum`, so the pipe's `mainCamera` picks out the one Freeze cull holds and the pane counts.
+- `RenderSession` and `renderer.material3d`: `compilePassShader` builds the clay material's shader for the pass that
+  `View3D.passByBit` names, around the pipe's own `ShaderBit`s, and `bindMaterial` binds it. The vertex bit's `fetch`
+  reads quads, page headers and volume rows from storage buffers on WebGPU and data textures on WebGL, so no vertex
+  comes from a geometry, and its `afterTransform` turns the normal by the volume's inverse. A second bit carries the
   block colour and the corner shading to the fragment stage; it goes in as `shapeBits` in `MaterialShaderInputs`,
   which a pass with a level filters, so the shadow pass, which stops at cutout, compiles without it.
 - `BaseMaterial3D`: what the blocks draw with, here white clay, so the palette's colours baked into the quads are the
-  colours you see. Its `state` draws the colour pass; `stateFor3D` makes the depth pass's state, with clockwise fronts on
-  WebGL, whose shadow map is drawn flipped.
-- `Container3D` and `Container3DOptions`: `VoxelVolume` is a plain node holding a box of blocks, one byte each. Its
-  `renderPipeId` is set last in its constructor, because a node made with a `parent` joins the scene, and reaches the
-  pipe's `attach`, before a subclass's constructor body runs.
+  colours you see. Its `state` draws the colour pass, and the shadow pass's own state, on its `descriptor`, draws the
+  depth pass with the right winding on each backend. The pipe joins its `users` as a `MaterialUser`, which drops the
+  shaders when the material's shader changes, and `materialStoreBuffer.register` gives it a row in `init`.
+- `Container3D` and `Container3DOptions`: `VoxelVolume` is a plain node holding a box of blocks, one byte each. It
+  passes `renderPipeId` to its base as an option and holds back `parent` until its sizes are set, because a node made
+  with a `parent` joins the scene, and reaches the pipe's `attach`, inside the base's constructor.
 - `IHitVolume3D`, `Ray` and `HitResult3D`: the volume's `hitVolume` walks the pointer's ray block by block and
   reports the face it entered through. `Pointer3DEvent` hands the hit to the listeners as `hit3D`, with `localPoint`
   in the volume's own space.
@@ -65,9 +68,9 @@ matrix a frame and no meshing at all.
 - `meshChunk.ts`: one chunk's blocks to quads, with corner shading and greedy merging.
 - `VoxelVolume.ts`: the scene node: blocks, edits and dirty chunks.
 - `VoxelHitVolume.ts`: the ray walk a pointer picks a block with.
-- `VoxelDrawGpu.ts`, `VoxelCullStateGpu.ts` and `voxelCullWgsl.ts`: WebGPU: the buffers, each camera's cull state,
-  the compute cull and the indirect draw.
-- `VoxelDrawGl.ts`: WebGL: the data textures, the CPU cull and the instanced draw.
+- `VoxelAdaptorGpu.ts`, `VoxelCullStateGpu.ts` and `voxelCullWgsl.ts`: the pipe's WebGPU half: the buffers, each
+  pass's cull state, the compute cull and the indirect draw.
+- `VoxelAdaptorGl.ts`: the pipe's WebGL half: the data textures, the CPU cull and the instanced draw.
 - `voxelBitGpu.ts`, `voxelBitGl.ts` and `voxelColorBit.ts`: the shader bits.
 - `voxelFaces.ts`: the face table and the constants the shaders share.
 - `terrain.ts`: the seeded island and clouds. `scene.ts`: the palette, the camera and where the props stand.

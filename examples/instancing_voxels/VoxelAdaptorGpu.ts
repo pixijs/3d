@@ -1,6 +1,6 @@
 /**
  * The voxel pipe on WebGPU: the quads, page headers and volume rows as storage buffers, uploaded in the ranges that
- * changed, and a cull per camera in a compute pass that feeds one indirect draw
+ * changed, and a cull per pass in a compute pass that feeds one indirect draw
  *
  * Each cull submits its own command encoder in `prepare`, before the pass binds its target. WebGPU runs submitted
  * work in order, so the cull is done before the frame's draws, which pixi submits at the end of the frame.
@@ -10,7 +10,7 @@
  * mapping, no new copy is made.
  */
 
-import type { CameraData, PipeDraw } from '@pixi/3d';
+import type { PipeDrawOptions } from '@pixi/3d';
 import { Buffer, BufferUsage } from 'pixi.js';
 import type { Geometry, GpuEncoderSystem, Shader, State, UniformGroup, WebGPURenderer } from 'pixi.js';
 
@@ -19,12 +19,10 @@ import { VoxelCullStateGpu } from './VoxelCullStateGpu';
 import { CULL_UNIFORM_BYTES, CULL_WORKGROUP, VOXEL_CULL_WGSL } from './voxelCullWgsl';
 import { PAGE_QUADS, VOLUME_ROW_VEC4S } from './voxelFaces';
 import type { VoxelPages } from './VoxelPages';
-import type { VoxelBackend, VoxelCull } from './VoxelPipe';
+import type { VoxelAdaptor, VoxelCull } from './VoxelPipe';
 
 const ROW_BYTES = VOLUME_ROW_VEC4S * 16;
 const PAGE_BYTES = PAGE_QUADS * 8;
-/** Frames a camera's cull state lives unused before it's freed, as the engine's own per-camera state does */
-const IDLE_FRAMES = 120;
 const ZERO_COUNT = new Uint32Array(1);
 
 /** Refilled per submit and per draw and emptied after, so neither allocates nor pins anything */
@@ -37,7 +35,7 @@ const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
   indirectOffset: 0,
 };
 
-export class VoxelDrawGpu implements VoxelBackend {
+export class VoxelAdaptorGpu implements VoxelAdaptor {
   public readonly vertexBits = [voxelBitGpu];
   /** -1 until the first read-back lands */
   public drawnShare = -1;
@@ -48,14 +46,8 @@ export class VoxelDrawGpu implements VoxelBackend {
   private readonly _volumes: Buffer;
   private readonly _cullData = new Float32Array(CULL_UNIFORM_BYTES / 4);
   private readonly _cullPages = new Uint32Array(this._cullData.buffer, 112, 4);
-  /** Keyed by `PipeDraw.cameraData`, which stays the same object for one camera or one cascade */
-  private readonly _states = new Map<CameraData, VoxelCullStateGpu>();
-  private readonly _freeIdle = (state: VoxelCullStateGpu, camera: CameraData): void => {
-    if (this._frame - state.usedFrame < IDLE_FRAMES) return;
-    state.destroy();
-    this._states.delete(camera);
-  };
-  private _frame = 0;
+  /** Each pass's cull by `passUid`, a shaded pass's or a shadow cascade's, until `releasePass` */
+  private readonly _states = new Map<number, VoxelCullStateGpu>();
   private _quads: Buffer | null = null;
   private _headers: Buffer | null = null;
   private _pageCapacity = 0;
@@ -81,11 +73,9 @@ export class VoxelDrawGpu implements VoxelBackend {
     });
   }
 
-  /** Uploads the dirty page ranges, or makes every buffer again when the store grew; frees idle cameras' states */
+  /** Uploads the dirty page ranges, or makes every buffer again when the store grew */
   public upload(pages: VoxelPages, rowCount: number): void {
-    this._frame++;
     if (this._renderer.gpu.device !== this._device) this._changeDevice();
-    this._states.forEach(this._freeIdle);
     this._pagesUsed = pages.used;
 
     if (pages.version !== this._version) this._rebuild(pages);
@@ -102,17 +92,14 @@ export class VoxelDrawGpu implements VoxelBackend {
     if (rowCount > 0) this._volumes.update(rowCount * ROW_BYTES);
   }
 
-  /** Culls once per camera per frame; a later pass from the same camera reuses the result */
-  public prepare(draw: PipeDraw, cull: VoxelCull): void {
-    let state = this._states.get(draw.cameraData);
+  /** Culls for one pass, into that pass's own buffers */
+  public prepare(options: PipeDrawOptions, cull: VoxelCull): void {
+    let state = this._states.get(options.passUid);
 
     if (!state) {
       state = new VoxelCullStateGpu(this._uniforms, this._quads!, this._headers!, this._volumes, this._pageCapacity);
-      this._states.set(draw.cameraData, state);
+      this._states.set(options.passUid, state);
     }
-    state.usedFrame = this._frame;
-    if (state.culledFrame === this._frame) return;
-    state.culledFrame = this._frame;
 
     const renderer = this._renderer;
     const device = renderer.gpu.device;
@@ -150,9 +137,9 @@ export class VoxelDrawGpu implements VoxelBackend {
     if (read) this._readDrawn(this._readback!, this._pagesUsed);
   }
 
-  /** Draws what this camera's last cull kept; a camera that was never prepared draws nothing */
-  public draw(draw: PipeDraw, _cull: VoxelCull, shader: Shader, state: State): boolean {
-    const cullState = this._states.get(draw.cameraData);
+  /** Draws what this pass's cull kept; a pass that was never prepared draws nothing */
+  public draw(options: PipeDrawOptions, _cull: VoxelCull, shader: Shader, state: State): boolean {
+    const cullState = this._states.get(options.passUid);
     if (!cullState) return false;
 
     shader.groups[2] = cullState.bindGroup;
@@ -167,6 +154,11 @@ export class VoxelDrawGpu implements VoxelBackend {
     drawOptions.indirectBuffer = null!;
 
     return true;
+  }
+
+  public releasePass(passUid: number): void {
+    this._states.get(passUid)?.destroy();
+    this._states.delete(passUid);
   }
 
   public gpuBytes(): number {
@@ -220,7 +212,7 @@ export class VoxelDrawGpu implements VoxelBackend {
     this._states.clear();
   }
 
-  /** New buffers at the store's new size; every camera's state bound the old ones, so they all go */
+  /** New buffers at the store's new size; every pass's state bound the old ones, so they all go */
   private _rebuild(pages: VoxelPages): void {
     this._dropStates();
     this._quads?.destroy();

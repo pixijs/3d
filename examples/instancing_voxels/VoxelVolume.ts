@@ -42,9 +42,10 @@ export class VoxelVolume extends Container3D {
   private readonly _dirtyFlags: Uint8Array;
 
   constructor(options: VoxelVolumeOptions) {
-    const { chunks, blockSize, solidBelow = false, ...rest } = options;
+    const { chunks, blockSize, solidBelow = false, parent, ...rest } = options;
 
-    super(rest);
+    // Without its parent: a node joins the scene as `super` adds it, and the pipe's attach reads the sizes below.
+    super({ ...rest, renderPipeId: VOXEL_PIPE_ID });
     this.chunksX = chunks.x;
     this.chunksY = chunks.y;
     this.chunksZ = chunks.z;
@@ -59,9 +60,8 @@ export class VoxelVolume extends Container3D {
 
     this.dirtyChunks = new Uint32Array(chunkCount);
     this._dirtyFlags = new Uint8Array(chunkCount);
-    // Last: with a parent in the options the node is already in the scene, so this hands it to the pipe at once,
-    // and the pipe's attach reads the sizes above.
-    this.renderPipeId = VOXEL_PIPE_ID;
+    // Last, with every size set: joining the scene hands the volume to the pipe at once.
+    parent?.addChild(this);
   }
 
   public get chunkCount(): number {

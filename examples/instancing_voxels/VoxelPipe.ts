@@ -8,14 +8,15 @@
  * the CPU and an instanced draw.
  */
 
-import { Box, DrawModeBit, RenderPassBit, stateFor3D } from '@pixi/3d';
+import { Box, DrawModeBit, RenderPassBit } from '@pixi/3d';
 import type {
   BaseMaterial3D,
   Camera3D,
   Container3D,
   DrawPipe,
   MaterialShaderInputs,
-  PipeDraw,
+  MaterialUser,
+  PipeDrawOptions,
   RenderSession,
   ShaderBit,
 } from '@pixi/3d';
@@ -23,9 +24,9 @@ import { Geometry, RendererType, UniformGroup } from 'pixi.js';
 import type { Shader, State, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import { VolumeTable } from './VolumeTable';
+import { VoxelAdaptorGl } from './VoxelAdaptorGl';
+import { VoxelAdaptorGpu } from './VoxelAdaptorGpu';
 import { voxelColorBit } from './voxelColorBit';
-import { VoxelDrawGl } from './VoxelDrawGl';
-import { VoxelDrawGpu } from './VoxelDrawGpu';
 import type { VoxelPages } from './VoxelPages';
 import { VOXEL_PIPE_ID } from './VoxelVolume';
 import type { VoxelVolume } from './VoxelVolume';
@@ -49,25 +50,27 @@ export interface VoxelCull {
   main: boolean;
 }
 
-/** What each backend does; `VoxelDrawGpu` and `VoxelDrawGl` */
-export interface VoxelBackend {
+/** The pipe's half for one renderer: `VoxelAdaptorGpu` or `VoxelAdaptorGl` */
+export interface VoxelAdaptor {
   /** The vertex stage, which every pass draws with */
   readonly vertexBits: readonly ShaderBit[];
   upload(pages: VoxelPages, rowCount: number): void;
-  prepare?(draw: PipeDraw, cull: VoxelCull): void;
+  prepare?(options: PipeDrawOptions, cull: VoxelCull): void;
   /** Returns whether it reached the encoder, which a cull that kept nothing doesn't */
-  draw(draw: PipeDraw, cull: VoxelCull, shader: Shader, state: State): boolean;
+  draw(options: PipeDrawOptions, cull: VoxelCull, shader: Shader, state: State): boolean;
+  /** Frees what it kept for a pass that went */
+  releasePass?(passUid: number): void;
   /**
    * The share of pages in use that the main camera's last known cull kept, both counted at that cull; -1 before the
    * first. On WebGPU it is read back a few frames late.
    */
   readonly drawnShare: number;
-  /** Bytes the backend holds on the GPU */
+  /** Bytes the adaptor holds on the GPU */
   gpuBytes(): number;
   destroy(): void;
 }
 
-export class VoxelPipe implements DrawPipe {
+export class VoxelPipe implements DrawPipe, MaterialUser {
   public readonly id = VOXEL_PIPE_ID;
   /** Depth too, always: the view asks at each pass, and `castShadow` decides whether the pipe takes part */
   public readonly modes = DrawModeBit.SHADED | DrawModeBit.DEPTH;
@@ -95,11 +98,10 @@ export class VoxelPipe implements DrawPipe {
     attributes: { aCorner: { buffer: new Float32Array([0, 1, 2, 3]), format: 'float32' } },
     indexBuffer: [0, 1, 2, 0, 2, 3],
   });
-  private readonly _shadowState: State;
   private readonly _cull: VoxelCull = { planes: new Float32Array(24), eye: new Float32Array(4), main: false };
   private readonly _frozen: VoxelCull = { planes: new Float32Array(24), eye: new Float32Array(4), main: true };
   private _hasFrozen = false;
-  private _backend: VoxelBackend | null = null;
+  private _adaptor: VoxelAdaptor | null = null;
   private _shaders: Partial<Record<number, Shader>> = {};
   private _drawCalls = 0;
 
@@ -107,19 +109,16 @@ export class VoxelPipe implements DrawPipe {
     this.material = material;
     this.castShadow = castShadow;
     this.table = new VolumeTable(palette);
-    // A depth pass brings no state of its own to a pipe. Blocks are closed, so back faces stay culled.
-    this._shadowState = stateFor3D();
-    this._shadowState.depthMask = true;
   }
 
   /** The share of pages the main camera drew, 0 to 1, a few frames late on WebGPU; -1 until it's known */
   public get drawnShare(): number {
-    return this._backend?.drawnShare ?? -1;
+    return this._adaptor?.drawnShare ?? -1;
   }
 
   /** Bytes on the GPU: quads, page headers, volume rows and each camera's visible list */
   public get gpuBytes(): number {
-    return this._backend?.gpuBytes() ?? 0;
+    return this._adaptor?.gpuBytes() ?? 0;
   }
 
   /** The view calls it when a volume joins the scene, which can be before `init` */
@@ -133,13 +132,14 @@ export class VoxelPipe implements DrawPipe {
   }
 
   public init(renderer: WebGLRenderer | WebGPURenderer): void {
-    // WebGL flips y when it draws into a texture, which turns the winding round, so the shadow map's front faces are
-    // clockwise there. The engine's own WebGL shadow pass says the same.
-    this._shadowState.clockwiseFrontFace = renderer.type !== RendererType.WEBGPU;
-    this._backend =
+    // The material tells its users when its shader changes. Its row in the material store is made now, before the
+    // frame uploads the store.
+    this.material.users.add(this);
+    renderer.material3d.materialStoreBuffer.register(this.material);
+    this._adaptor =
       renderer.type === RendererType.WEBGPU
-        ? new VoxelDrawGpu(renderer as WebGPURenderer, this._uniforms, this.table.rows, this._geometry)
-        : new VoxelDrawGl(renderer as WebGLRenderer, this._uniforms, this.table, this._geometry);
+        ? new VoxelAdaptorGpu(renderer as WebGPURenderer, this._uniforms, this.table.rows, this._geometry)
+        : new VoxelAdaptorGl(renderer as WebGLRenderer, this._uniforms, this.table, this._geometry);
   }
 
   /** Once a frame before any pass: write the rows, remesh what an edit touched, upload what changed */
@@ -159,7 +159,7 @@ export class VoxelPipe implements DrawPipe {
     params[0] = this.cornerShading;
     params[1] = this.tintChunks ? 1 : 0;
     this._uniforms.update();
-    this._backend!.upload(this.table.pages, rowCount);
+    this._adaptor!.upload(this.table.pages, rowCount);
     this.table.pages.clearDirty();
   }
 
@@ -168,34 +168,41 @@ export class VoxelPipe implements DrawPipe {
   }
 
   /** The view calls it for every pass whether or not `hasDraws` said yes, so it asks too */
-  public prepare(draw: PipeDraw): void {
-    if (!this.hasDraws(draw.passBit)) return;
+  public prepare(options: PipeDrawOptions): void {
+    if (!this.hasDraws(options.passBit)) return;
 
-    this._backend!.prepare?.(draw, this._fillCull(draw));
+    this._adaptor!.prepare?.(options, this._fillCull(options));
   }
 
-  public draw(draw: PipeDraw, session: RenderSession): void {
-    if (!this.hasDraws(draw.passBit)) return;
+  public draw(options: PipeDrawOptions, session: RenderSession): void {
+    if (!this.hasDraws(options.passBit)) return;
 
-    const depth = draw.mode === DrawModeBit.DEPTH;
     const material3d = session.renderer.material3d;
-    const backend = this._backend!;
+    const view3d = session.view3d;
+    const pass = view3d.passByBit[options.passBit];
+    const adaptor = this._adaptor!;
     // The colour bit is a shape bit, which a pass with a level filters like the material's own: it has no level, so it
     // counts as colour, and the shadow pass, which stops at cutout, leaves it out.
-    const shader = (this._shaders[draw.passBit] ??= material3d.compileMaterialShader(
+    const shader = (this._shaders[options.passBit] ??= material3d.compilePassShader(
       this.material,
-      draw.passBit,
-      session,
-      backend.vertexBits,
-      shapeInputs,
-    ));
+      pass,
+      view3d,
+      adaptor.vertexBits,
+      { inputs: shapeInputs },
+    ).shader);
+    // The shadow pass keeps the state its casters draw with, which culls the faces the light can't see on either
+    // backend. The colour passes keep none, so they draw with the material's.
+    const state = pass.descriptor?.state ?? this.material.state;
 
     material3d.bindMaterial(shader, this.material);
     shader.groups[0] = session.globalBindGroup;
-    shader.groups[1] = draw.cameraData.bindGroup;
-    if (backend.draw(draw, this._fillCull(draw), shader, depth ? this._shadowState : this.material.state)) {
-      this._drawCalls++;
-    }
+    shader.groups[1] = options.cameraData.bindGroup;
+    if (adaptor.draw(options, this._fillCull(options), shader, state)) this._drawCalls++;
+  }
+
+  /** A pass or a shadow cascade went: its cull state goes with it */
+  public releasePass(passUid: number): void {
+    this._adaptor?.releasePass?.(passUid);
   }
 
   public drawCallCount(): number {
@@ -205,6 +212,14 @@ export class VoxelPipe implements DrawPipe {
   public onShaderSettingsChanged(): void {
     this._shaders = {};
   }
+
+  /** The material's shader changed, such as its `alphaMode`: compile again on the next draw */
+  public onMaterialShaderChanged(): void {
+    this._shaders = {};
+  }
+
+  /** Empty: the pipe picks its passes itself, from `castShadow` */
+  public onMaterialPassesChanged(): void {}
 
   /** One caster per volume, for the shadow fit, while blocks cast shadows */
   public renderableCount(passBit: number): number {
@@ -224,12 +239,13 @@ export class VoxelPipe implements DrawPipe {
   }
 
   public unload(): void {
+    this.material.users.remove(this);
     this._shaders = {};
-    this._backend?.destroy();
-    this._backend = null;
+    this._adaptor?.destroy();
+    this._adaptor = null;
     this._geometry.unload();
     this._uniforms.buffer?.unload();
-    // The pages stay on the CPU: the next init's backend uploads them whole, and nothing is meshed again.
+    // The pages stay on the CPU: the next init's adaptor uploads them whole, and nothing is meshed again.
   }
 
   /** Frees everything; call it after the view is destroyed, which doesn't own its pipes */
@@ -244,17 +260,17 @@ export class VoxelPipe implements DrawPipe {
   }
 
   /** The camera's planes and eye; with Freeze cull, the main camera keeps the ones it had */
-  private _fillCull(draw: PipeDraw): VoxelCull {
+  private _fillCull(options: PipeDrawOptions): VoxelCull {
     // Each camera, and each cascade, culls against its own frustum, so the main camera's is the one it holds.
-    const main = draw.cullFrustum === this.mainCamera?.cullFrustum;
+    const main = options.cullFrustum === this.mainCamera?.cullFrustum;
 
     if (main && this.freezeCull && this._hasFrozen) return this._frozen;
 
     const cull = this._cull;
-    const camera = draw.cameraData;
+    const camera = options.cameraData;
     const view = camera.view.elements;
 
-    cull.planes = draw.cullFrustum.planesData;
+    cull.planes = options.cullFrustum.planesData;
     cull.main = main;
     if (camera.projection.elements[11] === 0) {
       cull.eye[0] = view[2];

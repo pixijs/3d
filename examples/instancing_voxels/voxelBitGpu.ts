@@ -1,10 +1,11 @@
 /**
- * The WGSL vertex stage: one instance per quad of a visible page, four corners built from the quad's two words
+ * The WGSL vertex fetch: one instance per quad of a visible page, four corners built from the quad's two words
  *
- * The vertex stage owns no vertices. Instance `i` is quad `i % 32` of the `i / 32`th page in the camera's visible list;
- * the page's header names its chunk, face direction and volume, and the quad its block, size, colour and corner
- * shading. It sets the locals the material's bits read (`position` in blocks, `normal`, `modelMatrix` from the
- * volume's row) and two of its own, `voxelTint` and `voxelBlock`, which `voxelColorBit` passes on to the fragment.
+ * The pipe owns no vertices. Instance `i` is quad `i % 32` of the `i / 32`th page in the pass's visible list; the
+ * page's header names its chunk, face direction and volume, and the quad its block, size, colour and corner shading.
+ * The fetch sets the locals the engine's vertex stage goes on from (`position` in blocks, `normal`, `modelMatrix` from
+ * the volume's row) and two of its own, `voxelTint` and `voxelBlock`, which `voxelColorBit` passes on to the fragment.
+ * After the transform, it turns the normal by the volume's inverse.
  */
 
 import type { ShaderBit } from '@pixi/3d';
@@ -52,68 +53,52 @@ export const voxelBitGpu: ShaderBit = {
   gpu: {
     vertex: {
       header: VOXEL_WGSL,
-      source: /* wgsl */ `@vertex
-fn mainVertex(input: VertexInput, @builtin(instance_index) slot: u32) -> VertexOutput {
-  var output: VertexOutput;
-
-  let page = uVoxelVisible[slot / VOXEL_PAGE_QUADS];
-  let header = uVoxelHeaders[page];
-  let quadInPage = slot % VOXEL_PAGE_QUADS;
-  let quad = uVoxelQuads[page * VOXEL_PAGE_QUADS + quadInPage];
-  let face = (header.x >> 26u) & 7u;
-  let chunk = vec3<u32>(header.x & 1023u, (header.x >> 10u) & 63u, (header.x >> 16u) & 1023u);
-  let row = (header.y & 255u) * VOXEL_ROW_VEC4S;
+      fetch: /* wgsl */ `let voxelPage = uVoxelVisible[instanceIndex / VOXEL_PAGE_QUADS];
+  let voxelHeader = uVoxelHeaders[voxelPage];
+  let voxelQuadInPage = instanceIndex % VOXEL_PAGE_QUADS;
+  let voxelQuad = uVoxelQuads[voxelPage * VOXEL_PAGE_QUADS + voxelQuadInPage];
+  let voxelFace = (voxelHeader.x >> 26u) & 7u;
+  let voxelChunk = vec3<u32>(voxelHeader.x & 1023u, (voxelHeader.x >> 10u) & 63u, (voxelHeader.x >> 16u) & 1023u);
+  let voxelRow = (voxelHeader.y & 255u) * VOXEL_ROW_VEC4S;
   // An instance past the page's quads in use collapses to a point, which draws nothing.
-  let live = select(0.0, 1.0, quadInPage < ((header.y >> 8u) & 255u));
-  let inChunk = vec3<u32>(quad.x & 31u, (quad.x >> 5u) & 31u, (quad.x >> 10u) & 31u);
-  let block = vec3<f32>(chunk * VOXEL_CHUNK + inChunk);
-  let size = vec2<f32>(f32(((quad.x >> 15u) & 31u) + 1u), f32(((quad.x >> 20u) & 31u) + 1u));
+  let voxelLive = select(0.0, 1.0, voxelQuadInPage < ((voxelHeader.y >> 8u) & 255u));
+  let voxelInChunk = vec3<u32>(voxelQuad.x & 31u, (voxelQuad.x >> 5u) & 31u, (voxelQuad.x >> 10u) & 31u);
+  let voxelCell = vec3<f32>(voxelChunk * VOXEL_CHUNK + voxelInChunk);
+  let voxelSize = vec2<f32>(f32(((voxelQuad.x >> 15u) & 31u) + 1u), f32(((voxelQuad.x >> 20u) & 31u) + 1u));
   // The flip bit turns the corner order one step, which moves the quad's diagonal and keeps its winding.
-  let corner = (u32(input.aCorner) + ((quad.x >> 25u) & 1u)) & 3u;
-  let across = vec2<f32>(select(0.0, 1.0, corner == 1u || corner == 2u), select(0.0, 1.0, corner >= 2u));
-  let faceNormal = VOXEL_NORMAL[face];
-  let cornerInBlocks = block + max(faceNormal, vec3<f32>(0.0))
-    + VOXEL_FIRST[face] * (across.x * size.x) + VOXEL_SECOND[face] * (across.y * size.y);
-  let occlusion = mix(1.0, VOXEL_OCCLUSION[(quad.y >> (24u + corner * 2u)) & 3u], pipe.uVoxelParams.x);
-  let rgb = vec3<f32>(f32((quad.y >> 16u) & 255u), f32((quad.y >> 8u) & 255u), f32(quad.y & 255u)) / 255.0;
-  let chunkTint = mix(vec3<f32>(1.0), voxelChunkTint(chunk), pipe.uVoxelParams.y);
-  let voxelTint = voxelLinear(rgb) * occlusion * chunkTint;
-  let voxelBlock = cornerInBlocks - faceNormal * 0.5;
-
-  var position = vec4<f32>(cornerInBlocks * live, 1.0);
-  var normal = faceNormal;
-  var tangent = vec3<f32>(0.0);
-  var uv = vec2<f32>(0.0);
-  var modelMatrix = mat4x4<f32>(
-    uVoxelVolumes[row],
-    uVoxelVolumes[row + 1u],
-    uVoxelVolumes[row + 2u],
-    uVoxelVolumes[row + 3u]
+  let voxelCorner = (u32(input.aCorner) + ((voxelQuad.x >> 25u) & 1u)) & 3u;
+  let voxelAcross = vec2<f32>(
+    select(0.0, 1.0, voxelCorner == 1u || voxelCorner == 2u),
+    select(0.0, 1.0, voxelCorner >= 2u)
   );
+  let voxelNormal = VOXEL_NORMAL[voxelFace];
+  let voxelCornerInBlocks = voxelCell + max(voxelNormal, vec3<f32>(0.0))
+    + VOXEL_FIRST[voxelFace] * (voxelAcross.x * voxelSize.x) + VOXEL_SECOND[voxelFace] * (voxelAcross.y * voxelSize.y);
+  let voxelOcclusion = mix(1.0, VOXEL_OCCLUSION[(voxelQuad.y >> (24u + voxelCorner * 2u)) & 3u], pipe.uVoxelParams.x);
+  let voxelRgb = vec3<f32>(
+    f32((voxelQuad.y >> 16u) & 255u),
+    f32((voxelQuad.y >> 8u) & 255u),
+    f32(voxelQuad.y & 255u)
+  ) / 255.0;
+  let voxelTintOfChunk = mix(vec3<f32>(1.0), voxelChunkTint(voxelChunk), pipe.uVoxelParams.y);
+  let voxelTint = voxelLinear(voxelRgb) * voxelOcclusion * voxelTintOfChunk;
+  let voxelBlock = voxelCornerInBlocks - voxelNormal * 0.5;
 
-  {{vertexInput}}
-
-  {{vertexBeforeTransform}}
-
-  var worldPosition = modelMatrix * position;
-  let modelMatrix3 = mat3x3<f32>(modelMatrix[0].xyz, modelMatrix[1].xyz, modelMatrix[2].xyz);
-  // Normals turn by the inverse's transpose, whose columns are the inverse's rows, so a stretched volume still lights
-  // right; normalised, as the block size in the matrix leaves them short.
-  let normalMatrix = mat3x3<f32>(uVoxelVolumes[row + 5u].xyz, uVoxelVolumes[row + 6u].xyz, uVoxelVolumes[row + 7u].xyz);
-  var worldNormal = normalize(normalMatrix * normal);
-  var clipPosition = camera.uViewProjectionMatrix * worldPosition;
-
-  {{vertexAfterTransform}}
-
-  {{vertexEnd}}
-
-  output.position = clipPosition;
-  output.vPosition = worldPosition.xyz;
-  output.vNormal = worldNormal;
-  output.vUV = uv;
-
-  return output;
-}`,
+  position = vec4<f32>(voxelCornerInBlocks * voxelLive, 1.0);
+  normal = voxelNormal;
+  modelMatrix = mat4x4<f32>(
+    uVoxelVolumes[voxelRow],
+    uVoxelVolumes[voxelRow + 1u],
+    uVoxelVolumes[voxelRow + 2u],
+    uVoxelVolumes[voxelRow + 3u]
+  );`,
+      // Normals turn by the inverse's transpose, whose columns are the inverse's rows. The engine's own normal is
+      // right for a turn and a scale along the volume's axes, but not for a volume whose scaled parent turns it.
+      afterTransform: /* wgsl */ `worldNormal = normalize(mat3x3<f32>(
+    uVoxelVolumes[voxelRow + 5u].xyz,
+    uVoxelVolumes[voxelRow + 6u].xyz,
+    uVoxelVolumes[voxelRow + 7u].xyz
+  ) * normal);`,
     },
   },
 };

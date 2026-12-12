@@ -2,10 +2,10 @@
  * The voxel pipe on WebGL, which has no storage buffers, no compute and no indirect draw: data textures in place of
  * the buffers, a cull on the CPU before each draw, and an instanced draw
  *
- * WebGL draws at once, so one visible list texture, rewritten before each draw, serves every camera.
+ * WebGL draws at once, so one visible list texture, rewritten before each draw, serves every pass.
  */
 
-import type { PipeDraw } from '@pixi/3d';
+import type { PipeDrawOptions } from '@pixi/3d';
 import { BindGroup, BufferImageSource } from 'pixi.js';
 import type { Geometry, GlEncoderSystem, Shader, State, UniformGroup, WebGLRenderer } from 'pixi.js';
 
@@ -13,7 +13,7 @@ import type { VolumeRecord, VolumeTable } from './VolumeTable';
 import { GL_TEXTURE_WIDTH, voxelBitGl } from './voxelBitGl';
 import { CHUNK_SIZE, MAX_VOLUMES, PAGE_QUADS, VOLUME_ROW_VEC4S, VOXEL_FACES } from './voxelFaces';
 import type { VoxelPages } from './VoxelPages';
-import type { VoxelBackend, VoxelCull } from './VoxelPipe';
+import type { VoxelAdaptor, VoxelCull } from './VoxelPipe';
 
 const ROW_FLOATS = VOLUME_ROW_VEC4S * 4;
 
@@ -46,7 +46,7 @@ function dataTexture(
   });
 }
 
-export class VoxelDrawGl implements VoxelBackend {
+export class VoxelAdaptorGl implements VoxelAdaptor {
   public readonly vertexBits = [voxelBitGl];
 
   private readonly _renderer: WebGLRenderer;
@@ -91,8 +91,8 @@ export class VoxelDrawGl implements VoxelBackend {
     if (rowCount > 0) this._volumes.update(0, rowCount * VOLUME_ROW_VEC4S);
   }
 
-  /** Culls for this draw's camera, uploads the survivors and draws them */
-  public draw(_draw: PipeDraw, cull: VoxelCull, shader: Shader, state: State): boolean {
+  /** Culls for this pass's camera, uploads the survivors and draws them */
+  public draw(_options: PipeDrawOptions, cull: VoxelCull, shader: Shader, state: State): boolean {
     const count = this._cull(cull);
 
     if (cull.main) this.drawnShare = count / Math.max(1, this._pages!.used);
