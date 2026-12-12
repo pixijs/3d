@@ -1,4 +1,4 @@
-import type { MorphStoreBuffer } from '../core/buffers/MorphStoreBuffer';
+import type { MorphStoreBuffer } from '../pipes/mesh/stores/MorphStoreBuffer';
 
 /**
  * A mesh's morph weights and its slot in the shared morph store; `Mesh3D._morph` holds one only

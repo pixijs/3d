@@ -10,7 +10,7 @@
  * `thinDistance`. The wind sways the blades on the bench's clock.
  */
 
-import { CubeGeometry, Material3D, Mesh3D, PlaneGeometry } from '@pixi/3d';
+import { CubeGeometry, Material3D, Mesh3D, PlaneGeometry, View3D } from '@pixi/3d';
 import { GrassPipe } from '@pixi/3d/extras';
 import { frame } from 'benchy';
 import { BufferImageSource, Texture } from 'pixi.js';
@@ -58,10 +58,40 @@ frame('grass', {
   },
   primary: 'gpu.frame',
   create(stage: PixiStage, { grass: hasGrass, castShadow }: { grass: boolean; castShadow: boolean }) {
-    const { view, lights } = stage;
+    const texture = bladeTexture();
+    const grass = hasGrass
+      ? new GrassPipe({
+          material: new Material3D({ baseColorTexture: texture, alphaMode: 'mask', doubleSided: true, roughness: 0.8 }),
+          size: 40,
+          density: 30,
+          bladeHeight: 0.6,
+          bladeWidth: 0.08,
+          wind: { direction: [1, 0, 0.3], strength: 0.3 },
+          castShadow,
+        })
+      : null;
 
-    view.shadowQuality = 'medium';
-    view.shadowFilter = 'pcf';
+    // A view takes its pipes at construction, and the stage made its view before this rung's field existed, so every
+    // rung draws a view of its own in the stage's place, at its size, tone mapping, exposure, camera and lights. The
+    // stage still destroys it with its container, before `destroy` below destroys the grass.
+    const { view: stageView, lights } = stage;
+    const view = new View3D({
+      width: stageView.width,
+      height: stageView.height,
+      toneMapping: stageView.toneMapping,
+      exposure: stageView.exposure,
+      shadowQuality: 'medium',
+      shadowFilter: 'pcf',
+      pipes: grass ? [grass] : [],
+    });
+
+    stageView.visible = false;
+    stageView.parent!.addChild(view);
+    view.camera.fov = stageView.camera.fov;
+    view.camera.near = stageView.camera.near;
+    view.camera.far = stageView.camera.far;
+    view.root.addChild(lights.ambient, lights.sun);
+
     lights.sun.castShadow = true;
     lights.sun.position.set(-20, 30, 10);
     lights.sun.lookAt({ x: 0, y: 0, z: 0 });
@@ -80,23 +110,6 @@ frame('grass', {
     block.position.set(0, 0.5, 0);
     view.root.addChild(ground, block);
 
-    const texture = bladeTexture();
-    const grass = hasGrass
-      ? new GrassPipe({
-          material: new Material3D({ baseColorTexture: texture, alphaMode: 'mask', doubleSided: true, roughness: 0.8 }),
-          size: 40,
-          density: 30,
-          bladeHeight: 0.6,
-          bladeWidth: 0.08,
-          wind: { direction: [1, 0, 0.3], strength: 0.3 },
-          castShadow,
-        })
-      : null;
-
-    // A view takes its pipes at construction, but benchy's stage made this one before `create` knew the rung, and
-    // its options are one object for every rung, so the field joins the list. It has no `id`, so no node routing misses it.
-    if (grass) view._pipes.push(grass);
-
     return {
       simulate(seconds: number) {
         const angle = seconds * 0.4;
@@ -108,7 +121,6 @@ frame('grass', {
       update() {},
       destroy() {
         if (grass) {
-          view._pipes.splice(view._pipes.indexOf(grass), 1);
           grass.material.destroy();
           grass.destroy();
         }

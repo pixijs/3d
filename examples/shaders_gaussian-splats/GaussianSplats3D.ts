@@ -55,10 +55,10 @@ export class GaussianSplats3D extends Container3D {
   public splatScale = 1;
 
   constructor(options: GaussianSplats3DOptions) {
-    super(options);
+    // A node takes its pipe's id as an option. With a `parent` in a view's scene, `super` hands the node to the pipe's
+    // `attach` before the fields below are set; the pipe only keeps the node there and reads it from its next `update`.
+    super({ ...options, renderPipeId: SPLAT_PIPE_ID });
     this.data = options.data;
     this.budget = options.data.count;
-    // Last, so the pipe's `attach` sees a finished node: `super` may already have put it in a view's scene.
-    this.renderPipeId = SPLAT_PIPE_ID;
   }
 }

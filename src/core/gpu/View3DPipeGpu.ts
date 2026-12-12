@@ -1,35 +1,17 @@
-import { Color, CubeTexture, ExtensionType, Rectangle, Shader, State } from 'pixi.js';
-import type {
-  Geometry,
-  InstructionPipe,
-  InstructionSet,
-  Texture,
-  TextureSource,
-  WebGLRenderer,
-  WebGPURenderer,
-} from 'pixi.js';
+import { Color, ExtensionType, Rectangle, Shader, State } from 'pixi.js';
+import type { InstructionPipe, InstructionSet, Texture, WebGPURenderer } from 'pixi.js';
 
 import { writeLinearRgb } from '../../materials/BaseMaterial3D';
 import { updateView3DScene } from '../../scene/utils/updateView3DScene';
 import type { ToneMapping, View3D } from '../../scene/View3D';
-import { MaterialDataStoreBuffer } from '../buffers/MaterialDataStoreBuffer';
-import { DrawModeBit, releasePipeDraw } from '../DrawPipe';
-import type { PipeDraw } from '../DrawPipe';
 import { fullscreenTriangleGeometry } from '../fullscreenTriangleGeometry';
-import { generateBrdfLut } from '../ibl/generateBrdfLut';
-import { generateIblSpecialCubemap } from '../ibl/generateIblSpecialCubemap';
-import type { MeshPipe } from '../MeshPipe';
+import { prepareLights } from '../prepareLights';
 import type { DrawTarget } from '../render-graph/RenderGraph';
 import type { ColorHandle, DepthHandle } from '../render-graph/ResourceHandle';
 import { ColorOutputDraw } from '../render-passes/output/ColorOutputDraw';
-import { fillForwardDraw } from '../render-passes/RenderForwardDescriptor';
-import type { RenderForwardDescriptor } from '../render-passes/RenderForwardDescriptor';
 import type { ReadonlyRect, RenderSession } from '../render-passes/RenderSession';
-import { CUBETEXTURE_EMPTY } from '../textures/DefaultTextures';
 import { View3DGCRegistry } from '../View3DGCRegistry';
 import type { View3DPipe } from '../View3DPipe';
-import { MeshPipeGpu } from './MeshPipeGpu';
-import { MeshPipeSharedGpu } from './MeshPipeSharedGpu';
 import { getGlobalGpuData } from './shader/globalBitGpu';
 import { ShadowRenderPassGpu } from './ShadowRenderPassGpu';
 
@@ -50,92 +32,21 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
 
   public renderer: WebGPURenderer;
 
-  private _brdfLutTexture?: Texture;
-
-  private readonly _iblEnvironmentMap = new Map<TextureSource, CubeTexture>();
-
-  /**
-   * Unloads rather than destroys the cube, since a view's bind group may hold it until its next frame,
-   * and pixi warns when a resource dies under a bind group
-   */
-  private readonly _onEnvironmentDestroy = (source: TextureSource): void => {
-    this._iblEnvironmentMap.get(source)?.source.unload();
-    this._iblEnvironmentMap.delete(source);
-  };
-
   /** `RenderSession.viewport` for every view, since views render one at a time */
   private readonly _viewport = new Rectangle();
-
-  /** Refilled per call so a pass allocates none, and released after so the pipe holds no frame's objects */
-  private readonly _forwardDraw: PipeDraw = {
-    passBit: 0,
-    mode: DrawModeBit.SHADED,
-    cameraData: null!,
-    cullFrustum: null!,
-    owner: null!,
-    sort: 'key',
-    cache: false,
-  };
-
-  /** Made in `contextChange`, since its alignment comes from device limits that don't exist yet here */
-  public materialStoreBuffer!: MaterialDataStoreBuffer;
-
-  /** What every view's mesh pipe on this renderer shares; made with the first one */
-  public meshShared: MeshPipeSharedGpu | null = null;
 
   private readonly _managedViews: View3DGCRegistry;
 
   private _destroyed = false;
   private _colorOutputDraw: ColorOutputDraw | null = null;
 
-  /** Joins the `contextChange` runner itself, since pixi joins only systems to it */
-  constructor(renderer: WebGLRenderer | WebGPURenderer) {
-    this.renderer = renderer as WebGPURenderer;
-    this._managedViews = new View3DGCRegistry(this.renderer);
-    this.renderer.runners.contextChange.add(this);
-  }
-
-  /**
-   * Runs after the limits system, which joined the runner first, and keeps the store across a device
-   * restore, since materials hold places in it
-   */
-  public contextChange(): void {
-    this.materialStoreBuffer ??= new MaterialDataStoreBuffer({
-      alignment: this.renderer.limits.minUniformBufferOffsetAlignment,
-      rendererType: this.renderer.type,
-    });
+  constructor(renderer: WebGPURenderer) {
+    this.renderer = renderer;
+    this._managedViews = new View3DGCRegistry(renderer);
   }
 
   public createShadowPass(options: { shadowMapHandle: DepthHandle }): ShadowRenderPassGpu {
     return new ShadowRenderPassGpu({ renderer: this.renderer, shadowMapHandle: options.shadowMapHandle });
-  }
-
-  public createMeshPipe(meshPipe: MeshPipe): MeshPipeGpu {
-    return new MeshPipeGpu(meshPipe, this.renderer, (this.meshShared ??= new MeshPipeSharedGpu()));
-  }
-
-  public renderForward(desc: RenderForwardDescriptor, session: RenderSession): void {
-    const draw = fillForwardDraw(this._forwardDraw, desc, session);
-    const pipes = session.view3d._pipes;
-
-    for (let i = 0; i < pipes.length; i++) {
-      if (pipes[i].modes & draw.mode) pipes[i].draw(draw, session);
-    }
-    releasePipeDraw(draw);
-  }
-
-  public prepareForward(desc: RenderForwardDescriptor, session: RenderSession): void {
-    const draw = fillForwardDraw(this._forwardDraw, desc, session);
-    const pipes = session.view3d._pipes;
-
-    for (let i = 0; i < pipes.length; i++) {
-      if (pipes[i].modes & draw.mode) pipes[i].prepare?.(draw, session);
-    }
-    releasePipeDraw(draw);
-  }
-
-  public renderGeometry(geometry: Geometry, shader: Shader, state: State): void {
-    this.renderer.encoder.draw({ geometry, shader, state });
   }
 
   /** Casts, since pixi's encoder reads only the rect's four numbers */
@@ -265,8 +176,8 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
   public updateRenderable() {}
 
   /**
-   * Re-records the bundles when the environment cube changes, and re-binds the material store every frame,
-   * after the pipes' update may have grown it; its reallocation rebuilds every pipe's draw data. A view whose pipes all say they're empty draws nothing, background included.
+   * Re-records the bundles when the environment cube changes, and re-binds the material store every frame once
+   * something has made it, after the pipes' update may have grown it; its reallocation rebuilds every pipe's draw data
    */
   public execute(view3d: View3D) {
     if (!view3d.isRenderable) return;
@@ -281,12 +192,9 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
 
     const env = view3d.environment;
 
-    if (env) {
-      this._brdfLutTexture ||= generateBrdfLut({ renderer: this.renderer });
-      gpuData.globalBindGroup.setResource(this._brdfLutTexture.source, 'uBrdfLutTexture');
-    }
+    if (env) gpuData.globalBindGroup.setResource(this.renderer.environment3d.getBrdfLut().source, 'uBrdfLutTexture');
 
-    const environmentSource = this._prefilteredEnvironment(env);
+    const environmentSource = this.renderer.environment3d.getPrefilteredEnvironment(env);
     if (gpuData.globalBindGroup.getResource('uEnvironmentTexture') !== environmentSource) {
       gpuData.globalBindGroup.setResource(environmentSource, 'uEnvironmentTexture');
       view3d._invalidateBundleCaches();
@@ -311,13 +219,17 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     const pipes = view3d._pipes;
     for (let i = 0; i < pipes.length; i++) pipes[i].update?.(renderSession);
 
-    const materialStore = this.materialStoreBuffer;
-    gpuData.globalBindGroup.setResource(materialStore.texture.source, 'uMaterialStorage');
-    materialStore.update();
+    const materialStore = this.renderer.material3d._materialStoreBuffer;
 
-    if (gpuData.lastMaterialStoreBufferVersion !== materialStore.bufferVersion) {
-      gpuData.lastMaterialStoreBufferVersion = materialStore.bufferVersion;
-      view3d._invalidateDrawCaches();
+    if (materialStore) {
+      materialStore.update();
+
+      if (gpuData.lastMaterialStoreBufferVersion !== materialStore.bufferVersion) {
+        gpuData.lastMaterialStoreBufferVersion = materialStore.bufferVersion;
+        view3d._invalidateDrawCaches();
+      }
+
+      gpuData.globalBindGroup.setResource(materialStore.texture.source, 'uMaterialStorage');
     }
 
     this.prepareView(renderSession);
@@ -333,42 +245,15 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     this._colorOutputDraw?.destroy();
     this._colorOutputDraw = null;
 
-    this._brdfLutTexture?.destroy(true);
-    this._brdfLutTexture = undefined;
-
-    for (const [source, cube] of this._iblEnvironmentMap) {
-      source.off('destroy', this._onEnvironmentDestroy);
-      cube.destroy(true);
-    }
-    (this._iblEnvironmentMap as Map<TextureSource, CubeTexture> | null) = null;
-
-    this.renderer.runners.contextChange.remove(this);
-    this.materialStoreBuffer.destroy();
-    (this.materialStoreBuffer as MaterialDataStoreBuffer | null) = null;
-    this.meshShared?.destroy();
-    this.meshShared = null;
-
     this._depthClearShader?.destroy();
     this._depthClearShader = null;
     this._depthClearState = null;
   }
 
-  private _prefilteredEnvironment(env: View3D['environment']): TextureSource {
-    if (!(env instanceof CubeTexture) || env.source.destroyed) return CUBETEXTURE_EMPTY.source;
-
-    let cube = this._iblEnvironmentMap.get(env.source);
-    if (!cube) {
-      cube = generateIblSpecialCubemap({ renderer: this.renderer, sourceTexture: env });
-      this._iblEnvironmentMap.set(env.source, cube);
-      env.source.once('destroy', this._onEnvironmentDestroy);
-    }
-    return cube.source;
-  }
-
   public prepareView(session: RenderSession): void {
     const { view3d, lights } = session;
 
-    this.renderer.lighting3d.update(view3d, lights);
+    prepareLights(view3d, lights, getGlobalGpuData(view3d, this.renderer));
     this._updateGlobalUniforms(view3d);
   }
 

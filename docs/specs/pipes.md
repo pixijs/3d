@@ -9,7 +9,7 @@ Checked against `main` at `27e48479` and pixi.js 8.23.0.
 
 ## Today
 
-One draw path draws every mesh. `Mesh3D`, `Sprite3D`, `ParticleContainer3D` and each `BatchedMesh3D` slot land in a `Mesh3DBatch` in `view3d._meshBatches`. The batcher, `Mesh3DBatcher` on WebGPU and `Mesh3DBatcherGl` on WebGL, turns each batch's `DrawList` into a `DrawCommandList`. Nothing owns that path as a whole. Its code is in five places:
+One draw path draws every mesh. `Mesh3D`, `Sprite3D`, `ParticleContainer3D` and each `BatchedMesh3D` slot land in a `Mesh3DBatch` in `view3d._meshBatches`. The batcher, `Mesh3DBatcherGpu` on WebGPU and `Mesh3DBatcherGl` on WebGL, turns each batch's `DrawList` into a `DrawCommandList`. Nothing owns that path as a whole. Its code is in five places:
 
 - renderForwardBatchesGpu.ts and renderForwardBatchesGl.ts, which forward passes reach through `View3DPipe.prepareForward` and `renderForward`
 - `ShadowRenderPassGpu` and `ShadowRenderPassGl`, which loop the batches and call the batcher themselves
@@ -67,7 +67,7 @@ Changes:
 
 - `globalBitGpu.ts` drops the five bindings and the four structs they use. `getGlobalGpuData` drops six resources.
 - A new mesh pipe bit declares the five under `pipe`, tagged `'vertex'`. `instanceAccessPlugin` moves `uInstanceStorage` there. The skinning and morph bits declare theirs under `pipe` too.
-- `globalBitGl.ts`, `instanceFetchBitGl`, `instanceAccessPluginGl` and the WebGL skinning and morph bits move the twins the same way.
+- `globalBitGl.ts`, instanceFetchBitGl, `instanceAccessPluginGl` and the WebGL skinning and morph bits move the twins the same way.
 - The engine templates in `MaterialSystemGpu.ts` and `MaterialSystemGl.ts` list `global`, `camera`, `pipe`, `batch`.
 - `ENGINE_BIND_GROUPS` in `bitRegistry.ts` gains `pipe`, so `assertBindGroups` names the fix when a mesh template leaves it out.
 - One pipe `BindGroup` per view and renderer, on `View3DGlobalData` until step 2. `bindBatchStorage` on both backends and the store rebinds in both `execute` methods write to it.
@@ -92,7 +92,7 @@ const DrawModeBit = { DEPTH: 1 << 0, SHADED: 1 << 1 } as const;
  * What one draw of one pass from one camera needs; the caller makes one and refills it per call
  * @internal
  */
-interface PipeDraw {
+interface PipeDrawOptions {
   /** Picks each pipe's draw data for the pass */
   passBit: number;
   /** One `DrawModeBit`: `DEPTH` for a shadow map, `SHADED` for a forward pass. On the type from step 2 */
@@ -101,12 +101,12 @@ interface PipeDraw {
   cameraData: CameraData;
   /** The camera's `cullFrustum`, which a user may have replaced, or the cascade's own */
   cullFrustum: Frustum;
-  /** What asks for the draw: a forward pass, or one shadow cascade. A pipe keys what it keeps per pass by it, such as cull state */
-  owner: object;
+  /** A unique id for the pass that asks: a forward pass, or one shadow cascade. A pipe keys what it keeps per pass by it, such as cull state */
+  passUid: number;
   /** `'distance'` sorts back to front from `cameraData.position` every frame */
   sort: 'key' | 'distance';
   /** Whether the pipe may keep draw work between frames */
-  cache: boolean;
+  cacheable: boolean;
 }
 
 /**
@@ -124,10 +124,10 @@ interface DrawPipe {
   hasDraws(passBit: number): boolean;
 
   /** Work that must finish before a target is bound, such as a cull compute; may do nothing */
-  prepare(draw: PipeDraw, session: RenderSession): void;
+  prepare(options: PipeDrawOptions, session: RenderSession): void;
 
   /** Draws into the bound target; must not bind a target or end the GPU pass */
-  draw(draw: PipeDraw, session: RenderSession): void;
+  draw(options: PipeDrawOptions, session: RenderSession): void;
 
   /**
    * How many renderables the pipe draws in the pass, among what is visible
@@ -158,7 +158,7 @@ interface DrawPipe {
 
 The pass's bit is `passBit` throughout, the name the batcher and `Mesh3D` already use.
 
-`mode` is on `PipeDraw` from step 2. Once the forward files and the shadow loops live in the mesh pipe, it has to tell a shadow draw from a forward draw to pick its `cpuSubmissionLimit` key. So `DrawModeBit` arrives with the pipe, `renderForward` fills `SHADED` and the shadow passes fill `DEPTH`. `DrawPipe.modes` and the rule that skips a pipe wait for step 3.
+`mode` is on `PipeDrawOptions` from step 2. Once the forward files and the shadow loops live in the mesh pipe, it has to tell a shadow draw from a forward draw to pick its `cpuSubmissionLimit` key. So `DrawModeBit` arrives with the pipe, `renderForward` fills `SHADED` and the shadow passes fill `DEPTH`. `DrawPipe.modes` and the rule that skips a pipe wait for step 3.
 
 `renderableCount` and renderableBounds serve the directional light's auto-fit and nothing else. The shadow pass passes the shadow bit to both. Step 2 changes no behaviour there: auto-fit, the 256 rule, its warning and `fitShadowBounds()` all stay. [#90](https://github.com/pixijs/3d/issues/90) tracks removing the two methods, and each carries a TODO that points at it.
 
@@ -181,11 +181,11 @@ Where each method's code comes from:
 
 Changes:
 
-- The interface goes in `src/core`, with one class per backend in `src/core/gpu` and `src/core/gl`, named `MeshPipeGpu` and `MeshPipeGl`. They take over the two forward files, the shadow loops and `bindBatchStorage`, and own the pipe `BindGroup` from step 1.
+- The interface goes in `src/core`, with one class per backend in `src/core/gpu` and `src/core/gl`, named `MeshAdaptorGpu` and `MeshAdaptorGl`. They take over the two forward files, the shadow loops and `bindBatchStorage`, and own the pipe `BindGroup` from step 1.
 - `View3D._ensureInitialized` fills `view3d._pipes` where it builds the graph. The list holds one renderer's objects, and a view can render on another renderer after an unload. So `View3D.unload` calls `unload` on its pipes, then destroys them and empties the list, and the next render makes new ones.
 - The mesh half of the scene update stays in `updateView3DScene.ts`, as updateView3DMeshes. Each mesh pipe's `update` calls it. The batching move of 5 December put it in `MeshPipe.update`.
-- `prepareForward` and `renderForward` stay on `View3DPipe` and loop the pipes. Custom passes reach them through `RenderPass.pipe`, three tests spy on `renderForward`, and `GraphDebugSnapshot` reads `_forward` to recognise a forward pass. So `ForwardRenderPass`, `_forward` and `RenderForwardDescriptor` stay as they are, and step 2 breaks nothing public. Each view pipe refills one `PipeDraw` from the descriptor, as _forwardOptions does today.
-- The shadow passes loop `view3d._pipes` themselves, with one `PipeDraw` refilled per cascade. They keep cascade fitting, slots, `uShadowData`, layer binds, the colour mask and the `uShadowMap` swap.
+- `prepareForward` and `renderForward` stay on `View3DPipe` and loop the pipes. Custom passes reach them through `RenderPass.pipe`, three tests spy on `renderForward`, and `GraphDebugSnapshot` reads `_forward` to recognise a forward pass. So ForwardRenderPass, _forward and RenderForwardDescriptor stay as they are, and step 2 breaks nothing public. Each view pipe refills one `PipeDrawOptions` from the descriptor, as _forwardOptions does today. Later the relays went: the pass, renamed `ShadedRenderPass`, keeps its own `PipeDrawOptions` and loops the pipes, as the shadow passes do.
+- The shadow passes loop `view3d._pipes` themselves, with one `PipeDrawOptions` refilled per cascade. They keep cascade fitting, slots, `uShadowData`, layer binds, the colour mask and the `uShadowMap` swap.
 - The "no meshes" early return in both `execute` methods stays as written. It runs before `updateView3DScene` fills the draw lists, so a check of pass membership can't answer it. A newly attached mesh has no list yet, and an attached batch with no active slot still lets the sky draw.
 - The shadow fit asks for the count before the bounds, and skips the walk over every renderable once a large scene's box is frozen. Two methods keep that.
 - The render graph's loop over `_meshBatches` becomes `invalidateBundleCaches(pass.bit)` on each pipe.
@@ -197,12 +197,12 @@ Changes:
 
 A mode says which targets a draw writes. It does not say how much of the material runs. `RenderPass.level` already says that, and a pass has both.
 
-Modes are bits, as passes are. `DrawModeBit` holds the built-in ones, as `RenderPassBit` does for passes. It arrives in step 2 with `PipeDraw.mode`, since the mesh pipe needs the mode by then. Step 3 adds `DrawPipe.modes`, the rule that skips a pipe, the list of names below and the stub-pipe test.
+Modes are bits, as passes are. `DrawModeBit` holds the built-in ones, as `RenderPassBit` does for passes. It arrives in step 2 with `PipeDrawOptions.mode`, since the mesh pipe needs the mode by then. Step 3 adds `DrawPipe.modes`, the rule that skips a pipe, the list of names below and the stub-pipe test.
 
 - `DrawModeBit.DEPTH`, `1 << 0`, writes the depth attachment only. The shadow pass is the one user, at level `'cutout'`.
 - `DrawModeBit.SHADED`, `1 << 1`, writes colour and the pass's `attachedOutputs`, and tests or writes depth. `renderForward` asks for it, so every `ForwardRenderPass` does, including a `MeshPass` that draws flat colour at level `'shape'`.
 
-`DrawPipe.modes` is those bits ORed together. A caller skips a pipe when `pipe.modes & mode` is zero. That holds for every call a pass makes: `prepare` and `draw`, and also `hasDraws`, `renderableCount` and `renderableBounds`. So a pipe the pass would skip can't make the pass run, and the shadow fit leaves out a pipe without the depth bit. The mesh pipe sets both bits, so nothing is skipped. The mesh pipe reads the mode for one thing, the `cpuSubmissionLimit` key.
+`DrawPipe.modes` is those bits ORed together. A caller skips a pipe when `pipe.modes & mode` is zero. That holds for every call a pass makes: `prepare` and `draw`, and also `hasDraws`, `renderableCount` and `renderableBounds`. So a pipe the pass would skip can't make the pass run, and the shadow fit leaves out a pipe without the depth bit. The mesh pipe sets both bits, so nothing is skipped. The mesh pipe reads the mode for one thing, the `cpuSubmissionLimit` key. Later the view built one list per mode once, `View3D._pipesByMode`, and a pass loops its own list, so no call tests the bit.
 
 Later modes, for ids and a G-buffer, take bits of their own and are not in this step. A registry that gives a custom mode its bit by name, as `passBitRegistry` does for passes, waits for the first custom mode.
 
@@ -236,7 +236,7 @@ Each step is one PR, compared with its pinned parent commit. The same PR updates
 
 0. The combined scene, in its own PR, before any binding moves. See the new tests.
 1. Bind groups, as `breaking:`. Section 1.
-2. Draw pipes, as `chore:`. Section 2. No shader changes and no public change. It brings `DrawModeBit` and `PipeDraw.mode`.
+2. Draw pipes, as `chore:`. Section 2. No shader changes and no public change. It brings `DrawModeBit` and `PipeDrawOptions.mode`.
 3. Modes, as `chore:`. Section 3. It brings `DrawPipe.modes` and the rule that skips a pipe.
 4. A second pipe, in five parts, 4a to 4e, each its own PR. See "Step 4: a second pipe" below. 4a is held to the no-change proof, 4b keeps it if it can, and the parts from 4c on are outside it.
 
@@ -252,7 +252,7 @@ The refactor lands first, up to 4c. #50 to #54 move onto it afterwards, once the
 | #51 | Skin and morph velocity     | A port on top of #50. It adds no buffer                                                                                               |
 | #52 | Camera history              | A rebase. It conflicts in `docs/architecture.md` only                                                                                 |
 | #53 | Reprojection velocity       | A rebase, in the same one file                                                                                                        |
-| #54 | A mesh index in vertex code | A rebase. One line in the WGSL template, one in `instanceFetchBitGl`, and the custom materials guide                                  |
+| #54 | A mesh index in vertex code | A rebase. One line in the WGSL template, one in instanceFetchBitGl, and the custom materials guide                                    |
 
 Order:
 
@@ -271,14 +271,14 @@ Steps 1 to 3 leave one pipe behind an interface that only that pipe has tested. 
 It lands in five parts, each its own PR. In every scene without grass, the mesh pipe's pixels, shader sources and draw submissions still match their parent.
 
 - **4a, a pipe from outside.** `DrawPipe` becomes public with the types its methods take, a view takes pipes through its `pipes` option, fixed at construction, and the "no meshes" early return in both `execute` methods is revisited. The camera's bind group is public too, so a pipe's shader draws each camera of a frame from that camera. Nothing changes on screen, so it is held to the no-change proof.
-- **4b, split the engine template.** It starts with a public `compileViewShader` on the renderer's material system, `renderer.material3d`: a pipe compiles a template of its own through the engine's compiler, which adds the `global` and `camera` bind groups, so its code reads the camera and declares none of it. Then the template's vertex stage becomes a hole, `{{vertexSource}}` in WGSL and `{{source}}` in the GLSL vertex template, and a mesh vertex bit per backend, `meshPipeVertexBitGpu` and `meshPipeVertexBitGl`, fills it with the vertex code the template held. The pipe that draws supplies the bits: the mesh draw path passes its stores bit and its vertex bit, and a second pipe fills the hole with its own through `renderer.material3d.compileMaterialShader`, which compiles a material's pass shader with the pipe's bits in place of the mesh's. The material system compiles without a mesh: the mesh pipe picks each mesh's position, morph and skinning bits, and describes its attributes in a `MaterialShaderInputs`, which a second pipe can pass too. The skinning and morph bits require the mesh's bit. It keeps the no-change proof if it can: every mesh shader source matches its parent byte for byte.
+- **4b, split the engine template.** It starts with a public `compileViewShader` on the renderer's material system, `renderer.material3d`: a pipe compiles a template of its own through the engine's compiler, which adds the `global` and `camera` bind groups, so its code reads the camera and declares none of it. Then the template's vertex stage becomes a hole, `{{vertexSource}}` in WGSL and `{{source}}` in the GLSL vertex template, and a mesh vertex bit per backend, `meshPipeVertexBitGpu` and meshPipeVertexBitGl, fills it with the vertex code the template held. The pipe that draws supplies the bits: the mesh draw path passes its stores bit and its vertex bit, and a second pipe fills the hole with its own through renderer.material3d.compileMeshShader, now `compilePassShader`, which compiles a material's pass shader with the pipe's bits in place of the mesh's. The material system compiles without a mesh: the mesh pipe picks each mesh's position, morph and skinning bits, and describes its attributes in a `MaterialShaderInputs`, which a second pipe can pass too. The skinning and morph bits require the mesh's bit. It keeps the no-change proof if it can: every mesh shader source matches its parent byte for byte. Later the template took its vertex `main` back, with a `fetch` slot at the top that a pipe's bit fills, and the hole went.
 - **4c, the grass pipe.** GPU-driven, with indirect draws. It brings gap 1 below, cull state per pipe. It is outside the no-change proof, since it adds something to draw.
 - **4d, a guide for pipe authors.** In `src/__docs__/concepts`, on pipes, bits and the render graph, with grass as the worked example. It points at the benchy skill for the pixel check and the perf check.
 - **4e, a minimal compute hook.** A pipe can run its own compute pass each frame, before the render submit, with the smallest public change. If a pipe can already do that safely with the device today, 4e is only a doc and an example. A formal compute system on top of the hook, with a job queue and shared resources, is a follow-up. So is shared GPU culling as one user of that system, for any pipe's bounds buffer.
 
 Three gaps are known already. Gap 1 lands with 4c. Gaps 2 and 3 stay listed until a pipe needs them, and none is designed here.
 
-1. **Cull state per pipe.** `PipeDraw.cullResults` is a `CullResults`, which is the mesh pipe's type. It holds `CullResult`s by `Mesh3DBatch`, and the caller owns it: a forward pass keeps one, and a light keeps one for its cascades. A pipe with no batches can't use it. Another pipe needs a slot of its own, such as state it keeps itself and keys by `cameraData` and cullIndex. Whatever holds that state must free it when the pass or the light goes, as `ForwardRenderPass.destroy` and `releaseShadowCascades` free a `CullResults` today. A GPU-driven grass pipe culls per camera, so it meets this gap first. 4c closes it in the pipe: `GrassPipe` keeps its cull state itself, keyed by `PipeDraw.cameraData`, which is the same object from frame to frame for one camera or one cascade, and frees what no camera has drawn with for 120 frames. The mesh pipe later did the same: its WebGPU half keeps its cull results by `PipeDraw.owner`, and cullResults and cullIndex left `PipeDraw` (step 9 of `mesh-pipe-state.md`).
+1. **Cull state per pipe.** `PipeDrawOptions.cullResults` is a `CullResults`, which is the mesh pipe's type. It holds `CullResult`s by `Mesh3DBatch`, and the caller owns it: a forward pass keeps one, and a light keeps one for its cascades. A pipe with no batches can't use it. Another pipe needs a slot of its own, such as state it keeps itself and keys by `cameraData` and cullIndex. Whatever holds that state must free it when the pass or the light goes, as `ForwardRenderPass.destroy` and releaseShadowCascades free a `CullResults` today. A GPU-driven grass pipe culls per camera, so it meets this gap first. 4c closes it in the pipe: `GrassPipe` keeps its cull state itself, keyed by `PipeDrawOptions.cameraData`, which is the same object from frame to frame for one camera or one cascade, and frees what no camera has drawn with for 120 frames. The mesh pipe later did the same: its WebGPU half keeps its cull results by `PipeDrawOptions.passUid`, and cullResults and cullIndex left `PipeDrawOptions` (step 9 of `mesh-pipe-state.md`). Later `DrawPipe.releasePass` replaced the 120 frames for both pipes, and grass keyed its cull by `passUid` too.
 2. **Occlusion culling for meshlets.** It needs two things the interface lacks. One is an input: last frame's depth pyramid. That is a graph texture, and a pipe is not a pass, so it can't declare the read itself. The other is two-phase culling. The pipe draws what was visible last frame, the pyramid is rebuilt from that depth, then the pipe tests the rest and draws what turned visible. So the graph calls the pipe twice in one pass. This is the early and late opaque draw of section 4, and the `cull` method section 2 leaves out.
 3. **Transparent order across pipes.** Today a `'distance'` pass sorts inside each batch and draws the batches in list order, so two batches never sort against each other. With several pipes, each pipe would draw all its blended items before the next pipe starts. Sorting them together takes one transparent queue per pass, which every pipe adds its items to and the pass sorts and replays. It matters once a second pipe draws blended surfaces. Grass drawn as a cutout doesn't need it. Until then it is a known limit and is not to be built: transparent draws sort only inside each pipe, so draws from different pipes do not interleave.
 
@@ -311,7 +311,7 @@ Where each step touches that code:
 - Step 1, per batch. `bindBatchStorage` writes its three slots to the pipe group, not group 0, for every batch of every pass and cascade.
 - Step 1, per draw. Each command sets one more group. WebGPU pays that when it records a bundle and on each tail or uncached replay. WebGL pays it on every draw, since `Mesh3DBatcherGl.draw` syncs the shader's groups per command.
 - Step 2, per pass. One loop over `view3d._pipes` in each `prepareForward` and `renderForward` call and for each shadow cascade. The per-batch loops move without change.
-- Step 3, per pass. One `pipe.modes & mode` test per pipe.
+- Step 3, per pass. One `pipe.modes & mode` test per pipe. Later none: the view builds one list per mode once, at construction.
 
 Three one-off comparisons with the parent commit, on one machine, not committed:
 
@@ -324,7 +324,7 @@ Existing tests that cover what moves and must stay green as written:
 - Layout and compile: `bindingParity.test.ts`, `bindingVisibility.test.ts`, `bitRegistry.test.ts`, `compileWgslSource.test.ts`, `materialTextureAccess.test.ts`, `materialTextureBudget.test.ts`, `uniformBlockGroups.test.ts`.
 - Draw path: `drawListEquivalence.test.ts`, `drawListBundles.test.ts`, `drawListMembership.test.ts`, `cpuSubmission.test.ts`, `gpuCullMin.test.ts`, `transparentCullOrder.test.ts`, `weave.test.ts`, `mergedRun.test.ts`, `cameraPerPass.test.ts`, `shadowPassLevel.test.ts`, `instanceIndexCompactionGate.test.ts`.
 - Plug-in points: `createDefaultGraph3D.stages.test.ts`, `View3D.customGraph.test.ts`, `PortalPass.test.ts`, `cameraRenderTexture.test.ts`, `opaqueCopyAfterCameraPass.test.ts`, `passExtraBits.test.ts`, `perMaterialPassShader.test.ts`, `sceneOutputs.test.ts`, `velocityOutput.test.ts`.
-- Lifetime: `sceneUnload.test.ts`, `View3D.destroy.test.ts`, `releaseShadowCascades.test.ts`.
+- Lifetime: `sceneUnload.test.ts`, `View3D.destroy.test.ts`, `releaseShadow.test.ts` (releaseShadowCascades.test.ts until 12 December, when the function became the shadow pass's own).
 
 Tests step 1 edits. Each keeps its check:
 
@@ -362,7 +362,7 @@ New tests:
 11. The vertex and fragment halves share one template. This step lists the shared names and leaves the split for 4b.
 12. `view3d._pipes` is internal for now.
 13. The opaque phase waits for a late draw. That draw can't be a second pass on the opaque bit.
-14. The mesh pipe needs the mode in step 2, not step 3. It has to tell a shadow draw from a forward draw to pick its `cpuSubmissionLimit` key, so `DrawModeBit` and `PipeDraw.mode` arrive with the pipe.
+14. The mesh pipe needs the mode in step 2, not step 3. It has to tell a shadow draw from a forward draw to pick its `cpuSubmissionLimit` key, so `DrawModeBit` and `PipeDrawOptions.mode` arrive with the pipe.
 15. The mesh draw path has a fifth place. `RenderGraph.ts` re-records one pass's bundles when a texture the pass samples changes, so `invalidateBundleCaches` takes an optional pass bit.
 
 ## Open question

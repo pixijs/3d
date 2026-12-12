@@ -114,38 +114,27 @@ export function resolveInstanceAccess(
   collectStageReads(bits, platform, 'vertex', declared, loaded);
 
   const access: InstanceAccess = { layout, loaded, varyings: [...fragment] };
-  assertInstanceSlots(bits, template, platform, access);
+  assertInstanceSlots(template, platform, access);
 
   return access;
 }
 
 /**
  * Without this check, a missing slot drops the access code and the compile fails at the first
- * `instance.<field>` with no hint why. The vertex slot may sit in a bit's `vertex.source`, when the template
- * has the hole that source fills
+ * `instance.<field>` with no hint why
  */
-function assertInstanceSlots(
-  bits: readonly ShaderBit[],
-  template: ShaderBitTemplate,
-  platform: 'gl' | 'gpu',
-  access: InstanceAccess,
-): void {
+function assertInstanceSlots(template: ShaderBitTemplate, platform: 'gl' | 'gpu', access: InstanceAccess): void {
   const fragmentReads = access.varyings.length > 0;
-  let vertex = (platform === 'gpu' ? template.gpu : template.gl?.vertex) ?? '';
+  const vertex = (platform === 'gpu' ? template.gpu : template.gl?.vertex) ?? '';
   let missing: string | null = null;
 
-  if (vertex.includes(platform === 'gpu' ? '{{vertexSource}}' : '{{source}}')) {
-    for (const bit of bits) vertex += bit[platform]?.vertex?.source ?? '';
-  }
-
   if (platform === 'gpu') {
-    if (!vertex.includes('{{vertexStoreAccess}}'))
-      missing = "{{vertexStoreAccess}} in its template or its pipe's vertex bit";
+    if (!vertex.includes('{{vertexStoreAccess}}')) missing = '{{vertexStoreAccess}} in its template';
     else if (fragmentReads && !template.gpu!.includes('{{fragmentStoreAccess}}')) {
       missing = '{{fragmentStoreAccess}} in its template';
     }
   } else if (!vertex.includes('{{storeAccess}}')) {
-    missing = "{{storeAccess}} in its vertex source, the template's or its pipe's vertex bit's";
+    missing = '{{storeAccess}} in its vertex source';
   } else if (fragmentReads && !template.gl!.fragment.includes('{{storeAccess}}')) {
     missing = '{{storeAccess}} in its fragment source';
   }

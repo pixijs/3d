@@ -4,7 +4,6 @@ import type { Renderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { passBitRegistry } from '~/core/render-passes/passBitRegistry';
-import { instanceFetchBitGl } from '~/core/shader/bits/instanceFetchBitGl';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
 import type { ShaderBitTemplate } from '~/core/shader/ShaderBitTemplate';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
@@ -423,7 +422,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       try {
         const whole = {
           bitsGpu: [wholeGreenBit],
-          bitsGl: [instanceFetchBitGl, wholeGreenBit],
+          bitsGl: [wholeGreenBit],
           template: wholeGreenTemplate,
         };
         const mesh = new Mesh3D({
@@ -452,7 +451,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const geometry = new CubeGeometry({ width: 1, height: 1, depth: 1 });
         const sampling = {
           bitsGpu: [worldSampleBit],
-          bitsGl: [instanceFetchBitGl, worldSampleBit],
+          bitsGl: [worldSampleBit],
           template: materialSlotTemplateWithoutUv,
         };
         const textured = new Mesh3D({

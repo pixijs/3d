@@ -8,8 +8,8 @@ import type { PassBuilder } from '~/core/render-graph/PassBuilder';
 import type { RenderGraph } from '~/core/render-graph/RenderGraph';
 import type { ColorHandle, ResourceHandle } from '~/core/render-graph/ResourceHandle';
 import { DepthClearPass } from '~/core/render-passes/depth-clear/DepthClearPass';
-import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import type { RenderSession } from '~/core/render-passes/RenderSession';
+import { ShadedRenderPass } from '~/core/render-passes/ShadedRenderPass';
 import { DepthOfFieldEffect } from '~/extras/post-processing/effects/DepthOfFieldEffect';
 import { MotionBlurEffect } from '~/extras/post-processing/effects/MotionBlurEffect';
 import { SsaoEffect } from '~/extras/post-processing/effects/SsaoEffect';
@@ -99,7 +99,7 @@ class InsetPass extends Pass3D {
 
   public build(graph: RenderGraph, ctx: PassContext): void {
     graph.addPass(new DepthClearPass({ renderer: ctx.renderer, camera: this._camera }));
-    graph.addPass(new ForwardRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera }));
+    graph.addPass(new ShadedRenderPass({ renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera }));
   }
 }
 

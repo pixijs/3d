@@ -38,13 +38,26 @@ export function assertBitIdentity(bit: ShaderBit): void {
   );
 }
 
-/** In the order a mesh draw binds them, which `PIPE_GROUP` and `MATERIAL_GROUP` (`batchConstants.ts`) index */
+/** In the order a mesh draw binds them, which `PIPE_GROUP` and `MATERIAL_GROUP` index */
 const ENGINE_BIND_GROUPS: readonly ResolvedBindGroup[] = [
   { name: 'global', ubo: true },
   { name: 'camera', ubo: false },
   { name: 'pipe', ubo: false },
   { name: 'batch', ubo: false },
 ];
+
+/**
+ * Where a mesh draw binds the mesh draw path's stores, the index of `'pipe'` in `ENGINE_BIND_GROUPS`
+ * @internal
+ */
+export const PIPE_GROUP = 2;
+
+/**
+ * Where a mesh draw binds its material, the index of `'batch'` in `ENGINE_BIND_GROUPS`; it comes last
+ * because a draw that reads no material binds nothing there, and a layout can't skip a group
+ * @internal
+ */
+export const MATERIAL_GROUP = 3;
 
 function templateEntry(group: ResolvedBindGroup): string {
   return group.ubo ? `\`{ name: '${group.name}', ubo: true }\`` : `\`'${group.name}'\``;

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { MESH3D_STORE_STRIDE } from '~/core/buffers/Mesh3DDataStoreBuffer';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
+import { MESH3D_STORE_STRIDE } from '~/pipes/mesh/stores/Mesh3DDataStoreBuffer';
 import { Container3D } from '~/scene/Container3D';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { updateTransformAndChildren3D, updateView3DTransforms } from '~/scene/utils/updateView3DTransforms';

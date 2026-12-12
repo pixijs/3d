@@ -1,12 +1,12 @@
 import { definedProps } from 'pixi.js';
 
-import type { BatchInstanceData } from '../core/batcher/BatchInstanceData';
-import type { BatchMatrices } from '../core/batcher/BatchMatrices';
 import type { InstanceDataOptions } from '../core/batcher/instanceDataLayout';
-import { Mesh3DBatch } from '../core/batcher/Mesh3DBatch';
 import type { Geometry3D } from '../geometry/Geometry3D';
 import type { BaseMaterial3D } from '../materials/BaseMaterial3D';
 import type { Matrix4 } from '../math/matrix/Matrix4';
+import type { BatchInstanceData } from '../pipes/mesh/batch/BatchInstanceData';
+import type { BatchMatrices } from '../pipes/mesh/batch/BatchMatrices';
+import { Mesh3DBatch } from '../pipes/mesh/batch/Mesh3DBatch';
 import type { Destroy3DOptions } from '../utils/Destroy3DOptions';
 import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
 import { Container3D } from './Container3D';
@@ -26,7 +26,7 @@ import type { CullMode } from './View3D';
  * @category scene
  * @standard
  */
-export interface BatchedMesh3DOptions extends Omit<Container3DOptions, 'width' | 'height' | 'depth'> {
+export interface BatchedMesh3DOptions extends Omit<Container3DOptions, 'width' | 'height' | 'depth' | 'renderPipeId'> {
   /**
    * Number of slots, fixed for the batch's lifetime; required
    *
@@ -184,9 +184,8 @@ export class BatchedMesh3D extends Container3D {
   constructor(options: BatchedMesh3DOptions) {
     const { size, parent, cull, instanceData, ...rest } = definedProps(options);
 
-    super({ label: 'BatchedMesh3D', ...rest });
+    super({ label: 'BatchedMesh3D', ...rest, renderPipeId: 'mesh' });
 
-    this._renderPipeId = 'mesh';
     this.batch = new Mesh3DBatch({ size, renderData: this, instanceData });
     this.batch.cull = cull ?? 'off';
     parent?.addChild(this);

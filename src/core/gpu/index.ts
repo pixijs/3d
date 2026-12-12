@@ -1,10 +1,6 @@
 // Auto-generated code, do not edit manually
-export * from './bits/meshPipeVertexBitGpu';
-export * from './bits/morphTargetBitGpu';
 export * from './bits/shadowBitGpu';
-export * from './bits/skinningBitGpu';
 export * from './codegen/compileWgslSource';
-export * from './codegen/instanceAccessPlugin';
 export * from './codegen/materialTextureAccessPlugin';
 export * from './codegen/prefixSlotName';
 export * from './codegen/wgslAttributesPlugin';
@@ -15,14 +11,9 @@ export * from './codegen/wgslInterStagePlugin';
 export * from './codegen/wgslOverridesPlugin';
 export * from './codegen/wgslStageSlotsPlugin';
 export * from './codegen/wgslStructAccessor';
-export * from './ComputeSystemGpu';
-export * from './cull';
-export * from './LightingSystemGpu';
-export * from './MeshPipeGpu';
 export * from './MipChainSystemGpu';
 export * from './shader/globalBitGpu';
 export * from './shader/MaterialSystemGpu';
-export * from './shader/meshPipeBitGpu';
 export * from './shader/texturesPluginGpu';
 export * from './ShadowRenderPassGpu';
 export * from './View3DPipeGpu';

@@ -29,9 +29,9 @@ export interface MaterialShaderInputs {
    * A bit that turns the draw to face the camera, listed with the material's shape bits; none when left out. The mesh
    * pipe passes its billboard bit for a mesh's `billboardMode`
    */
-  billboard?: ShaderBit;
+  billboardBit?: ShaderBit;
   /**
-   * Bits that shape the geometry, listed after `billboard` and ahead of the material's bits, which a pass with a
+   * Bits that shape the geometry, listed after `billboardBit` and ahead of the material's bits, which a pass with a
    * level filters as it does the material's. The mesh pipe passes its geometry's `extraBits`
    */
   shapeBits?: readonly ShaderBit[];

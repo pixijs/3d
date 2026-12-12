@@ -80,8 +80,9 @@ export interface ShaderBitTemplate {
    *
    * A template that draws meshes lists `global`, `camera` and `pipe` in that order, since the
    * engine binds them by index, and a material's template adds `batch` after them for the
-   * material's data. `pipe` holds the mesh data the vertex stage reads, and a mesh template that
-   * leaves it out throws at compile. List `global` as `{ name: 'global', ubo: true }` wherever it
+   * material's data. `pipe` holds what the drawing pipe's vertex stage reads: the mesh pipe's
+   * stores, or a pipe's own values, as grass keeps there. A mesh template that leaves it out
+   * throws at compile. List `global` as `{ name: 'global', ubo: true }` wherever it
    * appears, or the compile throws.
    */
   readonly bindGroups: readonly TemplateBindGroup[];

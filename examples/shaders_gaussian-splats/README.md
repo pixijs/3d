@@ -14,16 +14,16 @@ and its own compute, into the view's passes and depth buffer.
 
 - `DrawPipe`: the interface `GaussianSplatPipe` implements. `id`, `attach` and `detach` take the clouds from the
   view's scene; `init` builds the sort on WebGPU; `update` copies each cloud's place in the world once a frame;
-  `prepare` sorts for each camera before its pass binds a target; `draw` draws; `unload` frees it all.
-- `Container3D` and its `renderPipeId`: `GaussianSplats3D` extends the node and sets the id at the end of its
-  constructor, so the view hands it to the pipe with every field already set. Its options extend
-  `Container3DOptions` with the splat data.
+  `prepare` sorts for each pass before it binds a target; `draw` draws; `releasePass` frees a pass's sort when the
+  pass goes; `unload` frees it all.
+- `Container3D` and its `renderPipeId` option: `GaussianSplats3D` extends the node and passes the pipe's id to
+  `super`, so the view hands each cloud to the pipe. Its options extend `Container3DOptions` with the splat data.
 - `View3D` and its `pipes` option: the view takes the pipe when it is made.
 - `RenderPassBit` and `DrawModeBit`: the pipe draws in `RenderPassBit.TRANSPARENT` only, and its `modes` are
   `DrawModeBit.SHADED`, so no shadow map calls it.
-- `PipeDraw`: one pass's call. `draw.cameraData`, a `CameraData`, keys each camera's sort,
-  `draw.cameraData.bindGroup` is the camera the shader reads, and `draw.cullFrustum` is the frustum the sort culls
-  against.
+- `PipeDrawOptions`: one pass's call. `options.passUid` keys each pass's sort, `options.cameraData`, a
+  `CameraData`, gives the sort the camera's matrices and the shader its `bindGroup`, and `options.cullFrustum` is the
+  frustum the sort culls against.
 - `RenderSession`: `session.globalBindGroup`, the view's values, which the shader's fog reads, and
   `session.renderer.material3d.compileViewShader`, which compiles the pipe's bit and template with the engine's
   `global` and `camera` groups.
@@ -45,7 +45,7 @@ and its own compute, into the view's passes and depth buffer.
 ## Controls
 
 - Drag to orbit.
-- Pane: `Sort` off keeps each camera's last order, so orbiting draws far petals over near ones and the trunk through
+- Pane: `Sort` off keeps each pass's last order, so orbiting draws far petals over near ones and the trunk through
   the canopy. `Spin` pauses the turn; with it off and the camera still, the pipe skips the sort. `Scale` sizes every
   splat, and at about 0.3 the canopy falls apart into single ellipses. `Budget` draws the first so many splats, from
   50,000 to all 600,000; the tree's splats are shuffled, so any first stretch is an even sample of it. `Drawn` is how
@@ -55,15 +55,16 @@ and its own compute, into the view's passes and depth buffer.
 
 - `index.ts`: the lesson. The view with its pipe, the cloud, the clay ball and the pane.
 - `GaussianSplats3D.ts`: the node, its splat data and the layout of a splat's 32 bytes.
-- `GaussianSplatPipe.ts`: the pipe. The `DrawPipe` members, its clouds, and which backend's half each one has.
-- `SplatDrawGpu.ts`: one cloud on WebGPU. Its buffers, its sort per camera, the read-back of the drawn count, and the
-  indirect draw.
-- `SplatSortStateGpu.ts`: one camera's sort of one cloud: the order, the draw's arguments and both bind groups.
+- `GaussianSplatPipe.ts`: the pipe. The `DrawPipe` members, its clouds, and each cloud's adaptor, the pipe's half
+  for the renderer.
+- `SplatAdaptorGpu.ts`: one cloud on WebGPU. Its buffers, its sort per pass, the read-back of the drawn count, and
+  the indirect draw.
+- `SplatSortStateGpu.ts`: one pass's sort of one cloud: the order, the draw's arguments and both bind groups.
 - `splatSort.ts`: the sort in WGSL, a cull and a stable radix sort of 16-bit depth keys in seven dispatches, and the
   pipelines it builds.
 - `sortInputs.ts`: what a sort sees, the same on both backends: the frustum in the cloud's space, the depth row and
   range, the budget, and the test that skips a sort when nothing moved.
-- `SplatDrawGl.ts`: one cloud on WebGL. Two integer textures and a counting sort on the CPU with the same keys.
+- `SplatAdaptorGl.ts`: one cloud on WebGL. Two integer textures and a counting sort on the CPU with the same keys.
 - `splatBits.ts`: the draw's shader bits and template in WGSL and GLSL. Each splat's ellipsoid projected to an ellipse
   on screen, with fog.
 - `scene.ts`: the blossom tree, grown from a seed, so it costs no bytes and draws the same every run.

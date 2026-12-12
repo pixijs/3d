@@ -23,7 +23,7 @@ The view draws each frame in passes, and each pass draws one part of the picture
 7. **`'afterTransparent'` items.** They run after every mesh in the scene and before any post effect.
 8. **Post effects.** The `'beforeToneMapping'` effects run first. Then comes the view's {@link View3D#toneMapping | tone mapping}, which turns the scene's light into the colours the screen shows, and then the `'afterToneMapping'` effects.
 
-The view skips the shadow pass while no light casts shadows. It also skips a pass that draws meshes while no mesh in the scene belongs to it, so a scene without shadows or glass pays nothing for them. Hiding a mesh or a light, or moving a mesh off-screen, doesn't skip its passes. A pass whose meshes are all hidden still runs until you remove them from the scene.
+The view skips the shadow pass while no light casts shadows. It also skips a pass that draws meshes while no mesh in the scene belongs to it and no [draw pipe](./pipes.md) has anything to draw in it, so a scene without shadows or glass pays nothing for them. Hiding a mesh or a light, or moving a mesh off-screen, doesn't skip its passes. A pass whose meshes are all hidden still runs until you remove them from the scene.
 
 Each item in `view3d.passes` runs at the step its {@link Pass3D#stage | stage} names, wherever it sits in the array. [Post-processing](../../post-processing/__docs__/post-processing.md) covers that list, the built-in effects and how to write your own effect.
 

@@ -12,18 +12,23 @@ if (command !== '--check' && command !== '--write') {
 }
 
 /**
- * The backend folders. Each gets its own barrel, which its `init.ts` re-exports as `@pixi/3d/webgl`
- * or `@pixi/3d/webgpu`, and no other barrel exports their files. `src/init.ts` loads each `init.ts`
- * lazily; a folder barrel that also imported a backend would put it on the entry's static graph, and
- * esbuild and Turbopack then load both backends upfront.
+ * The names of the backend folders, at any depth below a top folder (`core/gl`, `pipes/mesh/gpu`). Each gets its own
+ * barrel, which a backend's `init.ts` re-exports as `@pixi/3d/webgl` or `@pixi/3d/webgpu`, and no other barrel
+ * exports their files. `src/init.ts` loads each `init.ts` lazily; a folder barrel that also imported a backend would
+ * put it on the entry's static graph, and esbuild and Turbopack then load both backends upfront.
  */
 const BACKENDS = ['gl', 'gpu'];
 
 /**
- * Whether a file sits in a backend folder
- * @param file - Source file path
+ * The backend folder a file sits in, such as `gl` or `mesh/gpu`, or `undefined` for a file outside both
+ * @param file - Source file path, from its top folder
  */
-const isBackend = (file: string): boolean => BACKENDS.some((backend) => file.startsWith(`${backend}/`));
+function backendFolder(file: string): string | undefined {
+  const folders = file.split('/').slice(0, -1);
+  const depth = folders.findIndex((folder) => BACKENDS.includes(folder));
+
+  return depth === -1 ? undefined : folders.slice(0, depth + 1).join('/');
+}
 
 function writeBarrel(directory: string, name: string, files: string[]): void {
   const output = [
@@ -69,20 +74,23 @@ directories.forEach((directory) => {
     })
     .sort((a, b) => a.localeCompare(b));
 
-  writeBarrel(
-    directory,
-    'index.ts',
-    files.filter((file) => !isBackend(file)),
-  );
-  for (const backend of BACKENDS) {
-    const backendFiles = files.filter((file) => file.startsWith(`${backend}/`));
+  const backendFiles = new Map<string, string[]>();
+  const sharedFiles: string[] = [];
 
-    if (backendFiles.length > 0) {
-      writeBarrel(
-        path.join(directory, backend),
-        'index.ts',
-        backendFiles.map((file) => file.slice(backend.length + 1)),
-      );
+  for (const file of files) {
+    const folder = backendFolder(file);
+
+    if (folder === undefined) {
+      sharedFiles.push(file);
+      continue;
     }
+
+    let inFolder = backendFiles.get(folder);
+
+    if (!inFolder) backendFiles.set(folder, (inFolder = []));
+    inFolder.push(file.slice(folder.length + 1));
   }
+
+  writeBarrel(directory, 'index.ts', sharedFiles);
+  for (const [folder, inFolder] of backendFiles) writeBarrel(path.join(directory, folder), 'index.ts', inFolder);
 });

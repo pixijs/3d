@@ -11,7 +11,7 @@ import { PhongMaterial } from '~/materials/phong/PhongMaterial';
 const ALIGNMENT = 256;
 
 function row(store: MaterialDataStoreBuffer, material: BaseMaterial3D): number[] {
-  const offset = material._materialIndex * 4;
+  const offset = material.materialIndex * 4;
   return Array.from(store.data.slice(offset, offset + material.data._f32.length));
 }
 
@@ -62,14 +62,14 @@ describe('MaterialDataStoreBuffer upload queue', () => {
     const doomed = new FlatMaterial({});
     store.register(doomed);
     store.update();
-    const slot = doomed._materialIndex;
+    const slot = doomed.materialIndex;
 
     doomed.destroy();
-    expect(doomed._materialIndex).toBe(-1);
+    expect(doomed.materialIndex).toBe(-1);
 
     const next = new FlatMaterial({});
     store.register(next);
-    expect(next._materialIndex).toBe(slot);
+    expect(next.materialIndex).toBe(slot);
   });
 
   it('a material minted by a destroyed store re-mints lazily in a fresh store, not adopting its stale row', () => {
@@ -88,7 +88,7 @@ describe('MaterialDataStoreBuffer upload queue', () => {
     fresh.register(resident);
     fresh.register(material);
     expect(material._uploadQueue).toBe(fresh);
-    expect(material._materialIndex).not.toBe(resident._materialIndex);
+    expect(material.materialIndex).not.toBe(resident.materialIndex);
 
     fresh.update();
     expect(material._storeQueued).toBe(false);
@@ -118,7 +118,7 @@ describe('MaterialDataStoreBuffer upload queue', () => {
     store.destroy();
 
     expect(() => material.destroy()).not.toThrow();
-    expect(material._materialIndex).toBe(-1);
+    expect(material.materialIndex).toBe(-1);
   });
 });
 

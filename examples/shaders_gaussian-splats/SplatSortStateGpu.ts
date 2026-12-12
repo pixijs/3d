@@ -1,8 +1,8 @@
 /**
- * One camera's sort of one cloud on WebGPU: the order it wrote, the draw arguments it counted into, and the two bind
+ * One pass's sort of one cloud on WebGPU: the order it wrote, the draw arguments it counted into, and the two bind
  * groups, the sort's and the draw's
  *
- * Each camera has its own, since every draw of a WebGPU frame runs after the frame's last sort: two cameras sharing an
+ * Each pass has its own, since every draw of a WebGPU frame runs after the frame's last sort: two passes sharing an
  * order would both draw the second one's.
  */
 
@@ -11,7 +11,7 @@ import type { UniformGroup, WebGPURenderer } from 'pixi.js';
 
 import { SORT_PARAMS_BYTES } from './splatSort';
 
-/** The buffers every camera's sort of one cloud shares, which `SplatDrawGpu` owns */
+/** The buffers every pass's sort of one cloud shares, which `SplatAdaptorGpu` owns */
 export interface SplatSortShared {
   /** The draw's model matrix and splat scale */
   uniforms: UniformGroup;
@@ -25,11 +25,9 @@ export interface SplatSortShared {
 const DRAW_ARGS = new Uint32Array([6, 0, 0, 0, 0]);
 
 export class SplatSortStateGpu {
-  /** The frame this camera last sorted or drew in, which `SplatDrawGpu` frees idle states by */
-  public usedFrame = 0;
   /** What the last sort saw: the view-projection, the cloud's world matrix, the budget and the splat scale */
   public readonly lastSort = new Float64Array(34).fill(Number.NaN);
-  /** Sorts since this camera's state was made; every thirtieth also reads the kept count back */
+  /** Sorts since this pass's state was made; every thirtieth also reads the kept count back */
   public sortCount = 0;
 
   public readonly params: GPUBuffer;

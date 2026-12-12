@@ -3,15 +3,14 @@ import { BufferImageSource, CanvasSource, CubeTexture, Sprite, Texture } from 'p
 import type { Application, ApplicationOptions, BindGroup, Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import type { DrawCommandList } from '~/core/batcher/DrawCommandList';
-import type { PipeDraw } from '~/core/DrawPipe';
 import type { View3DPipeGl } from '~/core/gl/View3DPipeGl';
-import type { CullResult } from '~/core/render-passes/CullResult';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { TintEffect } from '~/extras/post-processing/effects/TintEffect';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
+import type { DrawCommandList } from '~/pipes/mesh/draw/DrawCommandList';
+import type { CullResult } from '~/pipes/mesh/gpu/CullResult';
 import { AmbientLight } from '~/scene/lights/AmbientLight';
 import { DirectionalLight } from '~/scene/lights/DirectionalLight';
 import { Mesh3D } from '~/scene/Mesh3D';
@@ -56,10 +55,6 @@ function solidCubeTexture(r: number, g: number, b: number): CubeTexture {
   return CubeTexture.from({
     faces: { right: face(), left: face(), top: face(), bottom: face(), front: face(), back: face() },
   });
-}
-
-interface ForwardDrawProbe {
-  _forwardDraw: PipeDraw;
 }
 
 interface BindOptionsProbe {
@@ -159,12 +154,12 @@ function engineResources(app: Application<Renderer>, view3d: View3D): GcResource
   const stores = [
     view3d._meshPipe.bonePit,
     view3d._meshPipe.sceneBatch.storeBuffer,
-    pipe.meshShared!.geometryDataStoreBuffer,
-    pipe.meshShared!.morphStoreBuffer,
+    pipe.renderer.mesh3d.geometryDataStoreBuffer,
+    pipe.renderer.mesh3d.morphStoreBuffer,
   ];
 
   const resources: GcResource[] = [];
-  const material = pipe.materialStoreBuffer.texture.source as unknown as GcResource;
+  const material = pipe.renderer.material3d.materialStoreBuffer.texture.source as unknown as GcResource;
   if (gpuCopies(material) > 0) resources.push(material);
 
   for (const store of stores) {
@@ -197,7 +192,7 @@ const pipeGroupOf = new WeakMap<View3DGlobalData, BindGroup>();
 function globalData(view3d: View3D, uid: number): View3DGlobalData {
   const data: View3DGlobalData | null = view3d._gpuData[uid] ?? null;
   expect(data).not.toBeNull();
-  pipeGroupOf.set(data, view3d._meshPipe.backend!.bindGroup);
+  pipeGroupOf.set(data, view3d._meshPipe.adaptor!.bindGroup);
   return data;
 }
 
@@ -271,7 +266,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
       expect(opaque.commandList.count).toBe(0);
       expect(
-        view3d._meshPipe.backend,
+        view3d._meshPipe.adaptor,
         'the mesh pipe let go of the half that draws, and with it every WebGPU cull result and bundle',
       ).toBeNull();
       expect(shadowPass(view3d)._renderTarget).toBeNull();
@@ -619,14 +614,9 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       });
     });
 
-    it('keeps no camera, pass or target in its reused draw and bind options once a frame has drawn', async () => {
+    it('keeps no target in its reused bind options once a frame has drawn', async () => {
       await withApp('gc-reused-options', (app) => {
         const { view3d } = buildScene(app);
-        const forward = (app.renderer.renderPipes as unknown as Record<string, ForwardDrawProbe>).view3d._forwardDraw;
-        expect(forward.cameraData).toBeNull();
-        expect(forward.cullFrustum).toBeNull();
-        expect(forward.owner).toBeNull();
-
         const bind = (view3d._graph as unknown as BindOptionsProbe)._bindOptions;
         expect(bind.target).toBeNull();
         expect(bind.frame).toBeUndefined();
@@ -661,9 +651,9 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 }
 
 describe('renderer gc of cull results (webgpu)', () => {
-  it("frees a pass's and a cascade's cull results once they go 120 frames unused, and draws clean after", async () => {
+  it("frees a pass's and a cascade's cull results when their graph goes, a cascade's when its light goes, and draws clean after", async () => {
     const app = await getApp<Renderer>({
-      id: 'gc-cull-results-idle',
+      id: 'gc-cull-results-release',
       appOptions: { preference: 'webgpu', width: SIZE, height: SIZE, backgroundColor: 0x101018 },
     });
     try {
@@ -677,7 +667,6 @@ describe('renderer gc of cull results (webgpu)', () => {
       app.render();
 
       const batch = view3d._meshPipe.sceneBatch;
-      const opaque = view3d.passByBit[RenderPassBit.OPAQUE];
       const transparent = view3d.passByBit[RenderPassBit.TRANSPARENT];
       const cascade = sun._gpuShadowData!.cascades![0];
       const blended = cullResultFor(view3d, transparent, batch)!;
@@ -686,26 +675,30 @@ describe('renderer gc of cull results (webgpu)', () => {
 
       glass.removeFromParent();
       sun.castShadow = false;
-      for (let i = 0; i < 120; i++) app.render();
-      expect(cullResultFor(view3d, transparent, batch), 'a pass that skips a while keeps its results').toBe(blended);
+      for (let i = 0; i < 130; i++) app.render();
+      expect(cullResultFor(view3d, transparent, batch), 'a pass that skips frames keeps its results').toBe(blended);
       expect(cullResultFor(view3d, cascade, batch), 'and so does a cascade').toBe(shadow);
 
-      app.render();
-      expect(cullResultFor(view3d, transparent, batch), 'past 120 frames unused, the pass lets go').toBeUndefined();
-      expect(cullResultFor(view3d, cascade, batch), 'and so does the cascade').toBeUndefined();
-      expect([blended, shadow].map(residency), 'the results went back to the pool, holding no GPU memory').toEqual([
-        0, 0,
-      ]);
-      expect(
-        cullResultFor(view3d, opaque, batch)?.bundle,
-        'the opaque pass, drawn every frame, keeps its bundle',
-      ).not.toBeNull();
+      view3d.passes = [new TintEffect()];
+      expect(cullResultFor(view3d, transparent, batch), 'rebuilding the graph releases its passes').toBeUndefined();
+      expect(residency(blended), "the pass's results went back to the pool").toBe(0);
+      expect(cullResultFor(view3d, cascade, batch), 'and its shadow pass frees the cascades it made').toBeUndefined();
+      expect(residency(shadow), "the cascade's results went back to the pool").toBe(0);
 
-      view3d.root.addChild(glass);
       sun.castShadow = true;
+      app.render();
+      const rebuilt = sun._gpuShadowData!.cascades![0];
+      const rebuiltShadow = cullResultFor(view3d, rebuilt, batch)!;
+      expect(residency(rebuiltShadow), "the new graph's shadow pass culls into a new cascade").toBe(2);
+
+      sun.removeFromParent();
+      expect(cullResultFor(view3d, rebuilt, batch), 'a light that leaves releases its cascades').toBeUndefined();
+      expect(residency(rebuiltShadow), "the cascade's results went back to the pool").toBe(0);
+
+      view3d.root.addChild(glass, sun);
       await expectCleanRender(app);
       const revived = [
-        cullResultFor(view3d, transparent, batch),
+        cullResultFor(view3d, view3d.passByBit[RenderPassBit.TRANSPARENT], batch),
         cullResultFor(view3d, sun._gpuShadowData!.cascades![0], batch),
       ];
       expect(

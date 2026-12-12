@@ -2,13 +2,13 @@ import { cullResultFor, getApp } from '@test-utils';
 import type { Buffer, Renderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import { MESH3D_LANE_VISIBILITY, MESH3D_STORE_STRIDE } from '~/core/buffers/Mesh3DDataStoreBuffer';
-import { GPU_VISIBILITY_MIN } from '~/core/gpu/cull';
-import type { CullResult } from '~/core/render-passes/CullResult';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
 import { Matrix4 } from '~/math/matrix/Matrix4';
+import { GPU_VISIBILITY_MIN } from '~/pipes/mesh/gpu/cull';
+import type { CullResult } from '~/pipes/mesh/gpu/CullResult';
+import { MESH3D_LANE_VISIBILITY, MESH3D_STORE_STRIDE } from '~/pipes/mesh/stores/Mesh3DDataStoreBuffer';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import { SpotLight } from '~/scene/lights/SpotLight';
 import { View3D } from '~/scene/View3D';

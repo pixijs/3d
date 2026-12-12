@@ -190,12 +190,12 @@ for (const preference of ['webgpu', 'webgl'] as const) {
     it('keeps its store row, so the meshes still resolve their material', async () => {
       await withApp('material-unload-row', (app) => {
         const { shared } = buildScene(app);
-        const row = shared._materialIndex;
+        const row = shared.materialIndex;
         expect(row).toBeGreaterThanOrEqual(0);
 
         shared.unload();
 
-        expect(shared._materialIndex).toBe(row);
+        expect(shared.materialIndex).toBe(row);
       });
     });
 

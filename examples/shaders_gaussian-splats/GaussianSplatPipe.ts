@@ -1,10 +1,12 @@
 /**
  * The pipe this example teaches: it draws every `GaussianSplats3D` in the view's scene, sorted back to front
  *
- * The view hands it each cloud through `attach`, because the cloud's `renderPipeId` is this pipe's `id`. Once a frame,
- * `update` copies each cloud's place in the world into its draw. Before the transparent pass binds its target,
- * `prepare` culls and sorts each cloud for the pass's camera in a compute pass. Then `draw` draws each cloud with one
- * indirect draw, as many splats as the cull kept.
+ * The view hands it each cloud through `attach`, because the cloud's `renderPipeId` is this pipe's `id`. Each cloud
+ * gets an adaptor, the pipe's half for the renderer: `SplatAdaptorGpu` on WebGPU, `SplatAdaptorGl` on WebGL. Once a
+ * frame, `update` copies each cloud's place in the world into its adaptor. Before the transparent pass binds its
+ * target, `prepare` culls and sorts each cloud for the pass's camera in a compute pass, and keeps the result by the
+ * pass's `passUid` until `releasePass` says the pass went. Then `draw` draws each cloud with one indirect draw, as many
+ * splats as the cull kept.
  *
  * The splats blend, so they draw in the transparent pass, after the opaque meshes: they test the depth the meshes
  * wrote, so a mesh in front hides them, and write none, so they never hide each other.
@@ -13,15 +15,15 @@
  */
 
 import { DrawModeBit, RenderPassBit, stateFor3D } from '@pixi/3d';
-import type { Container3D, DrawPipe, PipeDraw, RenderSession } from '@pixi/3d';
+import type { Container3D, DrawPipe, PipeDrawOptions, RenderSession } from '@pixi/3d';
 import { Geometry, RendererType } from 'pixi.js';
 import type { Shader, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import { SPLAT_PIPE_ID } from './GaussianSplats3D';
 import type { GaussianSplats3D } from './GaussianSplats3D';
+import { SplatAdaptorGl } from './SplatAdaptorGl';
+import { SplatAdaptorGpu } from './SplatAdaptorGpu';
 import { splatBitGl, splatBitGpu, splatTemplate } from './splatBits';
-import { SplatDrawGl } from './SplatDrawGl';
-import { SplatDrawGpu } from './SplatDrawGpu';
 import { buildSortPipelines } from './splatSort';
 import type { SplatSortPipelines } from './splatSort';
 
@@ -34,8 +36,8 @@ export class GaussianSplatPipe implements DrawPipe {
   public sort = true;
 
   private readonly _clouds: GaussianSplats3D[] = [];
-  /** Each cloud's half for the renderer, made on its first frame and freed when it leaves or the view unloads */
-  private readonly _draws = new Map<GaussianSplats3D, SplatDrawGpu | SplatDrawGl>();
+  /** Each cloud's adaptor for the renderer, made on its first frame and freed when it leaves or the view unloads */
+  private readonly _adaptors = new Map<GaussianSplats3D, SplatAdaptorGpu | SplatAdaptorGl>();
   /**
    * One square, its corners at plus and minus 2, drawn once per splat. The corner is named `aPosition` because pixi's
    * WebGPU renderer remembers which attribute to bind by the geometry's layout, not its names: a lone `float32x2`
@@ -65,7 +67,7 @@ export class GaussianSplatPipe implements DrawPipe {
   public get drawnCount(): number {
     const first = this._clouds[0];
 
-    return (first && this._draws.get(first)?.drawnCount) ?? 0;
+    return (first && this._adaptors.get(first)?.drawnCount) ?? 0;
   }
 
   /** The view calls it when a cloud joins its scene, which can be before `init` */
@@ -78,8 +80,8 @@ export class GaussianSplatPipe implements DrawPipe {
     const cloud = node as GaussianSplats3D;
 
     this._clouds.splice(this._clouds.indexOf(cloud), 1);
-    this._draws.get(cloud)?.destroy();
-    this._draws.delete(cloud);
+    this._adaptors.get(cloud)?.destroy();
+    this._adaptors.delete(cloud);
   }
 
   /** The view calls it on its first render, and again after it unloads, maybe with another renderer */
@@ -90,20 +92,20 @@ export class GaussianSplatPipe implements DrawPipe {
     }
   }
 
-  /** Once a frame, before any pass: makes a new cloud's half, and copies each cloud's place in the world */
+  /** Once a frame, before any pass: makes a new cloud's adaptor, and copies each cloud's place in the world */
   public update(): void {
     this._drawCalls = 0;
 
     for (const cloud of this._clouds) {
-      let draw = this._draws.get(cloud);
+      let adaptor = this._adaptors.get(cloud);
 
-      if (!draw) {
-        draw = this._pipelines
-          ? new SplatDrawGpu(this._renderer as WebGPURenderer, cloud)
-          : new SplatDrawGl(this._renderer as WebGLRenderer, cloud);
-        this._draws.set(cloud, draw);
+      if (!adaptor) {
+        adaptor = this._pipelines
+          ? new SplatAdaptorGpu(this._renderer as WebGPURenderer, cloud)
+          : new SplatAdaptorGl(this._renderer as WebGLRenderer, cloud);
+        this._adaptors.set(cloud, adaptor);
       }
-      draw.update(cloud);
+      adaptor.update(cloud);
     }
   }
 
@@ -112,34 +114,42 @@ export class GaussianSplatPipe implements DrawPipe {
     return passBit === RenderPassBit.TRANSPARENT && this._clouds.length > 0;
   }
 
-  /** Before the pass binds its target, where a compute pass can run: sorts each cloud for this camera, on WebGPU */
-  public prepare(draw: PipeDraw): void {
-    if (draw.passBit !== RenderPassBit.TRANSPARENT || !this._pipelines) return;
+  /** Before the pass binds its target, where a compute pass can run: sorts each cloud for this pass, on WebGPU */
+  public prepare(options: PipeDrawOptions): void {
+    if (options.passBit !== RenderPassBit.TRANSPARENT || !this._pipelines) return;
 
     for (const cloud of this._clouds) {
-      if (cloud.worldVisible) (this._draws.get(cloud) as SplatDrawGpu).prepare(draw, cloud, this._pipelines, this.sort);
+      if (!cloud.worldVisible) continue;
+      (this._adaptors.get(cloud) as SplatAdaptorGpu).prepare(options, cloud, this._pipelines, this.sort);
     }
   }
 
   /** Every forward pass calls this, whatever `hasDraws` answered, so it checks the pass again */
-  public draw(draw: PipeDraw, session: RenderSession): void {
-    if (draw.passBit !== RenderPassBit.TRANSPARENT) return;
+  public draw(options: PipeDrawOptions, session: RenderSession): void {
+    if (options.passBit !== RenderPassBit.TRANSPARENT) return;
 
     const bit = this._pipelines ? splatBitGpu : splatBitGl;
     const shader = (this._shader ??= session.renderer.material3d.compileViewShader([bit], splatTemplate));
 
     // The first two groups are the engine's: the view's values, then this pass's camera. The third is each cloud's.
     shader.groups[0] = session.globalBindGroup;
-    shader.groups[1] = draw.cameraData.bindGroup;
+    shader.groups[1] = options.cameraData.bindGroup;
 
     for (const cloud of this._clouds) {
       if (!cloud.worldVisible) continue;
 
-      const cloudDraw = this._draws.get(cloud)!;
+      const adaptor = this._adaptors.get(cloud)!;
 
-      if (cloudDraw instanceof SplatDrawGpu) cloudDraw.draw(draw, shader, this._geometry, this._state);
-      else cloudDraw.draw(draw, cloud, shader, this._geometry, this._state, this.sort);
+      if (adaptor instanceof SplatAdaptorGpu) adaptor.draw(options, shader, this._geometry, this._state);
+      else adaptor.draw(options, cloud, shader, this._geometry, this._state, this.sort);
       this._drawCalls++;
+    }
+  }
+
+  /** A pass went, such as when the view rebuilds its graph: frees each cloud's sort for it */
+  public releasePass(passUid: number): void {
+    for (const adaptor of this._adaptors.values()) {
+      if (adaptor instanceof SplatAdaptorGpu) adaptor.releasePass(passUid);
     }
   }
 
@@ -147,10 +157,10 @@ export class GaussianSplatPipe implements DrawPipe {
     return this._drawCalls;
   }
 
-  /** Frees every cloud's half, the sort and the shader; the clouds stay, and the next frame builds them again */
+  /** Frees every cloud's adaptor, the sort and the shader; the clouds stay, and the next frame builds them again */
   public unload(): void {
-    for (const draw of this._draws.values()) draw.destroy();
-    this._draws.clear();
+    for (const adaptor of this._adaptors.values()) adaptor.destroy();
+    this._adaptors.clear();
     this._pipelines = null;
     this._shader = null;
     this._geometry.unload();

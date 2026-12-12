@@ -4,7 +4,7 @@
  */
 
 import { Matrix4 } from '@pixi/3d';
-import type { PipeDraw } from '@pixi/3d';
+import type { PipeDrawOptions } from '@pixi/3d';
 
 import type { GaussianSplats3D } from './GaussianSplats3D';
 import { SORT_BLOCK, SORT_PARAMS_BYTES } from './splatSort';
@@ -19,9 +19,9 @@ const viewFromLocal = new Matrix4();
  * cloud's own space, so the test needs no matrix; the row that gives a centre's distance in front of the camera; the
  * cloud's depth range, which the keys spread over; the budget, in splats and in blocks; and the cull's margin
  */
-export function fillSortParams(draw: PipeDraw, cloud: GaussianSplats3D): Float32Array {
+export function fillSortParams(options: PipeDrawOptions, cloud: GaussianSplats3D): Float32Array {
   const world = cloud.worldTransform.elements;
-  const planes = draw.cullFrustum.planesData;
+  const planes = options.cullFrustum.planesData;
   const { center, radius, cullMargin, count } = cloud.data;
 
   for (let p = 0; p < 24; p += 4) {
@@ -39,7 +39,7 @@ export function fillSortParams(draw: PipeDraw, cloud: GaussianSplats3D): Float32
     for (let j = 0; j < 4; j++) sortParams[p + j] /= length;
   }
 
-  const e = viewFromLocal.multiplyMatrices(draw.cameraData.view, cloud.worldTransform).elements;
+  const e = viewFromLocal.multiplyMatrices(options.cameraData.view, cloud.worldTransform).elements;
   // The view is rigid, so the cloud's largest scale is the largest of these three columns.
   const reach =
     radius * Math.max(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]));
@@ -64,8 +64,13 @@ export function fillSortParams(draw: PipeDraw, cloud: GaussianSplats3D): Float32
  * the view-projection, the world matrix, the budget and the splat scale; a still camera on a still cloud sorts nothing.
  * With `follow` off, only a new budget sorts again, so the order stays where the camera was
  */
-export function needsSort(last: Float64Array, draw: PipeDraw, cloud: GaussianSplats3D, follow: boolean): boolean {
-  const viewProjection = draw.cameraData.viewProjection.elements;
+export function needsSort(
+  last: Float64Array,
+  options: PipeDrawOptions,
+  cloud: GaussianSplats3D,
+  follow: boolean,
+): boolean {
+  const viewProjection = options.cameraData.viewProjection.elements;
   const world = cloud.worldTransform.elements;
   let changed = last[32] !== cloud.budget;
 

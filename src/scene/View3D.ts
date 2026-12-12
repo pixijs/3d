@@ -12,14 +12,15 @@ import type {
 import { Color, CubeTexture, definedProps, Matrix, ObservablePoint, Point, ViewContainer } from 'pixi.js';
 
 import type { Scene3DSource } from '../assets/Scene3DSource';
+import { DrawModeBit } from '../core/DrawPipe';
 import type { DrawPipe } from '../core/DrawPipe';
 import { LightDataList } from '../core/LightDataList';
 import { MAX_LIGHTS } from '../core/lightLimits';
-import { MeshPipe } from '../core/MeshPipe';
 import type { RenderGraph } from '../core/render-graph/RenderGraph';
 import { RenderPassBit } from '../core/render-passes/RenderPass';
 import type { RenderPass } from '../core/render-passes/RenderPass';
 import type { ShadowFilter, ShadowQuality } from '../core/render-passes/shadow/shadowPassUtils';
+import type { ShadowRenderPassBase } from '../core/render-passes/shadow/ShadowRenderPassBase';
 import { envSourceCubeBit } from '../core/shader/bits/envSourceCubeBit';
 import { envSourceDefaultBit } from '../core/shader/bits/envSourceDefaultBit';
 import { envSourceHemisphereBit } from '../core/shader/bits/envSourceHemisphereBit';
@@ -37,6 +38,7 @@ import type { Plane } from '../math/shapes/Plane';
 import { Ray } from '../math/shapes/Ray';
 import type { PointData3D } from '../math/vector/PointData3D';
 import { Vector3 } from '../math/vector/Vector3';
+import { MeshPipe } from '../pipes/mesh/MeshPipe';
 import type { Pass3D } from '../post-processing/Pass3D';
 import type { Destroy3DOptions } from '../utils/Destroy3DOptions';
 import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
@@ -720,21 +722,31 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public readonly _meshPipe: MeshPipe = new MeshPipe(this);
 
   /**
-   * Every pipe the view draws with: `_meshPipe` first, then the `pipes` option's. A pipe pushed here later gets its
-   * `init` on the next render
+   * Every pipe the view draws with, fixed at construction: `_meshPipe` first, then the `pipes` option's
    * @internal
    */
-  public readonly _pipes: DrawPipe[] = [this._meshPipe];
+  public readonly _pipes: readonly DrawPipe[] = [this._meshPipe];
+
+  /**
+   * The pipes with each `DrawModeBit`, by that bit and in `_pipes` order, for the passes of that mode to loop
+   * @internal
+   */
+  public readonly _pipesByMode: Record<number, readonly DrawPipe[]> = {};
 
   /** The pipes in `_pipes` that have an `id`, by it, for `_attach` to hand each node to */
   private readonly _pipeById: Record<string, DrawPipe> = Object.create(null);
 
-  /** The pipes `init` has run on since the last `unload`, which clears it so the next render runs it again */
-  private readonly _initializedPipes = new Set<DrawPipe>();
+  /** Whether `init` has run on the pipes since the last `unload`, which clears it so the next render runs it again */
+  private _pipesInitialized = false;
 
   /**
-   * The pass that owns each draw-list bit
-   * @internal
+   * The view's render pass for each pass bit, such as {@link RenderPassBit.OPAQUE}
+   *
+   * A {@link DrawPipe} reads the pass it is drawing in as `view3d.passByBit[options.passBit]`, to compile a
+   * shader for it or to draw with its {@link RenderPass#descriptor | descriptor}'s state. The view fills it when
+   * it builds its passes on a render, and builds them again when its passes change or it unloads, so read it
+   * while drawing and keep no pass from it.
+   * @advanced
    */
   public readonly passByBit: Record<number, RenderPass> = Object.create(null);
 
@@ -762,6 +774,12 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   private _compositeRequested = false;
 
   private _passes: readonly Pass3D[] = [];
+
+  /** The passes the pipes bring, each instance once, fixed at construction */
+  private readonly _pipePasses: readonly Pass3D[];
+
+  /** `_pipePasses` then `_passes`: what the graph builds from, and what the enabled check reads */
+  private _graphPasses: readonly Pass3D[];
 
   private _passesEnabledKey = 0;
 
@@ -823,7 +841,10 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     this.resolution = resolution ?? 'inherit';
     this._buildGraph = graph;
     if (passes) this._passes = passes.slice();
-    if (pipes) this._pipes.push(...pipes);
+    if (pipes) this._pipes = [this._meshPipe, ...pipes];
+    for (const mode of Object.values(DrawModeBit)) this._pipesByMode[mode] = this._pipes.filter((p) => p.modes & mode);
+    this._pipePasses = [...new Set(this._pipes.flatMap((pipe) => pipe.passes ?? []))];
+    this._graphPasses = [...this._pipePasses, ...this._passes];
     for (let i = 0; i < this._pipes.length; i++) {
       const pipe = this._pipes[i];
       if (pipe.id === undefined) continue;
@@ -1380,6 +1401,9 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    *
    * The items stay yours: replacing the list never destroys them, and one instance can serve
    * several views.
+   *
+   * The passes the view's pipes bring, their {@link DrawPipe#passes | passes}, run before these and
+   * aren't in this list, so replacing it keeps them.
    * @example
    * ```ts
    * view.passes = [new OutlinePass({ width: 0.05 }), new SsaoEffect()];
@@ -1397,21 +1421,23 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    */
   public set passes(value: readonly Pass3D[] | null) {
     this._passes = value ? value.slice() : [];
+    this._graphPasses = [...this._pipePasses, ...this._passes];
     if (this._passesInitialized) this._teardownGraph();
   }
 
   /** Bit `i & 31` per enabled pass, so a flip goes unnoticed while the pass 32 places away is enabled */
   private _computePassesKey(): number {
     let key = 0;
-    for (let i = 0; i < this._passes.length; i++) {
-      if (this._passes[i].enabled) key |= 1 << (i & 31);
+    for (let i = 0; i < this._graphPasses.length; i++) {
+      if (this._graphPasses[i].enabled) key |= 1 << (i & 31);
     }
     return key;
   }
 
   /**
-   * Needs the view's bind group, so `unload` runs it before pixi's own; the passes unload before the
-   * graph is destroyed, and every light redraws its shadow, since the new shadow map starts empty
+   * Needs the view's bind group, so `unload` runs it before pixi's own, and before the pipes unload, since a pass
+   * that goes calls their `releasePass`; the passes unload before the graph is destroyed, and every light redraws its
+   * shadow, since the new shadow map starts empty
    */
   private _teardownGraph(): void {
     this._graph.unload();
@@ -1546,18 +1572,9 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     for (let i = 0; i < this._pipes.length; i++) this._pipes[i].onShaderSettingsChanged?.();
   }
 
-  /**
-   * Moves a node in this view to the pipe its new `renderPipeId` names
-   * @internal
-   */
-  public _switchPipe(node: Container3D): void {
-    this._detachFromPipe(node);
-    this._attachToPipe(node);
-  }
-
-  /** Hands the node to the pipe its id names, which must be set before the pipe's `attach` queues it */
+  /** Hands the node to the pipe its id names */
   private _attachToPipe(node: Container3D): void {
-    const pipeId = node._renderPipeId;
+    const pipeId = node.renderPipeId;
     if (pipeId === null) return;
 
     const pipe = this._pipeById[pipeId];
@@ -1570,17 +1587,18 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       return;
     }
 
-    node._pipe = pipe;
     pipe.attach?.(node);
   }
 
-  /** Takes the node back from its pipe */
+  /**
+   * Takes the node back from the pipe its id names, the one `_attachToPipe` handed it to, since `renderPipeId` is
+   * readonly and the view's pipes are fixed when it's made. Call it once per attach
+   */
   private _detachFromPipe(node: Container3D): void {
-    const pipe = node._pipe;
-    if (!pipe) return;
+    const pipeId = node.renderPipeId;
+    if (pipeId === null) return;
 
-    pipe.detach?.(node);
-    node._pipe = null;
+    this._pipeById[pipeId]?.detach?.(node);
   }
 
   /** @internal */
@@ -1664,7 +1682,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
         this.lights.splice(index, 1);
       }
 
-      child._releaseShadowState();
+      (this.passByBit[RenderPassBit.SHADOW] as ShadowRenderPassBase | undefined)?.releaseShadow(child);
     }
 
     if (child._pickIndex !== -1) {
@@ -1834,7 +1852,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     const composite = this._composite || sceneResolution !== targetResolution;
 
     if (this._passesInitialized) {
-      const passesChanged = this._passes.length > 0 && this._passesEnabledKey !== this._computePassesKey();
+      const passesChanged = this._graphPasses.length > 0 && this._passesEnabledKey !== this._computePassesKey();
       const compositeChanged =
         composite !== this._compositeRequested && !(composite && this._graph.sceneColor !== this._graph.defaultColor);
       if (passesChanged || compositeChanged) this._teardownGraph();
@@ -1849,7 +1867,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
       const graphOptions: DefaultGraph3DOptions = {
         composite,
-        passes: this._passes,
+        passes: this._graphPasses,
         toneMapping: this._toneMapping,
         globalTextureBindings: globalData.globalTextureBindings,
       };
@@ -1887,20 +1905,22 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       this._passesInitialized = true;
     }
 
-    const pipes = this._pipes;
-    for (let i = 0; i < pipes.length; i++) {
-      const pipe = pipes[i];
-      if (!pipe.init || this._initializedPipes.has(pipe)) continue;
+    if (!this._pipesInitialized) {
+      const pipes = this._pipes;
+      for (let i = 0; i < pipes.length; i++) {
+        const pipe = pipes[i];
+        if (!pipe.init) continue;
 
-      const owner = pipeOwners.get(pipe);
-      if (owner && owner !== this && !owner.destroyed) {
-        throw new Error(
-          'View3D: a pipe draws in one view, and another view already draws this one. Give each view its own pipe.',
-        );
+        const owner = pipeOwners.get(pipe);
+        if (owner && owner !== this && !owner.destroyed) {
+          throw new Error(
+            'View3D: a pipe draws in one view, and another view already draws this one. Give each view its own pipe.',
+          );
+        }
+        pipeOwners.set(pipe, this);
+        pipe.init(renderer, this);
       }
-      pipeOwners.set(pipe, this);
-      pipe.init(renderer, this);
-      this._initializedPipes.add(pipe);
+      this._pipesInitialized = true;
     }
 
     this._graph.resolution = this._graph.sceneColor === this._graph.defaultColor ? targetResolution : sceneResolution;
@@ -1928,18 +1948,11 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public override unload(): void {
     if (this.destroyed) return;
 
-    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].unload?.();
-
-    for (let i = 0; i < this.lights.length; i++) {
-      const light = this.lights[i];
-      if (!light._gpuShadowData) continue;
-      light._releaseShadowState();
-      light.refreshShadows();
-    }
-
     if (this._passesInitialized) this._teardownGraph();
 
-    this._initializedPipes.clear();
+    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].unload?.();
+
+    this._pipesInitialized = false;
 
     super.unload();
   }
@@ -1963,16 +1976,13 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
     this.unload();
 
-    this._detachFromPipe(this.root);
-
     if (resolveDestroy3DFlag(options, 'children')) {
       this.root.destroy(options);
     } else {
+      if (this.root._view3d === this) this._detachFromPipe(this.root);
       this.root.removeChildren(0, this.root.children.length);
       this.root._view3d = null;
     }
-
-    if (this._passesInitialized && this._graph) this._graph.destroy();
 
     for (let i = 0; i < this._pipes.length; i++) {
       if (pipeOwners.get(this._pipes[i]) === this) pipeOwners.delete(this._pipes[i]);

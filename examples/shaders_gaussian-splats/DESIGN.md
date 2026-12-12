@@ -4,6 +4,8 @@ Written on 8 December 2026, on branch `gpu-driven-grass-pipe` at `269e5a66`. Thi
 
 Names in this file that have no code yet are written plain. Names in code font exist today.
 
+On 12 December 2026 the example merged `gpu-driven-grass-pipe` again, at `be7efce9`, and moved to its pipe API. Each sort is now per pass, kept by `PipeDrawOptions.passUid` and freed in `DrawPipe.releasePass`, so the idle map of step 7 is gone. The backend halves are adaptors, `SplatAdaptorGpu` and `SplatAdaptorGl`, after the branch's `MeshAdaptor`. The cloud passes `renderPipeId` to `super` as an option. This file has the new names; the plan is otherwise as written.
+
 ## What the example is
 
 A draw pipe for a new kind of scene node: a cloud of Gaussian splats. The example teaches three things the grass pipe and the two pipe examples don't:
@@ -41,20 +43,20 @@ Pane rows:
 
 Each file stays under 250 lines, as `examples/README.md` asks.
 
-| File                 | Holds                                                                                           |
-| -------------------- | ----------------------------------------------------------------------------------------------- |
-| index.ts             | The lesson: the view with its pipe, the cloud node, the clay ball, the pane, the clock          |
-| GaussianSplats3D.ts  | The node class                                                                                  |
-| GaussianSplatPipe.ts | The pipe: the `DrawPipe` members, its list of clouds, which backend half it made                |
-| SplatDrawGpu.ts      | WebGPU: one cloud's buffers, its sort per camera, its indirect draw, the read-back of the count |
-| SplatSortStateGpu.ts | One camera's state for one cloud: the order buffer, the draw arguments, both bind groups        |
-| splatSort.ts         | The WGSL of the sort and the function that builds its pipelines                                 |
-| SplatDrawGl.ts       | WebGL: the two data textures, the CPU sort, the instanced draw                                  |
-| splatBits.ts         | The draw's shader bits and template, in WGSL and GLSL                                           |
-| scene.ts             | The blossom tree: the seeded generator and the packing into 32 bytes a splat                    |
-| README.md            | What `examples/README.md` asks for, written last                                                |
+| File                 | Holds                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------- |
+| index.ts             | The lesson: the view with its pipe, the cloud node, the clay ball, the pane, the clock        |
+| GaussianSplats3D.ts  | The node class                                                                                |
+| GaussianSplatPipe.ts | The pipe: the `DrawPipe` members, its list of clouds, each cloud's adaptor                    |
+| SplatAdaptorGpu.ts   | WebGPU: one cloud's buffers, its sort per pass, its indirect draw, the read-back of the count |
+| SplatSortStateGpu.ts | One pass's state for one cloud: the order buffer, the draw arguments, both bind groups        |
+| splatSort.ts         | The WGSL of the sort and the function that builds its pipelines                               |
+| SplatAdaptorGl.ts    | WebGL: the two data textures, the CPU sort, the instanced draw                                |
+| splatBits.ts         | The draw's shader bits and template, in WGSL and GLSL                                         |
+| scene.ts             | The blossom tree: the seeded generator and the packing into 32 bytes a splat                  |
+| README.md            | What `examples/README.md` asks for, written last                                              |
 
-The Gpu and Gl halves follow the grass pipe's split, `GrassDrawGpu`, `GrassCullStateGpu` and `GrassDrawGl`.
+The Gpu and Gl halves follow the grass pipe's split, `GrassAdaptorGpu`, `GrassCullStateGpu` and `GrassAdaptorGl`.
 
 ## The node and the pipe
 
@@ -91,7 +93,7 @@ class GaussianSplats3D extends Container3D {
 class GaussianSplatPipe implements DrawPipe {
   public readonly id = 'splats';
   public readonly modes = DrawModeBit.SHADED;
-  /** False keeps each camera's last order */
+  /** False keeps each pass's last order */
   public sort = true;
   /** Splats the last cull kept, for the pane */
   public drawnCount = 0;
@@ -101,8 +103,9 @@ class GaussianSplatPipe implements DrawPipe {
   public init(renderer: WebGLRenderer | WebGPURenderer): void;
   public update(session: RenderSession): void;
   public hasDraws(passBit: number): boolean;
-  public prepare(draw: PipeDraw, session: RenderSession): void;
-  public draw(draw: PipeDraw, session: RenderSession): void;
+  public prepare(options: PipeDrawOptions, session: RenderSession): void;
+  public draw(options: PipeDrawOptions, session: RenderSession): void;
+  public releasePass(passUid: number): void;
   public drawCallCount(): number;
   public unload(): void;
 }
@@ -112,11 +115,12 @@ What each member does:
 
 - `attach` and `detach` keep a plain array of clouds. `attach` can run before `init`, so it only records the node. The backend half for a cloud is made on its first `update`.
 - `init` picks the half by `renderer.type`, as `GrassPipe` does.
-- `update` runs once a frame. For each cloud it copies `worldTransform` into the draw's model uniform and counts a frame for the idle states.
+- `update` runs once a frame. For each cloud it copies `worldTransform` into the adaptor's model uniform.
 - `hasDraws` answers yes for `RenderPassBit.TRANSPARENT` when a cloud is attached, so the pipe alone brings the transparent pass into the frame.
-- `prepare` returns unless `draw.passBit` is the transparent pass. On WebGPU it then sorts each cloud for `draw.cameraData`.
-- `draw` returns unless the pass is the transparent pass. It sets groups 0 and 1 to `session.globalBindGroup` and `draw.cameraData.bindGroup`, group 2 to the state's own, and draws each cloud. On WebGL it sorts first, inside `draw`, since WebGL draws at once and one order texture then serves every camera.
-- `unload` frees every backend half. The clouds stay attached, and the next frame rebuilds.
+- `prepare` returns unless `options.passBit` is the transparent pass. On WebGPU it then sorts each cloud for the pass, keeping the result by `options.passUid`.
+- `draw` returns unless the pass is the transparent pass. It sets groups 0 and 1 to `session.globalBindGroup` and `options.cameraData.bindGroup`, group 2 to the state's own, and draws each cloud. On WebGL it sorts first, inside `draw`, since WebGL draws at once and one order texture then serves every camera.
+- `releasePass` frees each cloud's sort for a pass that went.
+- `unload` frees every adaptor. The clouds stay attached, and the next frame rebuilds.
 
 The pipe keeps no shader per pass. It compiles one with `renderer.material3d.compileViewShader` on its first draw and keeps it until `unload`.
 
@@ -176,7 +180,7 @@ Why this shape:
 - Word packing. After the first pass only the high byte of the key is still needed, so it shares a word with the 24-bit index. That halves what the second pass reads and writes, and caps a cloud at 16,777,216 splats.
 - 16 bits. Over the tree's depth of about 5 m a step is under 0.1 mm. A third pass would buy 24 bits for half as much time again, and nothing here needs it.
 
-The uniform block, filled on the CPU per camera per frame from `draw.cullFrustum.planesData`, `draw.cameraData.view` and the cloud's `worldTransform`:
+The uniform block, filled on the CPU per pass per frame from `options.cullFrustum.planesData`, `options.cameraData.view` and the cloud's `worldTransform`:
 
 - planes: the six frustum planes moved into the cloud's own space and normalised, so the test is one dot product a plane and needs no matrix on the GPU.
 - depthRow: the third row of view times world, negated. Its dot with a centre is the distance in front of the camera.
@@ -281,7 +285,7 @@ fn scatterLow(@builtin(global_invocation_id) id: vec3<u32>) {
 
 countHigh and scatterHigh are the same two functions on halfSorted, with the digit as the word shifted right by 24, and scatterHigh writes the word's low 24 bits to splatOrder.
 
-Before the pass, the pipe writes the uniform block and zeroes the instance count with `writeBuffer`, as `GrassDrawGpu.prepare` does.
+Before the pass, the pipe writes the uniform block and zeroes the instance count with `writeBuffer`, as `GrassAdaptorGpu.prepare` does.
 
 Check the sort once while building. Read splatOrder back for a small cloud and compare it with a stable sort of the same keys in JavaScript. A wrong sort only looks slightly off, so the eye won't catch it. Delete the check once it passes.
 

@@ -1,6 +1,6 @@
 # Gaussian splats: engine log
 
-What this example wished the engine had, what it worked round, and what it expects the engine to change. Started with the design on 8 December 2026, against `gpu-driven-grass-pipe` at `269e5a66`. The plan is in [DESIGN.md](DESIGN.md).
+What this example wished the engine had, what it worked round, and what it expects the engine to change. Started with the design on 8 December 2026, against `gpu-driven-grass-pipe` at `269e5a66`. The plan is in [DESIGN.md](DESIGN.md). On 12 December the example merged that branch again, at `be7efce9`, and moved to its pipe API: entries 9, 11 and 15 are lifted, and entry 2 has the hook it asked for, not yet used.
 
 Every entry so far is an expectation from reading the code. Nothing has run. The build sets each entry's status to one of these and adds what the design missed:
 
@@ -44,7 +44,7 @@ Kind: engine change. Status: expected.
 
 The transparent pass calls every pipe in list order, the mesh pipe first: the loop in `renderForward`, `src/core/gpu/View3DPipeGpu.ts`, line 117, and its twin in `src/core/gl/View3DPipeGl.ts`. So every blended mesh draws before every splat, whatever their depths. A glass pane in front of the tree gets the tree's petals painted over it.
 
-`PipeDraw.sort` tells each pipe to sort its own draws and nothing more. `docs/specs/pipes.md` lists this as gap 3, line 283, to be built "once a second pipe draws blended surfaces". This is that pipe.
+`PipeDrawOptions.sort` asks each pipe to sort its own draws, back to front in a blended pass, and nothing more. `docs/specs/pipes.md` lists this as gap 3, line 283, to be built "once a second pipe draws blended surfaces". This is that pipe.
 
 What the example does: it has no blended mesh. The README says a blended mesh won't sort against the cloud.
 
@@ -67,6 +67,8 @@ What the example does: it measures the frame with `antialias` on and off and pic
 
 What would lift it: a way for a pipe to bring a pass of its own, or to ask the graph for a texture it draws into and a step that composites it. Not tried: a custom `Pass3D` that calls into the pipe might already do it from outside, and the build should say if it looks possible.
 
+Since the merge: `DrawPipe.passes` lets a pipe bring passes of its own, which the view adds to its graph, `src/core/DrawPipe.ts`. That is the first half of the lift. This example doesn't use it yet.
+
 ## 3. A pipe can't tell what colour space its pass wants
 
 Kind: wish. Status: expected.
@@ -85,7 +87,7 @@ One more thing for splats, which no flag fixes: captures are trained to blend in
 
 Kind: wish. Status: hit.
 
-Build: as predicted, and about 90 lines of plumbing round 100 lines of WGSL. `buildSortPipelines` in `splatSort.ts` writes the bind group layout by hand and builds six pipelines from one module. `SplatSortStateGpu.ts` makes a raw bind group of seven buffers per camera; two of them are pixi `Buffer`s with `autoGarbageCollect` off, and the other five are raw buffers it destroys itself. `SplatDrawGpu.prepare` makes an encoder, a compute pass and a submit per camera per frame, and skips all three when neither the camera nor the cloud moved. Nothing surprised; the guide's section was enough.
+Build: as predicted, and about 90 lines of plumbing round 100 lines of WGSL. `buildSortPipelines` in `splatSort.ts` writes the bind group layout by hand and builds six pipelines from one module. `SplatSortStateGpu.ts` makes a raw bind group of seven buffers per pass; two of them are pixi `Buffer`s with `autoGarbageCollect` off, and the other five are raw buffers it destroys itself. `SplatAdaptorGpu.prepare` makes an encoder, a compute pass and a submit per pass per frame, and skips all three when neither the camera nor the cloud moved. Nothing surprised; the guide's section was enough.
 
 The guide's section "A compute pass of your own" in `src/__docs__/concepts/pipes.md` is accurate and enough to build on. What it costs a pipe that does more than one dispatch:
 
@@ -102,9 +104,9 @@ What would lift it: the follow-up the spec already lists, a compute system on to
 
 Kind: wish. Status: hit.
 
-Build: `SplatDrawGl.ts` is 173 lines, and the GLSL twin of the vertex and fragment stages in `splatBits.ts` about 70: the integer textures, a texel fetch for each read, the half floats unpacked by hand and the colour's bytes shifted out. The CPU sort reads the same `fillSortParams` as the GPU and is a single stable counting sort over the 16-bit keys. Both backends draw the same picture to within 1.2% of pixels, by at most 13 steps of 255, at 300,000 splats. On the host, a WebGL frame with a fresh sort of 300,000 splats took about 3.8 ms.
+Build: `SplatAdaptorGl.ts` is 173 lines, and the GLSL twin of the vertex and fragment stages in `splatBits.ts` about 70: the integer textures, a texel fetch for each read, the half floats unpacked by hand and the colour's bytes shifted out. The CPU sort reads the same `fillSortParams` as the GPU and is a single stable counting sort over the 16-bit keys. Both backends draw the same picture to within 1.2% of pixels, by at most 13 steps of 255, at 300,000 splats. On the host, a WebGL frame with a fresh sort of 300,000 splats took about 3.8 ms.
 
-WebGL has no storage buffers, so the splat data and the sorted order are a storage buffer each on WebGPU and a texture each on WebGL, with a second vertex stage that reads them by texel. Grass does the same, `src/extras/grass/GrassDrawGpu.ts` against `src/extras/grass/GrassDrawGl.ts`, and so do the engine's own mesh stores.
+WebGL has no storage buffers, so the splat data and the sorted order are a storage buffer each on WebGPU and a texture each on WebGL, with a second vertex stage that reads them by texel. Grass does the same, `src/extras/grass/GrassAdaptorGpu.ts` against `src/extras/grass/GrassAdaptorGl.ts`, and so do the engine's own mesh stores.
 
 What the example does: one packer writes the same 32 bytes for both, then each backend wraps them its own way. The projection maths is written twice, in WGSL and GLSL.
 
@@ -157,15 +159,11 @@ What would lift it: a fog function the compiler gives a view shader, picked by t
 
 ## 9. State per camera needs a hand-made idle map
 
-Kind: wish. Status: hit.
+Kind: wish. Status: lifted.
 
-Build: smaller than predicted, 12 lines: a frame counter, a stamp on each state in `prepare`, and a `forEach` in `update` that frees states idle for 120 frames, in `SplatDrawGpu.ts`. Checked with a second camera drawing into a render texture through `new MeshPass({ name: 'transparent', camera })`: two states, then one, with the other's buffers destroyed, 120 frames after the pass was taken away.
+Build, before the merge: 12 lines. The sort's outputs were per camera, keyed by the pass's camera data, and the pipe heard nothing when a camera went away. So the adaptor stamped each state with a frame in `prepare` and freed it after 120 idle frames in `update`. The engine's own tool for this, IdleFreeMap, was internal. Checked with a second camera drawing into a render texture: two states, then one, 120 frames after its pass was taken away.
 
-The sort's outputs are per camera, keyed by `PipeDraw.cameraData` as its docs suggest. `DrawPipe` has no call that says a camera went away, so the state has to be freed after some idle frames. The engine's tool for exactly this is `IdleFreeMap`, `src/core/IdleFreeMap.ts`, which is `@internal`. Grass can use it from `src/extras`. An example can't.
-
-What the example does: its own map with a frame stamp, about 25 lines copied in spirit.
-
-What would lift it: export `IdleFreeMap`. It is 54 lines and already the answer the engine gives itself.
+Lifted by the merge. Each pass has a `passUid`, the same every frame, and a pass that goes calls `DrawPipe.releasePass` with it, `src/core/DrawPipe.ts`. `SplatAdaptorGpu.ts` keeps each pass's sort by `passUid` and frees it in `releasePass`, as `src/extras/grass/GrassAdaptorGpu.ts` does. The frame counter and the idle map are gone, and so is IdleFreeMap from the engine. Two passes from one camera now get a sort each, which is also right.
 
 ## 10. A pipe polls its nodes for changes
 
@@ -179,17 +177,13 @@ What would lift it: nothing needed at this size. A pipe with thousands of nodes 
 
 ## 11. A node of your own takes its pipe id after construction
 
-Kind: workaround. Status: hit.
+Kind: workaround. Status: lifted.
 
-Build: `GaussianSplats3D.ts` sets `this.renderPipeId` as the last line of its constructor, and `GaussianSplatPipe.ts` casts in both `attach` and `detach`. It cost one line and one comment. Nothing else came up.
+Build, before the merge: `GaussianSplats3D.ts` set `renderPipeId` as the last line of its constructor, after `super`, because the option was on meshes only. It cost one line and one comment.
 
-`renderPipeId` is an option on `Mesh3DOptions`, `src/scene/Mesh3D.ts`, line 136, but not on `Container3DOptions`, `src/scene/Container3D.ts`, line 192. A node class of your own sets the property in its constructor after `super`. That turns out to be the right order anyway: `super` adds the node to its parent, and setting the id last means the pipe's `attach` sees a finished node.
+Lifted by the merge. `renderPipeId` is an option on `Container3DOptions` and read-only after, `src/scene/Container3D.ts`, so the cloud passes it to `super`. As this entry warned, the view then hands the node to the pipe's `attach` inside `super` when the options give a `parent` in a view's scene, before the subclass has set its own fields. That is harmless here, since `attach` only keeps the node and the pipe reads it from its next `update`. The pipes guide doesn't say it yet, and a pipe that reads its node in `attach` would meet it.
 
-`attach` takes a `Container3D`, `src/core/DrawPipe.ts`, line 131, so the pipe casts to its own node class.
-
-What the example does: sets the id last in the constructor, and casts once in `attach`.
-
-What would lift it: maybe nothing. If the option is added to `Container3DOptions`, the guide should warn that `attach` then runs inside `super`, before the subclass has set its fields.
+`attach` still takes a `Container3D`, `src/core/DrawPipe.ts`, so the pipe casts to its own node class.
 
 ## 12. The pass check is written twice
 
@@ -221,11 +215,11 @@ These follow from blending. No engine change is asked for.
 
 ## 15. Resource users
 
-Kind: nothing needed. Status: expected.
+Kind: nothing needed. Status: lifted.
 
-A material and a geometry tell what draws them when they change, through an internal list. `docs/architecture.md` says a pipe from outside can't join it. The splat pipe draws no material and no `Geometry3D`, so it misses nothing. Its own data lives on its node, which it polls, as in entry 10.
+Before the merge, a material and a geometry told what draws them when they change through an internal list, which a pipe from outside couldn't join. The splat pipe draws no material and no `Geometry3D`, so it missed nothing. Its own data lives on its node, which it polls, as in entry 10.
 
-A pipe from outside that draws a material through `compileMaterialShader` would meet this, and it should be logged by whichever example does.
+Since the merge, the list is public: `material.users` takes a `MaterialUser` and `geometry.users` a `GeometryUser`, and the pipes guide shows a pipe joining both. A pipe that draws a material through `compilePassShader` adds itself there. The splat pipe still draws neither.
 
 ## 16. The draw itself
 

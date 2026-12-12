@@ -1,7 +1,6 @@
 import { BindGroup, Color, definedProps, Matrix, NOOP, State, Texture, warn } from 'pixi.js';
 import type { BufferResource, ColorSource, TextureDestroyOptions, TextureSource, Topology, TypeOrBool } from 'pixi.js';
 
-import { textureSetId } from '../core/batcher/textureSetId';
 import { passBitRegistry } from '../core/render-passes/passBitRegistry';
 import { RenderPassBit } from '../core/render-passes/RenderPass';
 import { materialLayoutBit } from '../core/shader/bits/materialBindingsBit';
@@ -23,6 +22,7 @@ import type { MaterialData } from './utils/createMaterialDataClass';
 import { getOrCreateMaterialTexturesClass } from './utils/createMaterialTexturesClass';
 import type { MaterialTextures } from './utils/createMaterialTexturesClass';
 import { refreshBindGroup } from './utils/refreshBindGroup';
+import { textureSetId } from './utils/textureSetId';
 import { collectTextureNames } from './utils/validateMaterialTextureSlots';
 
 /** @internal */
@@ -433,14 +433,32 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 const BASE_OWNED_FIELDS = new Set(['baseColor', 'displayBaseColor', 'alphaCutoff', 'uvTransformRow0', 'uvOffset']);
 
 /**
- * What draws a material and hears when it changes: a mesh, or a pipe such as `GrassPipe`
- * @internal
+ * Something that draws a material and hears when it changes, such as a pipe of your own
+ *
+ * Join the material's {@link BaseMaterial3D#users | users} with `material.users.add(this)` when you start drawing it,
+ * such as in your pipe's `init`, and leave with `material.users.remove(this)` when you stop, such as in its `unload`.
+ * {@link GrassPipe} is one: it drops its shaders when the material's shader changes, and picks its own passes.
+ * @category materials
+ * @advanced
  */
 export interface MaterialUser {
-  /** Its place in the material's `_users`; -1 while it's in none */
-  _materialUserIndex: number;
-  /** `'descriptor'`: what the material's shader is made of changed; `'passes'`: the material left a pass */
-  _onMaterialChanged(change: 'descriptor' | 'passes'): void;
+  /**
+   * Its place in the material's `users`; -1 or unset while it's in none, so one user hears one material at a time
+   * @internal
+   */
+  _materialUserIndex?: number;
+  /**
+   * Called when what the material's shader is made of changes, such as its `alphaMode`, a texture it gains or loses,
+   * or {@link BaseMaterial3D#enablePass}. Drop the shaders you compiled for the material, and compile them again on
+   * your next draw.
+   */
+  onMaterialShaderChanged(): void;
+  /**
+   * Called when {@link BaseMaterial3D#disablePass} takes the material out of a pass, so stop drawing it there. A pipe
+   * that picks its own passes, as {@link GrassPipe} does from its `castShadow`, leaves the body empty: the material's
+   * `enablePass` and `disablePass` don't change where that pipe draws.
+   */
+  onMaterialPassesChanged(): void;
 }
 
 /**
@@ -594,17 +612,22 @@ export class BaseMaterial3D<
   public _passBit: number = RenderPassBit.OPAQUE;
 
   /**
-   * What draws this material and hears when it changes: the meshes the mesh pipe holds, and `GrassPipe` from its `init`
-   * to its `unload`; batch slots aren't listed
-   * @internal
+   * What draws this material and hears when it changes; see {@link MaterialUser}
+   *
+   * A pipe of your own joins with `material.users.add(this)` when it starts drawing the material, such as in its
+   * `init`, and leaves with `material.users.remove(this)` when it stops. The view's mesh pipe lists the meshes it holds;
+   * batch slots aren't listed.
+   * @advanced
    */
-  public readonly _users = new UnstableList<MaterialUser>('_materialUserIndex');
+  public readonly users = new UnstableList<MaterialUser>('_materialUserIndex');
 
   /**
-   * First texel of the material's place in its store, `-1` while it has none
-   * @internal
+   * The material's row in its {@link MaterialDataStoreBuffer}: the first texel of its data in the store's texture, or
+   * `-1` while it's in no store. The store sets it, so read it and don't write it
+   * @readonly
+   * @advanced
    */
-  public _materialIndex = -1;
+  public materialIndex = -1;
 
   /** @internal */
   public _lastTextureDirtyId = -1;
@@ -929,7 +952,9 @@ export class BaseMaterial3D<
       const queue = this._uploadQueue;
       if (!queue) {
         throw new Error(
-          '[BaseMaterial3D] _getBindGroup on a material no store has registered; a mesh drawing it registers it first',
+          `[BaseMaterial3D] ${this.constructor.name} is in no material store, so it has no row to bind. A mesh ` +
+            'registers its material, and so does `renderer.material3d.compilePassShader`; otherwise call ' +
+            '`renderer.material3d.materialStoreBuffer.register(material)` before binding it.',
         );
       }
       const binding = textures.length * 2;
@@ -1140,14 +1165,14 @@ export class BaseMaterial3D<
     const bit = passBitRegistry.get(name);
     if (bit === undefined || (this._passBit & bit) === 0) return;
     this._passBit &= ~bit;
-    const users = this._users.items;
-    for (let i = 0; i < users.length; i++) users[i]._onMaterialChanged('passes');
+    const users = this.users.items;
+    for (let i = 0; i < users.length; i++) users[i].onMaterialPassesChanged();
   }
 
   private _markDescriptorDirty(): void {
     this._descriptorDirtyId++;
-    const users = this._users.items;
-    for (let i = 0; i < users.length; i++) users[i]._onMaterialChanged('descriptor');
+    const users = this.users.items;
+    for (let i = 0; i < users.length; i++) users[i].onMaterialShaderChanged();
   }
 
   /**
@@ -1641,7 +1666,7 @@ export class BaseMaterial3D<
     this._uploadQueue = null;
     this._storeQueued = false;
     // oxlint-disable-next-line pixijs-3d/destroy-release -- a user still drawing the destroyed material removes itself from this list when it detaches, swaps material or unloads, and clear() resets its index so that remove is a no-op
-    this._users.clear();
+    this.users.clear();
     this._uniformResource?.destroy(false);
     this._uniformResource = null;
 

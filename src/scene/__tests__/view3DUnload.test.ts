@@ -3,17 +3,17 @@ import { CanvasSource, Texture } from 'pixi.js';
 import type { Application, BindGroup, Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import { MERGE_THRESHOLD } from '~/core/batcher/batchConstants';
-import type { DrawCommandList } from '~/core/batcher/DrawCommandList';
-import type { Mesh3DBatch } from '~/core/batcher/Mesh3DBatch';
 import { getCameraData } from '~/core/CameraData';
-import type { CullResult } from '~/core/render-passes/CullResult';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Geometry3D } from '~/geometry/Geometry3D';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
 import { Matrix4 } from '~/math/matrix/Matrix4';
+import { MERGE_THRESHOLD } from '~/pipes/mesh/batch/batchConstants';
+import type { Mesh3DBatch } from '~/pipes/mesh/batch/Mesh3DBatch';
+import type { DrawCommandList } from '~/pipes/mesh/draw/DrawCommandList';
+import type { CullResult } from '~/pipes/mesh/gpu/CullResult';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import { DirectionalLight } from '~/scene/lights/DirectionalLight';
 import { Mesh3D } from '~/scene/Mesh3D';
@@ -64,7 +64,7 @@ const pipeGroupOf = new WeakMap<View3DGlobalData, BindGroup>();
 function globalData(view3d: View3D, uid: number): View3DGlobalData {
   const data: View3DGlobalData | null = view3d._gpuData[uid] ?? null;
   expect(data).not.toBeNull();
-  pipeGroupOf.set(data, view3d._meshPipe.backend!.bindGroup);
+  pipeGroupOf.set(data, view3d._meshPipe.adaptor!.bindGroup);
   return data;
 }
 

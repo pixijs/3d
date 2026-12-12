@@ -38,7 +38,7 @@ const SITE_CODE = [DOCS, 'examples/tutorials/**'];
  */
 const crossBackendImports = (other: 'gl' | 'gpu'): { regex: string; message: string } => ({
   regex: relativeImportOf(other),
-  message: 'core/gl and core/gpu never import each other; shared code for both lives outside them.',
+  message: 'A gl folder and a gpu folder never import each other; shared code for both lives outside them.',
 });
 
 export default defineConfig({
@@ -199,14 +199,14 @@ export default defineConfig({
       },
     },
     {
-      files: ['src/core/gl/**/*.ts'],
+      files: ['src/**/gl/**/*.ts'],
       excludeFiles: ['**/*.test.ts', '**/__tests__/**'],
       rules: {
         'no-restricted-imports': ['error', { patterns: [crossBackendImports('gpu'), EXTRAS_IMPORTS] }],
       },
     },
     {
-      files: ['src/core/gpu/**/*.ts'],
+      files: ['src/**/gpu/**/*.ts'],
       excludeFiles: ['**/*.test.ts', '**/__tests__/**'],
       rules: {
         'no-restricted-imports': ['error', { patterns: [crossBackendImports('gl'), EXTRAS_IMPORTS] }],

@@ -3,13 +3,13 @@ import { CanvasSource, Texture } from 'pixi.js';
 import type { Application, Buffer, Renderer, TextureSource } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import type { DrawCommandCapture } from '~/core/batcher/DrawCommandCapture';
-import type { DrawCommandList } from '~/core/batcher/DrawCommandList';
-import type { DrawList } from '~/core/render-passes/DrawList';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Geometry3D } from '~/geometry/Geometry3D';
 import { Material3D } from '~/materials/pbr/Material3D';
+import type { DrawCommandCapture } from '~/pipes/mesh/draw/DrawCommandCapture';
+import type { DrawCommandList } from '~/pipes/mesh/draw/DrawCommandList';
+import type { DrawList } from '~/pipes/mesh/draw/DrawList';
 import { DirectionalLight } from '~/scene/lights/DirectionalLight';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
