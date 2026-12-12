@@ -25,6 +25,14 @@ export class View3DGCRegistry {
     }
   };
 
+  /** Shadow maps start empty after a context restore, and a light with `update: 'manual'` would leave them so */
+  public refreshShadows(): void {
+    const views = this._managedViews.items;
+    for (const uid in views) {
+      for (const light of views[uid]?.lights ?? []) light.refreshShadows();
+    }
+  }
+
   /** Enrols the View; does nothing for one already enrolled */
   public track(view3d: View3D): void {
     this._managedViews.add(view3d);
