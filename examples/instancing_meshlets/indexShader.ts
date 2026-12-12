@@ -1,15 +1,17 @@
 /**
- * The indexed draw's two extra dispatches, which run after the cull in its compute pass and turn each pass's
- * visible list into an index buffer, so each material draws its meshlets as one indexed draw, as a mesh draws
+ * The indexed draw's extra dispatches, which run after the cull in its compute pass and turn each pass's visible
+ * list into an index buffer, so each material draws its meshlets as one indexed draw, as a mesh draws
  *
  * 1. `sizeIndices`, one thread. Each material's meshlets claim the next run of the index buffer while it has room;
  *    the rest stay in the visible list and draw the old way, so a camera that sees more than the buffer holds still
  *    draws everything. It writes both draws' args and the expand's workgroup count.
- * 2. `expandMeshlets`, a workgroup per meshlet in the index buffer, a thread per triangle. Each corner becomes the
- *    mesh's row in the high 14 bits and the vertex's number in the low 18, so the vertex stage reads the row and the
- *    vertex straight from the index, and a vertex shared by two corners is one index. With `cull.flags.w` set, a
- *    triangle that faces away from the eye, or along an orthographic camera's way of looking, is left out, as the
- *    rasterizer would drop it; the meshlet's survivors claim their place in its material's run with one `atomicAdd`.
+ * 2. One of two expands, a workgroup per meshlet in the index buffer. Each index is the mesh's row in the high 14
+ *    bits and the vertex's number in the low 18, so the vertex stage reads both straight from it.
+ *    - `expandFast` copies every triangle, a thread each, with no atomics: a meshlet's place is its number.
+ *    - `expandCulled`, when `cull.flags.w` is set, first moves the meshlet's 64 vertices to the screen, a thread
+ *      each, into memory the workgroup shares, so a vertex six triangles use is moved once. Then a thread per
+ *      triangle drops what the rasterizer would: a triangle that faces away, sits off screen or covers no sample.
+ *      The survivors keep their order and claim their place in the material's run with one `atomicAdd`.
  *
  * WebGPU binds at most 128 MiB of storage at once on pixi's device, so the buffer is written through two bindings,
  * the first 128 MiB and the rest, which holds 349,525 meshlets in the 256 MiB a buffer can take.
@@ -17,16 +19,17 @@
 
 import { MESHLET_CORNERS, MESHLET_STRIDE, MESHLET_TRIANGLES, MESHLET_VERTICES } from './buildMeshlets';
 import { CULL_STRUCT } from './cullShader';
+import { EXPAND_CULLED_WGSL } from './expandCulled';
 import { MESH_ROW_SHIFT, MESHLET_MASK } from './meshletBits';
 
 /**
- * Words a material's args take: `drawIndexedIndirect`'s five, whose index count the expand adds to, then
+ * Words a material's args take: `drawIndexedIndirect`'s five, whose index count the culled expand adds to, then
  * `drawIndirect`'s four for what didn't fit
  */
 export const SPLIT_WORDS = 9;
 /** Byte offset of the second draw's args within a material's */
 export const OVERFLOW_OFFSET = 20;
-/** Words after the materials' args: the buffer's room in meshlets, then the meshlets that claimed it */
+/** Words after the materials' args: the buffer's room in meshlets, the meshlets that claimed it, its room in indices */
 export const SPLIT_TAIL_WORDS = 4;
 /** Bytes of the expand's three workgroup counts */
 export const EXPAND_ARGS_BYTES = 16;
@@ -62,22 +65,33 @@ struct MeshRow { world: mat4x4<f32>, info: vec4<f32> };
 var<workgroup> claimedTotal: u32;
 /** The meshlet's material, the start of that material's run in meshlets, and its item in the visible list */
 var<workgroup> meshlet: vec3<u32>;
-var<workgroup> keptCount: atomic<u32>;
-var<workgroup> keptBase: u32;
+/** The meshlet's world to clip matrix, then each of its vertices in clip space and its number in the geometry */
+var<workgroup> sharedMvp: mat4x4<f32>;
+var<workgroup> sharedClip: array<vec4<f32>, ${MESHLET_VERTICES}>;
+var<workgroup> sharedVert: array<u32, ${MESHLET_VERTICES}>;
+/** A bit per triangle kept, then the two masks, the count kept and where the meshlet's indices start */
+var<workgroup> maskLo: atomic<u32>;
+var<workgroup> maskHi: atomic<u32>;
+var<workgroup> keptInfo: vec4<u32>;
+/** The meshlet's indices, gathered here so each thread writes the buffer side by side with the next */
+var<workgroup> outIdx: array<u32, ${MESHLET_CORNERS}>;
 
 @compute @workgroup_size(1)
 fn sizeIndices() {
   let materials = arrayLength(&drawArgs);
   let tail = materials * SPLIT_WORDS;
   let room = splitsOut[tail];
+  let cullTris = cull.flags.w != 0u;
+  // A culled shadow map that draws every material at once claims every meshlet, past the room too: what the cull
+  // leaves of them is far fewer indices. A meshlet whose survivors still find no room is left out.
+  let oneDrawCull = cullTris && cull.flags.y == 1u;
   var claimed = 0u;
-
   for (var d = 0u; d < materials; d = d + 1u) {
     let args = drawArgs[d];
-    let kept = min(args.y, room - claimed);
+    let left = select(0u, room - claimed, claimed < room);
+    let kept = select(min(args.y, left), args.y, oneDrawCull);
     let at = d * SPLIT_WORDS;
-
-    splitsOut[at] = 0u;
+    splitsOut[at] = select(kept * CORNERS, 0u, cullTris);
     splitsOut[at + 1u] = 1u;
     splitsOut[at + 2u] = claimed * CORNERS;
     splitsOut[at + 3u] = 0u;
@@ -89,6 +103,7 @@ fn sizeIndices() {
     claimed += kept;
   }
   splitsOut[tail + 1u] = claimed;
+  splitsOut[tail + 2u] = room * CORNERS;
   expandArgs = vec4<u32>(min(claimed, MAX_WORKGROUPS), 1u, 1u, 0u);
 }
 
@@ -97,102 +112,73 @@ fn writeIndex(at: u32, index: u32) {
   if (at < low) { indicesLow[at] = index; } else { indicesHigh[at - low] = index; }
 }
 
-/** The meshlet's run in the index buffer starts at its material's first index, in meshlets */
-fn runStart(d: u32) -> u32 {
-  return atomicLoad(&splits[d * SPLIT_WORDS + 2u]) / CORNERS;
-}
+/** The run in the index buffer of a material's meshlets starts at its first index, in meshlets */
+fn runStart(d: u32) -> u32 { return atomicLoad(&splits[d * SPLIT_WORDS + 2u]) / CORNERS; }
 
-/** Whether the triangle shows its front to the camera, with the corners moved into the world */
-fn facesCamera(world: mat4x4<f32>, a: u32, b: u32, c: u32) -> bool {
-  let p0 = (world * vec4<f32>(vertices[a].xyz, 1.0)).xyz;
-  let p1 = (world * vec4<f32>(vertices[b].xyz, 1.0)).xyz;
-  let p2 = (world * vec4<f32>(vertices[c].xyz, 1.0)).xyz;
-  let toCamera = select(cull.eye.xyz - p0, -cull.eye.xyz, cull.flags.w == 2u);
-  return dot(cross(p1 - p0, p2 - p0), toCamera) > 0.0;
+/** Meshlet k's material, the last whose run starts at or before k, that run's start, and its item */
+fn findMeshlet(k: u32, materials: u32) -> vec3<u32> {
+  if (cull.flags.y == 1u) { return vec3<u32>(0u, 0u, visible[drawArgs[0u].w + k]); }
+  var d = 0u;
+  while (d + 1u < materials && runStart(d + 1u) <= k) { d = d + 1u; }
+  let start = runStart(d);
+  return vec3<u32>(d, start, visible[drawArgs[d].w + k - start]);
 }
 
 @compute @workgroup_size(${MESHLET_TRIANGLES})
-fn expandMeshlets(@builtin(workgroup_id) group: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>,
-                  @builtin(local_invocation_index) lane: u32) {
+fn expandFast(@builtin(workgroup_id) group: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>,
+              @builtin(local_invocation_index) lane: u32) {
   let materials = arrayLength(&drawArgs);
-
-  // Read through the workgroup, so the loop holding the barriers is uniform.
   if (lane == 0u) { claimedTotal = atomicLoad(&splits[materials * SPLIT_WORDS + 1u]); }
   let total = workgroupUniformLoad(&claimedTotal);
-
   for (var k = group.x; k < total; k = k + groups.x) {
-    // Lane 0 finds the material whose run holds k, the last whose run starts at or before it, for every lane: the
-    // run starts sit among atomics, and an atomic load is a trip past the cache.
-    if (lane == 0u) {
-      var d = 0u;
-      while (d + 1u < materials && runStart(d + 1u) <= k) { d = d + 1u; }
-      let start = runStart(d);
-
-      meshlet = vec3<u32>(d, start, visible[drawArgs[d].w + k - start]);
-      atomicStore(&keptCount, 0u);
-    }
+    workgroupBarrier();
+    // Lane 0 finds the meshlet for every lane: the run starts sit among atomics, a trip past the cache each.
+    if (lane == 0u) { meshlet = findMeshlet(k, materials); }
     let found = workgroupUniformLoad(&meshlet);
-    let row = found.z >> MESH_ROW_SHIFT;
+    let high = (found.z >> MESH_ROW_SHIFT) << MESH_ROW_SHIFT;
     let base = (found.z & MESHLET_MASK) * MESHLET_STRIDE;
     let tri = meshletData[base + MESHLET_VERTICES + lane];
-    let live = (tri >> 24u) != 0u;
-    let a = meshletData[base + (tri & 0xffu)];
-    let b = meshletData[base + ((tri >> 8u) & 0xffu)];
-    let c = meshletData[base + ((tri >> 16u) & 0xffu)];
-    let keep = live && (cull.flags.w == 0u || facesCamera(meshes[row].world, a, b, c));
-
-    var slot = 0u;
-    if (keep) { slot = atomicAdd(&keptCount, 1u); }
+    let o = lane * 3u;
+    outIdx[o] = high | meshletData[base + (tri & 0xffu)];
+    outIdx[o + 1u] = high | meshletData[base + ((tri >> 8u) & 0xffu)];
+    outIdx[o + 2u] = high | meshletData[base + ((tri >> 16u) & 0xffu)];
     workgroupBarrier();
-    if (lane == 0u) { keptBase = atomicAdd(&splits[found.x * SPLIT_WORDS], atomicLoad(&keptCount) * 3u); }
-
-    let at = found.y * CORNERS + workgroupUniformLoad(&keptBase) + slot * 3u;
-    let high = row << MESH_ROW_SHIFT;
-
-    if (keep) {
-      writeIndex(at, high | a);
-      writeIndex(at + 1u, high | b);
-      writeIndex(at + 2u, high | c);
-    }
+    let baseOut = k * CORNERS;
+    writeIndex(baseOut + lane, outIdx[lane]);
+    writeIndex(baseOut + 64u + lane, outIdx[64u + lane]);
+    writeIndex(baseOut + 128u + lane, outIdx[128u + lane]);
   }
 }
+
+${EXPAND_CULLED_WGSL}
 `;
 
-/** The two pipelines, each with its own layout: the second's workgroup count is what the first writes */
+/** The three pipelines, of which a cull runs the first and one expand, and their two layouts */
 export interface IndexPipelines {
   sizeIndices: GPUComputePipeline;
-  expandMeshlets: GPUComputePipeline;
-  /** Group 0 of `sizeIndices`: the draw args, read, then the split args and the expand's args, written */
+  expandFast: GPUComputePipeline;
+  expandCulled: GPUComputePipeline;
+  /** Group 0 of `sizeIndices`: the draw args, read; the split args and the expand's args, written; the cull's inputs */
   size: GPUBindGroupLayout;
   /**
-   * Group 0 of `expandMeshlets`: the draw args; the cull's inputs; the split args, whose index counts it adds to; the
-   * visible list, the corners, the mesh rows and the vertices; then the index buffer's two halves, written
+   * Group 0 of both expands: the draw args; the cull's inputs; the split args, whose index counts the culled expand
+   * adds to; the visible list, the meshlets, the mesh rows and the vertices; then the index buffer's two halves
    */
   expand: GPUBindGroupLayout;
 }
 
 export function createIndexPipelines(device: GPUDevice): IndexPipelines {
   const module = device.createShaderModule({ code: INDEX_WGSL, label: 'meshlet_index' });
-  const layout = (types: [number, GPUBufferBindingType][]) =>
+  const read: GPUBufferBindingType = 'read-only-storage';
+  const layout = (bindings: number[], types: GPUBufferBindingType[]) =>
     device.createBindGroupLayout({
-      entries: types.map(([binding, type]) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } })),
+      entries: types.map((type, i) => ({ binding: bindings[i], visibility: GPUShaderStage.COMPUTE, buffer: { type } })),
     });
-  const size = layout([
-    [0, 'read-only-storage'],
-    [1, 'storage'],
-    [2, 'storage'],
-  ]);
-  const expand = layout([
-    [0, 'read-only-storage'],
-    [3, 'uniform'],
-    [4, 'storage'],
-    [5, 'read-only-storage'],
-    [6, 'read-only-storage'],
-    [7, 'read-only-storage'],
-    [8, 'read-only-storage'],
-    [9, 'storage'],
-    [10, 'storage'],
-  ]);
+  const size = layout([0, 1, 2, 3], [read, 'storage', 'storage', 'uniform']);
+  const expand = layout(
+    [0, 3, 4, 5, 6, 7, 8, 9, 10],
+    [read, 'uniform', 'storage', read, read, read, read, 'storage', 'storage'],
+  );
   const pipeline = (group: GPUBindGroupLayout, entryPoint: string) =>
     device.createComputePipeline({
       layout: device.createPipelineLayout({ bindGroupLayouts: [group] }),
@@ -202,7 +188,8 @@ export function createIndexPipelines(device: GPUDevice): IndexPipelines {
 
   return {
     sizeIndices: pipeline(size, 'sizeIndices'),
-    expandMeshlets: pipeline(expand, 'expandMeshlets'),
+    expandFast: pipeline(expand, 'expandFast'),
+    expandCulled: pipeline(expand, 'expandCulled'),
     size,
     expand,
   };

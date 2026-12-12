@@ -58,7 +58,8 @@ the same levels picked in JavaScript; the picture doesn't change.
   the picture, only the frame time (Measured, below).
 - The `cull` folder: `freeze cull` pins the cull to what the camera sees now, so orbit away to see what it kept;
   `cone cull` turns the facing test off and on; `shadow cone` runs it in the shadow map too; `triangle cull` drops each
-  triangle that faces away before it reaches the index buffer.
+  triangle the rasterizer would, one that faces away, sits off screen or covers no sample, before it reaches the index
+  buffer.
 - The `drawn` folder counts the meshlets and triangles the cull kept, of all in the scene at full detail, and the
   pipe's draw calls a frame. The triangles are the kept meshlets' own, before `triangle cull`.
 - On WebGL the view has no meshlet pipe: the stones are drawn as meshes and the meshlet rows are greyed out.
@@ -94,7 +95,8 @@ they are read as ratios, each taken within a block, where both arms run side by 
 
 What the pipe can do about the gap today, each a property of `MeshletPipe` and an arm of
 `bench/meshlet-draws.bench.ts` against the meshlet path above and the mesh path. `indexed` and `shadowCone` together
-are the example's default; `cornerVertices` and `triangleCull` are off. Same machine and settings, the median of four
+were the example's default when these were measured; `triangleCull` has joined them since, and `cornerVertices` is
+off. Same machine and settings, the median of four
 blocks, from session `2026-12-08T10-00-23-519-meshlet-draws-chrome-f17a`. The machine was busy, but the canary, a fixed
 draw timed between blocks, held within 7% of its quiet time, so the ratios, each taken within a block, are the numbers
 to read.
@@ -131,15 +133,14 @@ Every arm at the opening view, levels, in the same session:
   draw reads a corner's vertex with no corner list between. One read fewer a corner is worth nothing measurable, with
   the shadow map or without (0.96 to 1.02), so the chain of reads wasn't the instance draw's cost (`ENGINE-LOG.md`,
   entry 27).
-- `triangleCull`: with `indexed`, the expand tests each triangle's facing, against the eye or along a sun's direction,
-  and leaves out of the index buffer what faces away, as the rasterizer would drop it: fewer indices to write, fewer
-  vertices to shade. It applies only where every draw of the pass shows front faces only. Off, because no steady
-  session has measured it. The first put it at 0.85 to 0.88 of the indexed frame, but also put the shadow cone at 1.11
-  to 1.17 against 0.90 to 0.97 before, while its canary drifted to three times its quiet time. The second
-  (`2026-12-08T11-07-58-382-meshlet-draws-chrome-7366`) had its canary at 1.3 to 3 times its quiet time throughout, and
-  put the indexed draw at 0.64 to 0.97 of the meshlet path, a ratio two steadier sessions put at 0.62 to 0.71. Noise
-  that size hides a gain of a tenth. `benchy bench/meshlet-draws.bench.ts --blocks 4 --quick` on a quiet machine
-  settles it.
+- `triangleCull`: with `indexed`, the expand leaves out of the index buffer each triangle the rasterizer would drop,
+  so its vertices are never shaded and its indices never written. The first version tested facing alone, a triangle
+  at a time in the world, and no steady session could measure it. The one in `expandCulled.ts` moves each meshlet's 64
+  vertices to the screen once, into memory its workgroup shares, and drops a triangle that faces away, sits off screen
+  or falls between sample centres; in the shadow map, where most triangles are smaller than a texel, that is most of
+  them. It applies only where every draw of the pass shows front faces only. On by default: 0.73 to 0.81 of the
+  default frame before it, 5.15 ms against 6.57 ms, and under the mesh path's 5.43 ms for the first time
+  (`2026-12-12T22-17-08-161-meshlet-wins-chrome-bf5d`, `bench/meshlet-wins.bench.ts`, four blocks on a busy machine).
 - The triangle cull's first expand read each material's run start, which sits among the atomics it adds to, in every
   thread. That took the indexed frame from 0.65 to 1.14 of the meshlet frame, the indexed path's whole gain and more;
   one thread a meshlet reads it now, and the indexed frame is back at 0.62 to 0.71.
@@ -152,8 +153,8 @@ Every arm at the opening view, levels, in the same session:
   `MeshletDraws`.
 - `MeshletDraws.ts`: one draw per material, indexed or not, the shaders each pass compiles, and a `MaterialUser` per
   material that drops them.
-- `indexShader.ts`: the indexed draw's two dispatches, which fill each pass's index buffer from its visible list,
-  less the triangles facing away with `triangleCull`.
+- `indexShader.ts`: the indexed draw's dispatches, which fill each pass's index buffer from its visible list.
+- `expandCulled.ts`: the expand `triangleCull` runs, which leaves out each triangle the rasterizer would drop.
 - `MeshletStore.ts`: a row per mesh, each mesh's sphere and its levels' meshlets, the casters' box; copies each mesh's
   transform every frame.
 - `MeshletGeometries.ts`: every geometry's vertices, corners and meshlet bounds, at every level, once each, in three

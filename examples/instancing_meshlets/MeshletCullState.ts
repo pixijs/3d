@@ -209,6 +209,7 @@ export class MeshletCullState {
         [0, drawArgs],
         [1, splits],
         [2, expandArgs],
+        [3, inputs],
       ]),
     });
     this.expandGroup = device.createBindGroup({

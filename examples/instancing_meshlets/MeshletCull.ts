@@ -47,10 +47,10 @@ export class MeshletCull {
   /** A copy of the main camera's draw args the CPU can map; one read in flight at a time */
   private _readback: GPUBuffer | null = null;
   private _reading = false;
-  /** One cull's inputs, refilled per pass: the planes and eyes as floats, the flags as `u32`s */
+  /** One cull's inputs, refilled per pass: the planes, eyes, matrix and viewport as floats, the flags as `u32`s */
   private readonly _inputs = new ArrayBuffer(CULL_BYTES);
   private readonly _floats = new Float32Array(this._inputs);
-  private readonly _flags = new Uint32Array(this._inputs, CULL_BYTES - 16, 4);
+  private readonly _flags = new Uint32Array(this._inputs, 128, 4);
   /** The view camera's eye on the last frame it culled against its own frustum, for a frustum swapped in to freeze it */
   private readonly _liveEye = new Float32Array(3);
 
@@ -111,7 +111,7 @@ export class MeshletCull {
       pass.setPipeline(indexPipelines.sizeIndices);
       pass.dispatchWorkgroups(1);
       pass.setBindGroup(0, state.expandGroup);
-      pass.setPipeline(indexPipelines.expandMeshlets);
+      pass.setPipeline(flags & CullFlag.TRIANGLES ? indexPipelines.expandCulled : indexPipelines.expandFast);
       pass.dispatchWorkgroupsIndirect(renderer.buffer.getGPUBuffer(state.expandArgs!), 0);
     }
     pass.end();
@@ -145,7 +145,10 @@ export class MeshletCull {
     this._indexPipelines = null;
   }
 
-  /** The camera's planes and eye, the view camera's eye and scale for the levels, then the flags, as `Cull` declares */
+  /**
+   * The camera's planes and eye, the view camera's eye and scale for the levels, the flags, then the camera's matrix
+   * and its target's size, as `Cull` declares
+   */
   private _fillInputs(options: PipeDrawOptions, session: RenderSession, flags: number, detail: number): void {
     const floats = this._floats;
     const view = session.view3d;
@@ -182,10 +185,17 @@ export class MeshletCull {
     }
     floats.set(live, 28);
     floats[31] = detail > 0 ? view.height / (2 * Math.tan((camera.fov * DEG_TO_RAD) / 2)) / detail : 0;
+    const shadow = options.passBit === RenderPassBit.SHADOW;
+
     this._flags[0] = flags & CullFlag.FACING ? (orthographic ? 2 : 1) : 0;
     this._flags[1] = flags & CullFlag.ONE_DRAW ? 1 : 0;
-    this._flags[2] = options.passBit === RenderPassBit.SHADOW ? 1 : 0;
-    this._flags[3] = flags & CullFlag.TRIANGLES ? (orthographic ? 2 : 1) : 0;
+    this._flags[2] = shadow ? 1 : 0;
+    this._flags[3] = flags & CullFlag.TRIANGLES ? (shadow && orthographic ? 2 : 1) : 0;
+    floats.set(options.cameraData.viewProjection.elements, 36);
+    floats[52] = shadow ? options.cameraData.frameSize.x : session.viewport.width;
+    floats[53] = shadow ? options.cameraData.frameSize.y : session.viewport.height;
+    floats[54] = shadow ? 1 : session.defaultTarget.colorTexture.source.antialias ? 4 : 1;
+    floats[55] = options.cameraData.projection.elements[5] < 0 ? -1 : 1;
   }
 
   /** Maps the copy; `_onMapped` sums it. A buffer destroyed meanwhile rejects, and the read is let go */

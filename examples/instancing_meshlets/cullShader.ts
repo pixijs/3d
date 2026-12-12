@@ -18,8 +18,8 @@ import { MESH_ROW_SHIFT, MESHLET_MASK } from './meshletBits';
 export const WORKGROUP_SIZE = 64;
 /** Levels a mesh can draw at; a geometry with fewer repeats its coarsest */
 export const LEVEL_COUNT = 4;
-/** Bytes of the cull's inputs: six planes, the eye, the level eye, then the flags, a `vec4` each */
-export const CULL_BYTES = 144;
+/** Bytes of the cull's inputs: six planes, eye, lodEye, flags, viewProj and viewport */
+export const CULL_BYTES = 224;
 
 /**
  * `cull.eye` is the camera's eye, or for an orthographic camera the way it looks. `cull.lodEye` is the view camera's
@@ -27,11 +27,21 @@ export const CULL_BYTES = 144;
  * over `2 tan(fov / 2)`, over `detail`: a sphere's radius times it over its distance is its size on screen against
  * `detail`. A `w` of 0 draws every mesh at level 0. `cull.flags` holds the facing test, 0 for none, 1 from the eye and
  * 2 along the way the camera looks; then 1 when every survivor goes in the first draw; 1 in a shadow pass; and the
- * index buffer's facing test a triangle, which `indexShader.ts` runs, 0, 1 or 2 as the first. The index dispatches
- * read the struct too
+ * index buffer's triangle cull, which `expandCulled.ts` runs: 0 for none, 2 in an orthographic shadow map, which
+ * keeps what is nearer than its near plane, and 1 otherwise. `cull.viewProj` is the camera's world to clip matrix, as
+ * its draws use it. `cull.viewport` is its target's size in pixels, the samples a pixel has along each axis, and -1
+ * where the projection flips y, so a front face winds the other way on screen. The index dispatches read the struct
+ * too
  */
 export const CULL_STRUCT = /* wgsl */ `
-struct Cull { planes: array<vec4<f32>, 6>, eye: vec4<f32>, lodEye: vec4<f32>, flags: vec4<u32> };`;
+struct Cull {
+  planes: array<vec4<f32>, 6>,
+  eye: vec4<f32>,
+  lodEye: vec4<f32>,
+  flags: vec4<u32>,
+  viewProj: mat4x4<f32>,
+  viewport: vec4<f32>,
+};`;
 
 const CULL_WGSL = /* wgsl */ `
 const MESH_ROW_SHIFT: u32 = ${MESH_ROW_SHIFT}u;

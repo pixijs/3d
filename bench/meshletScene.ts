@@ -29,8 +29,8 @@ export type MeshletKnobs = {
    * What the arm changes, its parts joined with `+`: `'none'`; `'unindexed'`, each finest mesh geometry with its
    * index buffer expanded away; `'no-cone'`, no facing test; `'cull-only'`, the cull and no draw; `'indexed'`, the
    * meshlets drawn through the index buffer the cull fills; `'shadow-cone'`, the facing test in the shadow map too;
-   * `'corner-vertices'`, each corner's own copy of its vertex; `'triangles'`, the index buffer's facing test a
-   * triangle
+   * `'corner-vertices'`, each corner's own copy of its vertex; `'triangles'`, the index buffer's
+   * cull of each triangle the rasterizer would drop
    */
   change: string;
 };

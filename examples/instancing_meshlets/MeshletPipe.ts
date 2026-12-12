@@ -43,11 +43,11 @@ export class MeshletPipe implements DrawPipe {
    */
   public shadowCone = true;
   /**
-   * With `indexed`, leaves out of the index buffer each triangle that faces away from the camera, or the sun, as the
-   * rasterizer would drop it: fewer indices to write and read, and fewer triangles to set up. A camera whose draws
-   * show back faces, as a two-sided material's do, keeps every triangle
+   * With `indexed`, leaves out of the index buffer each triangle the rasterizer would drop: one that faces away from
+   * the camera, or the sun, sits off screen, or covers no sample. Fewer indices to write and fewer vertices to shade.
+   * A camera whose draws show back faces, as a two-sided material's do, keeps every triangle
    */
-  public triangleCull = false;
+  public triangleCull = true;
   /**
    * A mesh's radius on screen, in pixels, under which it drops to its next level; each level after takes over at
    * half the size of the one before. 0 draws every mesh at its finest
