@@ -1,4 +1,4 @@
-import { BindGroup, RenderTexture, State, Texture, UniformGroup } from 'pixi.js';
+import { BindGroup, RenderTarget, RenderTexture, State, Texture, UniformGroup } from 'pixi.js';
 import type { WebGPURenderer, WebGLRenderer } from 'pixi.js';
 
 import { fullscreenTriangleGeometry } from '../fullscreenTriangleGeometry';
@@ -66,11 +66,12 @@ export function generateBrdfLut(options: GenerateBrdfLutOptions): Texture {
     source: textureSource,
   });
 
+  const renderTarget = new RenderTarget({ colorTextures: [textureSource] });
   const geometry = fullscreenTriangleGeometry();
 
   const savedBind = renderer.renderTarget.renderTarget ? renderer.renderTarget.getBindState() : null;
 
-  renderer.renderTarget.bind({ target: textureSource, clear: true });
+  renderer.renderTarget.bind({ target: renderTarget, clear: true });
 
   renderer.encoder.draw({
     geometry,
@@ -82,6 +83,7 @@ export function generateBrdfLut(options: GenerateBrdfLutOptions): Texture {
 
   local.destroy();
   shader.destroy();
+  renderTarget.destroy();
 
   return texture;
 }

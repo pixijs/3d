@@ -54,6 +54,11 @@ export class MipChainSystemGpu {
     this._renderer = renderer;
   }
 
+  /** Everything cached belongs to the device that made it */
+  public contextChange(): void {
+    this.destroy();
+  }
+
   public generate(source: TextureSource): void {
     if (source.mipLevelCount <= 1) return;
 

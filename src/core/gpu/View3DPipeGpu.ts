@@ -126,6 +126,8 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
       );
     }
 
+    this._forgetEnvironmentLight();
+    this._managedViews.refreshShadows();
     this.materialStoreBuffer ??= new MaterialDataStoreBuffer({
       alignment: this.renderer.limits.minUniformBufferOffsetAlignment,
       rendererType: this.renderer.type,
@@ -401,6 +403,13 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     this._depthClearShader?.destroy();
     this._depthClearShader = null;
     this._depthClearState = null;
+  }
+
+  /** Pixi has no pixels to upload again for what this pipe rendered, so a new device needs it rendered anew */
+  private _forgetEnvironmentLight(): void {
+    for (const source of this._iblEnvironmentMap.keys()) source.off('destroy', this._onEnvironmentDestroy);
+    this._iblEnvironmentMap.clear();
+    this._brdfLutTexture = undefined;
   }
 
   private _prefilteredEnvironment(env: View3D['environment']): TextureSource {

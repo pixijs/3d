@@ -105,6 +105,8 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
 
   /** Keeps an existing store across a context restore, since materials hold places in it */
   public contextChange(): void {
+    this._forgetEnvironmentLight();
+    this._managedViews.refreshShadows();
     this.materialStoreBuffer ??= new MaterialDataStoreBuffer({
       alignment: this.renderer.limits.minUniformBufferOffsetAlignment,
       rendererType: this.renderer.type,
@@ -314,6 +316,13 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
     this.geometryDataStoreBuffer.destroy();
 
     this._depthClearState = null;
+  }
+
+  /** Pixi has no pixels to upload again for what this pipe rendered, so a new context needs it rendered anew */
+  private _forgetEnvironmentLight(): void {
+    for (const source of this._iblEnvironmentMap.keys()) source.off('destroy', this._onEnvironmentDestroy);
+    this._iblEnvironmentMap.clear();
+    this._brdfLutTexture = undefined;
   }
 
   private _prefilteredEnvironment(env: View3D['environment']): TextureSource {
