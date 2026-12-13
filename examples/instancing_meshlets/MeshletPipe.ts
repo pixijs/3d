@@ -1,41 +1,50 @@
 /**
  * The pipe this example teaches: a `DrawPipe` that draws every `Mesh3D` whose `renderPipeId` is `'meshlets'` as
- * meshlets of 64 triangles, culled on the GPU per pass and pulled from storage buffers with no vertex buffer
+ * clusters of 64 triangles, picked for detail and culled on the GPU per pass, and pulled from storage buffers with no
+ * vertex buffer
  *
- * Each frame the view calls `update` once, then `prepare` and `draw` for each pass: the forward pass and each shadow
- * map. `prepare` picks each mesh's level and culls its meshlets against the pass's camera in a compute pass, and
- * `draw` draws what survived with one indexed draw per material, from the index buffer the cull fills. WebGPU only:
- * the view takes this pipe only there.
- * At most 16,384 meshes and 262,144 meshlets over every geometry and level.
+ * A mesh brings one geometry, with UVs or without, and any material. The pipe builds every level of detail for it
+ * (`clusterDag.ts`), and each frame the view calls `update` once, then `prepare` and `draw` for each pass: the
+ * forward pass and each shadow map. `prepare` picks each cluster's level by its error on the pass's own target and
+ * culls it against the pass's camera in a compute pass, unless the camera and the meshes are as the pass's last cull
+ * left them. `draw` draws what survived with one indexed draw per material, from the index buffer the cull fills.
+ * WebGPU only: the view takes this pipe only there.
  */
 
 import { DrawModeBit, Mesh3D, RenderPassBit } from '@pixi/3d';
 import type { Box, Container3D, DrawPipe, PipeDrawOptions, RenderSession } from '@pixi/3d';
 import type { WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
-import { meshletBits, meshletColorBits, meshletCornerBits, meshletCornerColorBits } from './meshletBits';
-import { CullFlag, MeshletCull } from './MeshletCull';
-import { indexRoom, MeshletCullState } from './MeshletCullState';
+import { clusterDagReady } from './clusterDag';
+import { CullFlag } from './CullInputs';
+import { indexRoom } from './indexPipelines';
+import { MeshletCull } from './MeshletCull';
+import { MeshletCullState } from './MeshletCullState';
 import { MeshletDraws } from './MeshletDraws';
 import type { PassDraws } from './MeshletDraws';
 import { MeshletStore } from './MeshletStore';
-import type { MeshLevels } from './MeshletStore';
 
-/** The main camera's draw args are copied out for the pane once every this many frames */
-const READ_BACK_EVERY = 10;
-
-export interface MeshletPipeOptions {
-  /** Each geometry's coarser levels; a mesh keeps its finest geometry, and the cull picks the level it draws */
-  levels?: MeshLevels;
-}
+/** Clusters a pass's index buffer has room for at first and at least; it follows what the pass turns out to draw */
+const FIRST_INDEX_ROOM = 16384;
 
 export class MeshletPipe implements DrawPipe {
+  /** Resolves once the pipe can build a geometry's clusters; await it before the first frame draws a mesh */
+  public static readonly ready: Promise<void> = clusterDagReady;
+
   public readonly id = 'meshlets';
   public readonly modes = DrawModeBit.SHADED | DrawModeBit.DEPTH;
 
   /** The meshes, their geometries and their materials, as the GPU reads them */
-  public readonly store: MeshletStore;
-  /** Drops meshlets whose every triangle faces away from the eye; shadow maps take it only with `shadowCone` */
+  public readonly store = new MeshletStore();
+  /**
+   * The largest error a cluster may show, in pixels of the canvas: how far its surface sits from the full-detail
+   * one, as seen from the camera. Each part of each mesh draws the coarsest clusters that stay under it. 0 draws
+   * everything at its finest
+   */
+  public pixelError = 1;
+  /** The same for a shadow map, in its own texels, so the map stays right while the view's camera moves */
+  public shadowError = 1;
+  /** Drops clusters whose every triangle faces away from the eye; shadow maps take it only with `shadowCone` */
   public coneCull = true;
   /**
    * Runs the facing test in shadow maps too, along the sun's direction for a sun's map. It drops only what the
@@ -49,61 +58,42 @@ export class MeshletPipe implements DrawPipe {
    */
   public triangleCull = true;
   /**
-   * A mesh's radius on screen, in pixels, under which it drops to its next level; each level after takes over at
-   * half the size of the one before. 0 draws every mesh at its finest
+   * With `indexed`, drops what the camera's own triangles hide. Before the cull, the pipe draws what the camera
+   * showed last frame again, depth only, from where the camera and the meshes are now, and the cull drops each mesh
+   * and cluster wholly behind that depth. The depth costs the same whatever it hides, so the test rests while it
+   * drops under half the clusters, and runs one frame in 120 to see whether it still does. Shadow maps take none:
+   * nothing stands between a light and its casters
    */
-  public detail = 0;
+  public occlusion = true;
+  /** Each cluster in its own colour under its material's, still lit, shadowed and fogged */
+  public showMeshlets = false;
+  /** Clusters the main camera drew, read back a few frames late; -1 until the first read lands */
+  public drawnClusters = -1;
+  /** The triangles of those clusters, before `triangleCull` leaves any out */
+  public drawnTriangles = -1;
+  /**
+   * Clusters the frame's passes left undrawn, as last read back, because a list had no room for them: 0 unless the
+   * scene holds more clusters than one of the device's storage bindings can list
+   */
+  public droppedClusters = 0;
 
   private readonly _draws = new MeshletDraws();
   /** Refilled per draw from the pipe's settings */
-  private readonly _pass: PassDraws = {
-    materials: [],
-    bits: meshletBits,
-    shadowBits: meshletBits,
-    pullAll: false,
-    canOverflow: false,
-  };
+  private readonly _pass: PassDraws = { materials: [], uvs: [], colors: false, canOverflow: false };
   /** Each pass's cull, by its `passUid`, made on its first `prepare` and freed in `releasePass` */
   private readonly _states = new Map<number, MeshletCullState>();
+  /** Each pass's index room once it has grown, which outlives the states a change to the store frees */
+  private readonly _rooms = new Map<number, number>();
   private readonly _cull = new MeshletCull();
   private _renderer: WebGPURenderer | null = null;
   private _frame = 0;
   private _indexed = true;
-  private _showMeshlets = false;
-  private _cornerVertices = false;
-
-  constructor({ levels }: MeshletPipeOptions = {}) {
-    this.store = new MeshletStore(levels);
-  }
-
-  /** Each meshlet in its own colour under its material's, still lit, shadowed and fogged */
-  public get showMeshlets(): boolean {
-    return this._showMeshlets;
-  }
-
-  public set showMeshlets(value: boolean) {
-    this._showMeshlets = value;
-    this._pickBits();
-  }
+  private _warned = false;
 
   /**
-   * Gives each meshlet's corners their own copies of their vertices, in corner order, so the instance draw reads a
-   * corner's vertex with no corner list between: one read fewer a corner, for 3 KB a meshlet
-   */
-  public get cornerVertices(): boolean {
-    return this._cornerVertices;
-  }
-
-  public set cornerVertices(value: boolean) {
-    this._cornerVertices = value;
-    this._pickBits();
-    this._freeStates();
-  }
-
-  /**
-   * Draws each material's meshlets as one indexed draw, as a mesh draws, from an index buffer the cull fills per
-   * pass, rather than an instance per meshlet. On by default. The buffer costs 768 bytes for each meshlet the pass
-   * could see, up to 256 MiB; what doesn't fit draws the old way. The colours of `showMeshlets` draw the old way too
+   * Draws each material's clusters as one indexed draw, as a mesh draws, from an index buffer the cull fills per
+   * pass, rather than an instance per cluster. On by default. The buffer costs 768 bytes a cluster and is made again
+   * to follow what the pass draws, with room to spare, up to 256 MiB; what doesn't fit draws an instance each
    */
   public get indexed(): boolean {
     return this._indexed;
@@ -112,11 +102,6 @@ export class MeshletPipe implements DrawPipe {
   public set indexed(value: boolean) {
     this._indexed = value;
     this._freeStates();
-  }
-
-  /** Meshlets the main camera drew, read back a few frames late; -1 until the first read lands */
-  public get drawnMeshlets(): number {
-    return this._cull.drawnMeshlets;
   }
 
   public attach(node: Container3D): void {
@@ -133,6 +118,7 @@ export class MeshletPipe implements DrawPipe {
 
   public update(): void {
     this._draws.drawCount = 0;
+    this.droppedClusters = 0;
     this._frame++;
     if (!this._renderer) return;
     const stale = this.store.isStale();
@@ -151,19 +137,42 @@ export class MeshletPipe implements DrawPipe {
   public prepare(options: PipeDrawOptions, session: RenderSession): void {
     if (!drawsIn(options.passBit) || !this.store.meshRows) return;
 
+    const limits = this._renderer!.gpu.device.limits;
+    const most = this._indexed ? indexRoom(limits, this.store.visibleRoom) : 0;
     let state = this._states.get(options.passUid);
 
-    if (!state) {
-      const room = this._indexed ? indexRoom(this._renderer!.gpu.device.limits, this.store) : 0;
+    const room = state?.indexRoom ?? 0;
+    // Sized by what the pass would draw with nothing hidden, as on its first frame.
+    const wanted = state?.counts.unhidden ?? -1;
 
-      state = new MeshletCullState(this.store, room, this._cornerVertices);
+    // The pass draws more than its index buffer holds, or under an eighth of it: another, half as big again as what
+    // it draws, made before the cull that fills it.
+    if ((wanted > room && room < most) || (wanted >= 0 && wanted * 8 < room && room > FIRST_INDEX_ROOM)) {
+      this._rooms.set(options.passUid, Math.max(2 ** Math.ceil(Math.log2(wanted * 1.5)), FIRST_INDEX_ROOM));
+      state!.destroy();
+      state = undefined;
+    }
+    if (!state) {
+      const first = Math.min(this._rooms.get(options.passUid) ?? FIRST_INDEX_ROOM, most);
+
+      state = new MeshletCullState(this.store, first, limits.maxStorageBufferBindingSize);
       this._states.set(options.passUid, state);
     }
 
     const shadow = options.passBit === RenderPassBit.SHADOW;
-    // The forward pass hands every pipe the camera's own cullFrustum, so the same object means the view's camera.
-    const main = options.cullFrustum === session.view3d.camera.cullFrustum;
     const shadowDraws = shadow ? this._draws.shadowDrawCount(session, this.store.materials) : 0;
+    const counts = state.counts;
+
+    // The forward pass hands every pipe the camera's own cullFrustum, so the same object means the view's camera.
+    if (options.cullFrustum === session.view3d.camera.cullFrustum && counts.drawn >= 0) {
+      this.drawnClusters = counts.drawn;
+      this.drawnTriangles = counts.triangles;
+    }
+    this.droppedClusters += counts.dropped;
+    if (counts.dropped > 0 && !this._warned) {
+      this._warned = true;
+      console.warn(`MeshletPipe: ${counts.dropped} clusters had no room in a pass's lists and were not drawn`);
+    }
 
     this._cull.run(
       this._renderer!,
@@ -173,12 +182,12 @@ export class MeshletPipe implements DrawPipe {
       session,
       (this.coneCull && (!shadow || this.shadowCone) ? CullFlag.FACING : 0) |
         (shadowDraws === 1 ? CullFlag.ONE_DRAW : 0) |
-        (main && this._frame % READ_BACK_EVERY === 0 ? CullFlag.READ_BACK : 0) |
-        (!shadow && this.showMeshlets ? CullFlag.NO_INDEX : 0) |
+        (this.occlusion && !shadow ? CullFlag.OCCLUSION : 0) |
         (this.triangleCull && this._draws.frontOnly(options.passBit, session, this.store.materials)
           ? CullFlag.TRIANGLES
           : 0),
-      this.detail,
+      shadow ? this.shadowError : this.pixelError,
+      this._frame,
     );
   }
 
@@ -192,14 +201,16 @@ export class MeshletPipe implements DrawPipe {
     const pass = this._pass;
 
     pass.materials = this.store.materials;
-    pass.pullAll = this.showMeshlets;
-    pass.canOverflow = cull.indexRoom < this.store.itemCount;
+    pass.uvs = this.store.materialUvs;
+    pass.colors = this.showMeshlets;
+    pass.canOverflow = cull.indexRoom < this.store.visibleRoom;
     this._draws.encode(this._renderer!, options, session, cull, pass);
   }
 
   public releasePass(passUid: number): void {
     this._states.get(passUid)?.destroy();
     this._states.delete(passUid);
+    this._rooms.delete(passUid);
   }
 
   public drawCallCount(): number {
@@ -230,15 +241,6 @@ export class MeshletPipe implements DrawPipe {
   private _freeStates(): void {
     for (const state of this._states.values()) state.destroy();
     this._states.clear();
-  }
-
-  /** The instance draw's bits for the forward pass and the shadow map */
-  private _pickBits(): void {
-    const pass = this._pass;
-
-    pass.shadowBits = this._cornerVertices ? meshletCornerBits : meshletBits;
-    if (this._showMeshlets) pass.bits = this._cornerVertices ? meshletCornerColorBits : meshletColorBits;
-    else pass.bits = pass.shadowBits;
   }
 }
 

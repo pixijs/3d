@@ -1,18 +1,23 @@
 /**
- * `meshlets`: the meshlet example's 529 carved stones, drawn by its `MeshletPipe` or by the engine's mesh pipe, on the
- * scene `meshletScene.ts` builds. Each pair is meshlets against meshes on one view. The meshlet arms draw an instance
- * per meshlet, the pipe's draw before its index buffer and shadow cone became the example's default.
+ * The meshlet example's 529 carved stones, drawn by its `MeshletPipe` or by the engine's mesh pipe, on the scene
+ * `meshletScene.ts` builds. In every bench the first arm is the pipe as the example ships it, and the others are
+ * judged against it.
  *
- * The plain pair is the example's opening view; `whole` stands back until every ring is on screen. `full` sets
- * `detail` to 0, so every stone draws at its finest: the scene before levels. Otherwise both paths drop a level under
- * 60 pixels of radius on screen: the example's 40 on its 720-pixel-high view, scaled to the 1080 pixels benchy
- * renders. `noshadow` turns the sun's shadow off, to split the shadow map's share of the frame.
- * The rest change one thing, named by `change`, to split the gap. `meshes-full-unindexed` draws each finest geometry
- * with its index buffer expanded away, three vertices a triangle, as the meshlet pipe draws them: the vertex reuse an
- * index buffer gives. With no shadow map, `ground-noshadow` has no stones, `meshlets-cull-noshadow` runs the cull and
- * draws nothing, and `meshlets-nocone-noshadow` drops the facing test, to price what it saves.
+ * Both paths draw the coarsest detail whose error stays under a pixel: the pipe per cluster, the mesh path per stone
+ * from levels the same simplifier made. The example keeps its shadow map, since nothing in it moves, and so do the
+ * arms unless they say `drawn`, which draws the map every frame, as a scene with anything moving has to.
  *
- * WebGPU only, since the meshlet pipe is. `meshlet-draws.bench.ts` measures the ways of drawing meshlets.
+ * - `meshlets`: the camera stands still, at the opening view, back where every ring is on screen (`whole`), and with
+ *   no error allowed, so every stone draws at its finest (`full`).
+ * - `meshlets-orbit`: the camera circles the stones, so the pipe culls every frame, and the mesh path's stones change
+ *   level, which draws its kept shadow map again.
+ * - `meshlets-steps`: the pipe's steps priced, with the camera circling and the map drawn every frame so each step
+ *   runs in both passes. The `no-` arms turn one step off, `cull-only` runs the cull and draws nothing, and `empty`
+ *   has no stones at all: the ground, the sky and the empty shadow map, which every arm pays.
+ * - `meshlets-low` and `meshlets-ground`: the views where stones hide stones, a few metres up and at a walker's eye,
+ *   still and circling: the pipe with its occlusion test, without it, and the mesh path, which has none.
+ *
+ * No multisampling: the scene draws under `FxaaEffect`, as the example does. WebGPU only, since the meshlet pipe is.
  */
 
 import { frame } from 'benchy';
@@ -21,23 +26,110 @@ import { createMeshletScene, meshlets } from './meshletScene.ts';
 
 frame('meshlets', {
   variants: {
-    meshlets: { pipe: 'meshlets', detail: 60, whole: false, shadows: true, change: 'none' },
-    meshes: { pipe: 'mesh', detail: 60, whole: false, shadows: true, change: 'none' },
-    'meshlets-whole': { pipe: 'meshlets', detail: 60, whole: true, shadows: true, change: 'none' },
-    'meshes-whole': { pipe: 'mesh', detail: 60, whole: true, shadows: true, change: 'none' },
-    'meshlets-full': { pipe: 'meshlets', detail: 0, whole: false, shadows: true, change: 'none' },
-    'meshes-full': { pipe: 'mesh', detail: 0, whole: false, shadows: true, change: 'none' },
-    'meshlets-whole-full': { pipe: 'meshlets', detail: 0, whole: true, shadows: true, change: 'none' },
-    'meshes-whole-full': { pipe: 'mesh', detail: 0, whole: true, shadows: true, change: 'none' },
-    'meshlets-noshadow': { pipe: 'meshlets', detail: 60, whole: false, shadows: false, change: 'none' },
-    'meshes-noshadow': { pipe: 'mesh', detail: 60, whole: false, shadows: false, change: 'none' },
-    'meshes-full-unindexed': { pipe: 'mesh', detail: 0, whole: false, shadows: true, change: 'unindexed' },
-    'ground-noshadow': { pipe: 'none', detail: 60, whole: false, shadows: false, change: 'none' },
-    'meshlets-cull-noshadow': { pipe: 'meshlets', detail: 60, whole: false, shadows: false, change: 'cull-only' },
-    'meshlets-nocone-noshadow': { pipe: 'meshlets', detail: 60, whole: false, shadows: false, change: 'no-cone' },
+    meshlets: { pipe: 'meshlets', error: 1, view: 'near', orbit: false, shadows: 'kept', change: 'none' },
+    meshes: { pipe: 'mesh', error: 1, view: 'near', orbit: false, shadows: 'kept', change: 'none' },
+    'meshlets-whole': { pipe: 'meshlets', error: 1, view: 'whole', orbit: false, shadows: 'kept', change: 'none' },
+    'meshes-whole': { pipe: 'mesh', error: 1, view: 'whole', orbit: false, shadows: 'kept', change: 'none' },
+    'meshlets-full': { pipe: 'meshlets', error: 0, view: 'near', orbit: false, shadows: 'kept', change: 'none' },
+    'meshes-full': { pipe: 'mesh', error: 0, view: 'near', orbit: false, shadows: 'kept', change: 'none' },
   },
   primary: 'gpu.frame',
   backends: ['webgpu'],
+  antialias: false,
+  options: { pipes: [meshlets] },
+  create: createMeshletScene,
+});
+
+frame('meshlets-orbit', {
+  variants: {
+    meshlets: { pipe: 'meshlets', error: 1, view: 'near', orbit: true, shadows: 'kept', change: 'none' },
+    meshes: { pipe: 'mesh', error: 1, view: 'near', orbit: true, shadows: 'kept', change: 'none' },
+    'meshlets-drawn': { pipe: 'meshlets', error: 1, view: 'near', orbit: true, shadows: 'drawn', change: 'none' },
+    'meshes-drawn': { pipe: 'mesh', error: 1, view: 'near', orbit: true, shadows: 'drawn', change: 'none' },
+    'meshlets-full': { pipe: 'meshlets', error: 0, view: 'near', orbit: true, shadows: 'kept', change: 'none' },
+    'meshes-full': { pipe: 'mesh', error: 0, view: 'near', orbit: true, shadows: 'kept', change: 'none' },
+    'meshlets-full-drawn': { pipe: 'meshlets', error: 0, view: 'near', orbit: true, shadows: 'drawn', change: 'none' },
+    'meshes-full-drawn': { pipe: 'mesh', error: 0, view: 'near', orbit: true, shadows: 'drawn', change: 'none' },
+  },
+  primary: 'gpu.frame',
+  backends: ['webgpu'],
+  antialias: false,
+  options: { pipes: [meshlets] },
+  create: createMeshletScene,
+});
+
+frame('meshlets-steps', {
+  variants: {
+    meshlets: { pipe: 'meshlets', error: 1, view: 'near', orbit: true, shadows: 'drawn', change: 'none' },
+    'no-triangles': { pipe: 'meshlets', error: 1, view: 'near', orbit: true, shadows: 'drawn', change: 'no-triangles' },
+    'no-index': { pipe: 'meshlets', error: 1, view: 'near', orbit: true, shadows: 'drawn', change: 'no-index' },
+    'no-cone': {
+      pipe: 'meshlets',
+      error: 1,
+      view: 'near',
+      orbit: true,
+      shadows: 'drawn',
+      change: 'no-cone+no-shadow-cone',
+    },
+    'cull-only': { pipe: 'meshlets', error: 1, view: 'near', orbit: true, shadows: 'drawn', change: 'cull-only' },
+    empty: { pipe: 'none', error: 1, view: 'near', orbit: true, shadows: 'drawn', change: 'none' },
+  },
+  primary: 'gpu.frame',
+  backends: ['webgpu'],
+  antialias: false,
+  options: { pipes: [meshlets] },
+  create: createMeshletScene,
+});
+
+frame('meshlets-low', {
+  variants: {
+    meshlets: { pipe: 'meshlets', error: 1, view: 'low', orbit: false, shadows: 'kept', change: 'none' },
+    'no-occlusion': { pipe: 'meshlets', error: 1, view: 'low', orbit: false, shadows: 'kept', change: 'no-occlusion' },
+    meshes: { pipe: 'mesh', error: 1, view: 'low', orbit: false, shadows: 'kept', change: 'none' },
+    'meshlets-orbit': { pipe: 'meshlets', error: 1, view: 'low', orbit: true, shadows: 'kept', change: 'none' },
+    'no-occlusion-orbit': {
+      pipe: 'meshlets',
+      error: 1,
+      view: 'low',
+      orbit: true,
+      shadows: 'kept',
+      change: 'no-occlusion',
+    },
+    'meshes-orbit': { pipe: 'mesh', error: 1, view: 'low', orbit: true, shadows: 'kept', change: 'none' },
+  },
+  primary: 'gpu.frame',
+  backends: ['webgpu'],
+  antialias: false,
+  options: { pipes: [meshlets] },
+  create: createMeshletScene,
+});
+
+frame('meshlets-ground', {
+  variants: {
+    meshlets: { pipe: 'meshlets', error: 1, view: 'ground', orbit: false, shadows: 'kept', change: 'none' },
+    'no-occlusion': {
+      pipe: 'meshlets',
+      error: 1,
+      view: 'ground',
+      orbit: false,
+      shadows: 'kept',
+      change: 'no-occlusion',
+    },
+    meshes: { pipe: 'mesh', error: 1, view: 'ground', orbit: false, shadows: 'kept', change: 'none' },
+    'meshlets-orbit': { pipe: 'meshlets', error: 1, view: 'ground', orbit: true, shadows: 'kept', change: 'none' },
+    'no-occlusion-orbit': {
+      pipe: 'meshlets',
+      error: 1,
+      view: 'ground',
+      orbit: true,
+      shadows: 'kept',
+      change: 'no-occlusion',
+    },
+    'meshes-orbit': { pipe: 'mesh', error: 1, view: 'ground', orbit: true, shadows: 'kept', change: 'none' },
+  },
+  primary: 'gpu.frame',
+  backends: ['webgpu'],
+  antialias: false,
   options: { pipes: [meshlets] },
   create: createMeshletScene,
 });

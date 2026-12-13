@@ -9,7 +9,7 @@
  * `atomicAdd` on its material's index count.
  */
 
-import { MESHLET_TRIANGLES } from './buildMeshlets';
+import { MESHLET_TRIANGLES } from './meshletLayout';
 
 export const EXPAND_CULLED_WGSL = /* wgsl */ `
 /**
@@ -49,15 +49,13 @@ fn expandCulled(@builtin(workgroup_id) group: vec3<u32>, @builtin(num_workgroups
     if (lane == 0u) {
       let f = findMeshlet(k, materials);
       meshlet = f;
-      sharedMvp = cull.viewProj * meshes[f.z >> MESH_ROW_SHIFT].world;
+      sharedMvp = cull.viewProj * meshes[visible[f.z].x].world;
       atomicStore(&maskLo, 0u);
       atomicStore(&maskHi, 0u);
     }
     let found = workgroupUniformLoad(&meshlet);
-    let base = (found.z & MESHLET_MASK) * MESHLET_STRIDE;
-    let vIdx = meshletData[base + lane];
-    sharedVert[lane] = vIdx;
-    sharedClip[lane] = sharedMvp * vec4<f32>(vertices[vIdx].xyz, 1.0);
+    let base = visible[found.z].y * MESHLET_STRIDE;
+    sharedClip[lane] = sharedMvp * vec4<f32>(vertices[meshletData[base + lane]].xyz, 1.0);
     workgroupBarrier();
 
     let tri = meshletData[base + MESHLET_VERTICES + lane];
@@ -72,27 +70,22 @@ fn expandCulled(@builtin(workgroup_id) group: vec3<u32>, @builtin(num_workgroups
     if (lane == 0u) {
       let lo = atomicLoad(&maskLo);
       let hi = atomicLoad(&maskHi);
-      var n = countOneBits(lo) + countOneBits(hi);
+      let n = countOneBits(lo) + countOneBits(hi);
+      // The material's run has room for every triangle of its meshlets, so the survivors always fit.
       var baseOut = 0u;
-      if (n > 0u) {
-        let startIdx = found.y * CORNERS;
-        let prev = atomicAdd(&splits[found.x * SPLIT_WORDS], n * 3u);
-        let maxCap = atomicLoad(&splits[materials * SPLIT_WORDS + 2u]);
-        if (startIdx + prev + n * 3u <= maxCap) { baseOut = startIdx + prev; }
-        else { atomicMin(&splits[found.x * SPLIT_WORDS], select(0u, maxCap - startIdx, maxCap > startIdx)); n = 0u; }
-      }
+      if (n > 0u) { baseOut = found.y * CORNERS + atomicAdd(&splits[found.x * SPLIT_WORDS], n * 3u); }
       keptInfo = vec4<u32>(lo, hi, n, baseOut);
     }
     let info = workgroupUniformLoad(&keptInfo);
     if (info.z == 0u) { continue; }
-    let high = (found.z >> MESH_ROW_SHIFT) << MESH_ROW_SHIFT;
+    let high = found.z << SLOT_SHIFT;
     if (keep) {
       let bit = select(lane - 32u, lane, lane < 32u);
       let mask = (1u << bit) - 1u;
       let slot = select(countOneBits(info.x) + countOneBits(info.y & mask), countOneBits(info.x & mask), lane < 32u);
-      outIdx[slot * 3u] = high | sharedVert[la];
-      outIdx[slot * 3u + 1u] = high | sharedVert[lb];
-      outIdx[slot * 3u + 2u] = high | sharedVert[lc];
+      outIdx[slot * 3u] = high | la;
+      outIdx[slot * 3u + 1u] = high | lb;
+      outIdx[slot * 3u + 2u] = high | lc;
     }
     workgroupBarrier();
     let totalIdx = info.z * 3u;

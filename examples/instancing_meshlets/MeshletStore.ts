@@ -1,7 +1,6 @@
 /**
- * The meshlet pipe's static buffers: every geometry's vertices, corners and meshlet bounds once, at every level, then
- * a row per mesh and the meshlets of each of its levels, grouped by material so each material draws its own range of
- * the visible list
+ * The meshlet pipe's static buffers: every geometry's vertices and clusters once, then a row per mesh and where its
+ * geometry's clusters are, grouped by material so each material draws its own range of the visible list
  *
  * The pipe's meshes are plain `Mesh3D`s that the mesh pipe doesn't hold, so nothing tells the store when one moves,
  * hides or swaps its geometry or material. `update` walks them every frame and compares (ENGINE-LOG.md, entry 3).
@@ -11,26 +10,20 @@ import { Box } from '@pixi/3d';
 import type { BaseMaterial3D, Geometry3D, Mesh3D } from '@pixi/3d';
 import { Buffer, BufferUsage } from 'pixi.js';
 
-import { MESHLET_CORNERS } from './buildMeshlets';
-import { LEVEL_COUNT } from './cullShader';
-import { MESH_ROW_SHIFT } from './meshletBits';
 import { MeshletGeometries } from './MeshletGeometries';
+import { MESHLET_CORNERS } from './meshletLayout';
 
 /** Floats a mesh's row takes: its world matrix, then its largest scale, its draw, 1 while it shows, 1 if it casts */
 export const MESH_ROW_FLOATS = 20;
-/** The most meshes an item can name: the high 14 bits of a `u32` */
-const MAX_MESHES = 1 << (32 - MESH_ROW_SHIFT);
 
-/** Words a mesh's levels take: its sphere in its own space, then each level's first meshlet and meshlet count */
-const MESH_LEVELS_WORDS = 4 + LEVEL_COUNT * 2;
+/**
+ * Words a mesh's geometry takes: its sphere in its own space, the sphere round all its clusters' detail spheres, then
+ * its first cluster and its cluster count
+ */
+const MESH_GEOMETRY_WORDS = 12;
 
 const STORAGE = BufferUsage.STORAGE | BufferUsage.COPY_DST;
 
-/**
- * Each geometry's coarser levels, finest first, up to three, each about a quarter of the triangles of the one before.
- * A geometry not in it draws at full detail only
- */
-export type MeshLevels = ReadonlyMap<Geometry3D, readonly Geometry3D[]>;
 /** Scratch for one mesh's world box */
 const meshBox = new Box();
 
@@ -39,14 +32,25 @@ export class MeshletStore {
   public readonly meshes: Mesh3D[] = [];
   /** One draw each, in draw order */
   public readonly materials: BaseMaterial3D[] = [];
+  /** Whether a material's meshes carry UVs, so its shader reads them: one per material */
+  public readonly materialUvs: boolean[] = [];
+  /** Whether a material hides what is behind it wherever it draws, so its triangles can stand as occluders */
+  public readonly materialOpaque: boolean[] = [];
   /**
    * Each draw's `drawIndirect` args with the count at 0, which every cull starts from: 192 corners, and where the
    * draw's range of the visible list starts as `firstInstance`
    */
   public zeroArgs = new Uint32Array(0);
-  /** Every meshlet of every mesh at level 0, and their triangles: what a frame would draw with nothing culled */
-  public itemCount = 0;
+  /**
+   * Every mesh's finest clusters, and their triangles: what a frame would draw with nothing culled, and the most
+   * clusters a pass can show, as no coarser cut of a mesh has more
+   */
+  public visibleRoom = 0;
   public triangleCount = 0;
+  /** Every cluster of every mesh at every level: the most the cull's first step can pass on to its second */
+  public workRoom = 0;
+  /** Steps whenever a mesh's row changes, so a cull can tell that the meshes are as its last run left them */
+  public version = 0;
   /** The shown meshes that cast a shadow, and a world box round them, for the light's shadow fit */
   public casterCount = 0;
   public readonly casterBounds = new Box();
@@ -54,16 +58,14 @@ export class MeshletStore {
   /** The geometries the meshes use and their levels, each stored once */
   public readonly geometries = new MeshletGeometries();
   public meshRows: Buffer | null = null;
-  /** Each mesh's sphere and its levels' meshlets, which the cull picks from */
-  public meshLevels: Buffer | null = null;
+  /** Each mesh's spheres and its geometry's clusters, which the cull picks from */
+  public meshGeometry: Buffer | null = null;
 
   /** What each mesh had when its row was written, to see a swap */
   private _rowGeometries: Geometry3D[] = [];
   private _rowMaterials: BaseMaterial3D[] = [];
   private readonly _added: Mesh3D[] = [];
   private _dirty = false;
-
-  constructor(private readonly _levels: MeshLevels = new Map()) {}
 
   public add(mesh: Mesh3D): void {
     this._added.push(mesh);
@@ -127,6 +129,7 @@ export class MeshletStore {
       rows[row + 19] = casts;
     }
     if (!changed) return;
+    this.version++;
     this.meshRows.update();
     this._fitCasters(rows);
   }
@@ -141,24 +144,14 @@ export class MeshletStore {
     this._dirty = false;
     this._freeBuffers();
     this._groupByMaterial();
-    this.itemCount = 0;
+    this.visibleRoom = 0;
+    this.workRoom = 0;
     this.triangleCount = 0;
     this.casterCount = 0;
     this.casterBounds.makeEmpty();
     if (this.meshes.length === 0) return;
-    if (this.meshes.length > MAX_MESHES) throw new Error(`[MeshletStore] At most ${MAX_MESHES} meshes`);
-    this.geometries.build(this._rowGeometries.flatMap((geometry) => this._levelsOf(geometry)));
+    this.geometries.build(this._rowGeometries);
     this._writeRows();
-  }
-
-  /** A geometry and its coarser levels, the coarsest repeated to make up `LEVEL_COUNT` */
-  private _levelsOf(geometry: Geometry3D): Geometry3D[] {
-    const levels = [geometry, ...(this._levels.get(geometry) ?? [])];
-
-    if (levels.length > LEVEL_COUNT) throw new Error(`[MeshletStore] At most ${LEVEL_COUNT - 1} coarser levels`);
-    while (levels.length < LEVEL_COUNT) levels.push(levels[levels.length - 1]);
-
-    return levels;
   }
 
   /** Orders the meshes by material, numbers the draws, and writes each row's draw */
@@ -176,33 +169,36 @@ export class MeshletStore {
     }
     this._rowGeometries = meshes.map((mesh) => mesh.geometry);
     this._rowMaterials = meshes.map((mesh) => mesh.material);
+    this.materialUvs.length = 0;
+    this.materialOpaque.length = 0;
+    for (const material of materials) {
+      this.materialUvs.push(meshes.some((mesh) => mesh.material === material && !!mesh.geometry.getAttribute('aUV')));
+      this.materialOpaque.push(material.alphaMode === 'opaque');
+    }
   }
 
-  /** Each mesh's row and levels, and each draw's range of the visible list, as long as its meshes' level-0 meshlets */
+  /** Each mesh's row and geometry, and each draw's range of the visible list, as long as its meshes' finest clusters */
   private _writeRows(): void {
     const meshes = this.meshes;
     const rows = new Float32Array(meshes.length * MESH_ROW_FLOATS);
-    const spheres = new Float32Array(meshes.length * MESH_LEVELS_WORDS);
+    const spheres = new Float32Array(meshes.length * MESH_GEOMETRY_WORDS);
     const ranges = new Uint32Array(spheres.buffer);
 
     this.zeroArgs = new Uint32Array(this.materials.length * 4);
     for (let m = 0; m < meshes.length; m++) {
       const { geometry, material } = meshes[m];
       const { center, radius } = geometry.boundsSphere;
-      const levels = this._levelsOf(geometry);
       const draw = this.materials.indexOf(material);
-      const at = m * MESH_LEVELS_WORDS;
-      const { meshlets } = this.geometries.get(geometry);
+      const at = m * MESH_GEOMETRY_WORDS;
+      const { dag, firstCluster } = this.geometries.get(geometry);
 
-      if (this.zeroArgs[draw * 4] === 0) this.zeroArgs.set([MESHLET_CORNERS, 0, 0, this.itemCount], draw * 4);
-      this.itemCount += meshlets.count;
-      this.triangleCount += meshlets.triangleCount;
+      if (this.zeroArgs[draw * 4] === 0) this.zeroArgs.set([MESHLET_CORNERS, 0, 0, this.visibleRoom], draw * 4);
+      this.visibleRoom += dag.leafCount;
+      this.workRoom += dag.count;
+      this.triangleCount += dag.triangleCount;
       spheres.set([center.x, center.y, center.z, radius], at);
-      for (let l = 0; l < LEVEL_COUNT; l++) {
-        const level = this.geometries.get(levels[l]);
-
-        ranges.set([level.firstMeshlet, level.meshlets.count], at + 4 + l * 2);
-      }
+      spheres.set(dag.detailSphere, at + 4);
+      ranges.set([firstCluster, dag.count], at + 8);
       // A NaN never equals the matrix, so `update` writes every row and its scale on the first frame.
       rows.fill(NaN, m * MESH_ROW_FLOATS, m * MESH_ROW_FLOATS + 16);
       rows[m * MESH_ROW_FLOATS + 17] = draw;
@@ -210,7 +206,7 @@ export class MeshletStore {
     }
 
     this.meshRows = new Buffer({ data: rows, usage: STORAGE, label: 'meshlet_meshes' });
-    this.meshLevels = new Buffer({ data: spheres, usage: STORAGE, label: 'meshlet_levels' });
+    this.meshGeometry = new Buffer({ data: spheres, usage: STORAGE, label: 'meshlet_mesh_geometry' });
   }
 
   private _fitCasters(rows: Float32Array): void {
@@ -228,9 +224,9 @@ export class MeshletStore {
   private _freeBuffers(): void {
     this.geometries.free();
     this.meshRows?.destroy();
-    this.meshLevels?.destroy();
+    this.meshGeometry?.destroy();
     this.meshRows = null;
-    this.meshLevels = null;
+    this.meshGeometry = null;
   }
 }
 

@@ -1,48 +1,42 @@
 /**
- * Every geometry the meshlet pipe draws, once, in three shared buffers: the vertices, each meshlet's local vertex
- * table and packed triangles, and each meshlet's bounds. A geometry shared by a hundred stones is stored once
+ * Every geometry the meshlet pipe draws, once, in four shared buffers: the vertices, their UVs, each cluster's vertex
+ * numbers and packed triangles, and each cluster's record. A geometry shared by a hundred stones is stored once, at
+ * every level of detail `clusterDag.ts` builds for it
  */
 
 import { getAttributeData } from '@pixi/3d';
 import type { Geometry3D } from '@pixi/3d';
 import { Buffer, BufferUsage } from 'pixi.js';
 
-import {
-  buildMeshlets,
-  MESHLET_BOUNDS_FLOATS,
-  MESHLET_CORNERS,
-  MESHLET_STRIDE,
-  MESHLET_TRIANGLES,
-  MESHLET_VERTICES,
-} from './buildMeshlets';
-import type { Meshlets } from './buildMeshlets';
-import { MESH_ROW_SHIFT } from './meshletBits';
-
-/** The most meshlets an item can name: the low 18 bits of a `u32` */
-const MAX_MESHLETS = 1 << MESH_ROW_SHIFT;
+import { buildClusterDag } from './clusterDag';
+import type { ClusterDag } from './clusterDag';
+import { CLUSTER_FLOATS, MESHLET_STRIDE, MESHLET_VERTICES } from './meshletLayout';
 
 const STORAGE = BufferUsage.STORAGE | BufferUsage.COPY_DST;
 
-/** A geometry's meshlets and where they start in the shared buffers */
+/** A geometry's clusters and where they start in the shared buffers */
 export interface PlacedGeometry {
-  meshlets: Meshlets;
+  dag: ClusterDag;
   firstVertex: number;
-  firstMeshlet: number;
+  firstCluster: number;
 }
 
 export class MeshletGeometries {
+  /** Four floats a vertex: position, then the packed normal */
   public vertices: Buffer | null = null;
-  /** Per meshlet: 64 global vertex indices followed by 64 packed local triangles */
-  public meshletData: Buffer | null = null;
-  public bounds: Buffer | null = null;
-  private _cornerVertices: Buffer | null = null;
+  /** Two floats a vertex, in step with `vertices`; zeros for a geometry with no UVs */
+  public uvs: Buffer | null = null;
+  /** Per cluster: 64 vertex numbers in `vertices` followed by 64 packed triangles */
+  public clusterData: Buffer | null = null;
+  /** Per cluster: its bounds for the cull, and the errors and spheres its detail is picked by */
+  public clusters: Buffer | null = null;
 
   private readonly _placed = new Map<Geometry3D, PlacedGeometry>();
   /**
-   * Each geometry's meshlets, cut once. Weak, so a mesh that leaves and comes back, as the `drawn by` row does to
-   * every stone, costs no second cut, and a geometry nothing holds any more is still collected
+   * Each geometry's clusters, built once. Weak, so a mesh that leaves and comes back, as the `drawn by` row does to
+   * every stone, costs no second build, and a geometry nothing holds any more is still collected
    */
-  private readonly _cuts = new WeakMap<Geometry3D, Meshlets>();
+  private readonly _dags = new WeakMap<Geometry3D, ClusterDag>();
 
   /** Where a geometry passed to the last `build` sits */
   public get(geometry: Geometry3D): PlacedGeometry {
@@ -54,96 +48,64 @@ export class MeshletGeometries {
     this.free();
 
     let vertexCount = 0;
-    let meshletCount = 0;
+    let clusterCount = 0;
 
     for (const geometry of geometries) {
       if (this._placed.has(geometry)) continue;
 
-      const meshlets = this._cut(geometry);
+      const dag = this._dag(geometry);
 
-      this._placed.set(geometry, { meshlets, firstVertex: vertexCount, firstMeshlet: meshletCount });
-      vertexCount += meshlets.vertices.length / 4;
-      meshletCount += meshlets.count;
+      this._placed.set(geometry, { dag, firstVertex: vertexCount, firstCluster: clusterCount });
+      vertexCount += dag.vertices.length / 4;
+      clusterCount += dag.count;
     }
-    if (meshletCount > MAX_MESHLETS) throw new Error(`[MeshletGeometries] At most ${MAX_MESHLETS} meshlets`);
 
     const vertices = new Float32Array(vertexCount * 4);
-    const meshletData = new Uint32Array(meshletCount * MESHLET_STRIDE);
-    const bounds = new Float32Array(meshletCount * MESHLET_BOUNDS_FLOATS);
+    const uvs = new Float32Array(vertexCount * 2);
+    const clusterData = new Uint32Array(clusterCount * MESHLET_STRIDE);
+    const clusters = new Float32Array(clusterCount * CLUSTER_FLOATS);
 
-    for (const { meshlets, firstVertex, firstMeshlet } of this._placed.values()) {
-      vertices.set(meshlets.vertices, firstVertex * 4);
-      bounds.set(meshlets.bounds, firstMeshlet * MESHLET_BOUNDS_FLOATS);
-      for (let m = 0; m < meshlets.count; m++) {
-        const src = m * MESHLET_STRIDE;
-        const dst = (firstMeshlet + m) * MESHLET_STRIDE;
+    for (const { dag, firstVertex, firstCluster } of this._placed.values()) {
+      const first = firstCluster * MESHLET_STRIDE;
 
-        for (let v = 0; v < MESHLET_VERTICES; v++) meshletData[dst + v] = meshlets.data[src + v] + firstVertex;
-        meshletData.set(meshlets.data.subarray(src + MESHLET_VERTICES, src + MESHLET_STRIDE), dst + MESHLET_VERTICES);
+      vertices.set(dag.vertices, firstVertex * 4);
+      if (dag.uvs) uvs.set(dag.uvs, firstVertex * 2);
+      clusters.set(dag.clusters, firstCluster * CLUSTER_FLOATS);
+      clusterData.set(dag.data, first);
+      for (let c = 0; c < dag.count; c++) {
+        for (let v = 0; v < MESHLET_VERTICES; v++) clusterData[first + c * MESHLET_STRIDE + v] += firstVertex;
       }
     }
 
     this.vertices = new Buffer({ data: vertices, usage: STORAGE, label: 'meshlet_vertices' });
-    this.meshletData = new Buffer({ data: meshletData, usage: STORAGE, label: 'meshlet_data' });
-    this.bounds = new Buffer({ data: bounds, usage: STORAGE, label: 'meshlet_bounds' });
+    this.uvs = new Buffer({ data: uvs, usage: STORAGE, label: 'meshlet_uvs' });
+    this.clusterData = new Buffer({ data: clusterData, usage: STORAGE, label: 'meshlet_cluster_data' });
+    this.clusters = new Buffer({ data: clusters, usage: STORAGE, label: 'meshlet_clusters' });
   }
 
-  /**
-   * Each meshlet's 192 corners' vertices, in corner order, so a corner reads its vertex with no table between:
-   * 3 KB a meshlet, made on first ask from the vertices and meshlet data
-   */
-  public get cornerVertices(): Buffer {
-    if (this._cornerVertices) return this._cornerVertices;
-
-    const vertices = this.vertices!.data as Float32Array;
-    const data = this.meshletData!.data as Uint32Array;
-    const meshletCount = data.length / MESHLET_STRIDE;
-    const out = new Float32Array(meshletCount * MESHLET_CORNERS * 4);
-
-    for (let m = 0; m < meshletCount; m++) {
-      const base = m * MESHLET_STRIDE;
-      const cBase = m * MESHLET_CORNERS;
-
-      for (let t = 0; t < MESHLET_TRIANGLES; t++) {
-        const tri = data[base + MESHLET_VERTICES + t];
-
-        for (let c = 0; c < 3; c++) {
-          const v = data[base + ((tri >>> (c * 8)) & 0xff)] * 4;
-
-          out.set(vertices.subarray(v, v + 4), (cBase + t * 3 + c) * 4);
-        }
-      }
-    }
-    this._cornerVertices = new Buffer({ data: out, usage: STORAGE, label: 'meshlet_corner_vertices' });
-
-    return this._cornerVertices;
-  }
-
-  /** Frees the buffers and forgets the layout; the cut meshlets stay */
+  /** Frees the buffers and forgets the layout; the built clusters stay */
   public free(): void {
-    this._cornerVertices?.destroy();
-    this._cornerVertices = null;
     this.vertices?.destroy();
-    this.meshletData?.destroy();
-    this.bounds?.destroy();
-    this.vertices = null;
-    this.meshletData = null;
-    this.bounds = null;
+    this.uvs?.destroy();
+    this.clusterData?.destroy();
+    this.clusters?.destroy();
+    this.vertices = this.uvs = this.clusterData = this.clusters = null;
     this._placed.clear();
   }
 
-  private _cut(geometry: Geometry3D): Meshlets {
-    let meshlets = this._cuts.get(geometry);
+  private _dag(geometry: Geometry3D): ClusterDag {
+    let dag = this._dags.get(geometry);
 
-    if (!meshlets) {
-      meshlets = buildMeshlets(
+    if (!dag) {
+      dag = buildClusterDag(
         getAttributeData(geometry, 'aPosition', 3),
         getAttributeData(geometry, 'aNormal', 3),
+        geometry.getAttribute('aUV') ? getAttributeData(geometry, 'aUV', 2) : null,
         geometry.indexBuffer.data as Uint32Array | Uint16Array,
       );
-      this._cuts.set(geometry, meshlets);
+      this._dags.set(geometry, dag);
     }
 
-    return meshlets;
+    return dag;
   }
 }

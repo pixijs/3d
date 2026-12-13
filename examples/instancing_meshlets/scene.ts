@@ -7,8 +7,10 @@
  */
 
 import { Geometry3D } from '@pixi/3d';
+import type { BaseMaterial3D, Container3DOptions } from '@pixi/3d';
 
 import type { ClayColor } from '../shared/theme/palette';
+import type { DetailLevel } from './simplifyLevels';
 
 /** The four carvings, one geometry each */
 export const STONE_SHAPES = ['fluted', 'banded', 'twisted', 'knobbly'] as const;
@@ -19,7 +21,7 @@ export type StoneShape = (typeof STONE_SHAPES)[number];
 export const STONE_COLORS: readonly ClayColor[] = ['pink', 'purple', 'sky', 'orange', 'lilac', 'paleSky'];
 
 /** Stones in the first ring; each ring out holds this many more, so the stones stand about as far apart in each */
-const FIRST_RING_COUNT = 8;
+export const FIRST_RING_COUNT = 8;
 /** The first ring's radius and the step out to each next one, in metres: room to walk between the stones */
 const FIRST_RING = 3;
 const RING_STEP = 2.2;
@@ -38,6 +40,31 @@ export interface StonePlacement {
   /** Tilt away from upright, in radians, as old stones settle */
   lean: number;
   scale: number;
+}
+
+/** One thing that stands in the scene: its geometry at each level of detail, its material and where it stands */
+export interface Prop {
+  /** Finest first; the meshlet pipe takes the finest alone, and the mesh path swaps between them */
+  levels: readonly DetailLevel[];
+  material: BaseMaterial3D;
+  place: Pick<Container3DOptions, 'position' | 'rotation' | 'quaternion' | 'scale'>;
+}
+
+/** A stone for each place, of its shape's levels and its colour's material */
+export function stoneProps(
+  places: readonly StonePlacement[],
+  levels: Record<string, readonly DetailLevel[]>,
+  materials: readonly BaseMaterial3D[],
+): Prop[] {
+  return places.map((stone) => ({
+    levels: levels[stone.shape],
+    material: materials[stone.color],
+    place: {
+      position: { x: stone.x, y: 0, z: stone.z },
+      rotation: { x: stone.lean, y: stone.yaw, z: 0 },
+      scale: stone.scale,
+    },
+  }));
 }
 
 /**
@@ -80,16 +107,9 @@ function hash(n: number, salt: number): number {
   return x - Math.floor(x);
 }
 
-/**
- * Segments around and up at each level of detail, each about a quarter of the triangles of the one before: 48,768,
- * 12,096, 3,072 and 768. Every count is a multiple of 64, so every meshlet is full
- */
-const LEVEL_SEGMENTS = [
-  [192, 128],
-  [96, 64],
-  [48, 33],
-  [24, 17],
-] as const;
+/** Segments round a stone and from its foot to its crown: 48,768 triangles */
+const AROUND = 192;
+const UP = 128;
 /** A stone's height and its half width and half depth, in metres: a slab taller than a person's shoulder */
 const HEIGHT = 2.2;
 const HALF_WIDTH = 0.5;
@@ -110,18 +130,14 @@ const CARVINGS: Record<StoneShape, (angle: number, up: number) => number> = {
     0.07 * Math.sin(6 * angle + 1.3) * Math.sin(5 * Math.PI * up + 0.7) + 0.03 * Math.sin(13 * angle + 9 * up),
 };
 
-/** One shape at every level of detail, finest first, from the same carving at fewer segments */
-export function stoneLevels(shape: StoneShape): Geometry3D[] {
-  return LEVEL_SEGMENTS.map(([around, up]) => stoneGeometry(shape, around, up));
-}
-
 /**
- * One stone's geometry
+ * One stone's geometry, at full detail: the only one the scene makes. The meshlet pipe builds every coarser level
+ * from it, and `simplifyLevels` does the same for the mesh path
  * @param shape - Which carving.
- * @param around - Segments round the stone.
- * @param up - Segments from foot to crown.
  */
-function stoneGeometry(shape: StoneShape, around: number, up: number): Geometry3D {
+export function stoneGeometry(shape: StoneShape): Geometry3D {
+  const around = AROUND;
+  const up = UP;
   const rings = up - 1;
   const vertexCount = rings * around + 2;
   const top = vertexCount - 1;

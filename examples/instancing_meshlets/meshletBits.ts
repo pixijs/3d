@@ -1,26 +1,20 @@
 /**
  * The meshlet draw's vertex fetch, which the engine's vertex stage runs first in place of reading a vertex buffer
  *
- * There is no vertex buffer. Each instance is one visible meshlet and each vertex one of its 192 corners: the fetch
- * reads the meshlet from the visible list by `instanceIndex`, the corner's vertex number by `vertexIndex`, and the
- * vertex itself from a storage buffer. `compilePassShader` wraps it in a material's whole shader, so the stones are lit,
- * shadowed, fogged and tone mapped like any mesh.
+ * There is no vertex buffer. The fetch finds its cluster in the pass's visible list, whose items are a mesh's row and
+ * a cluster's number, then the vertex's number in the cluster's data, then the vertex itself, all in storage buffers.
+ * The indexed draw's index holds the cluster's place in the list and the vertex's slot in the cluster, as
+ * `indexShader.ts` writes it. The instance draw, for what the index buffer has no room for, takes an instance per
+ * cluster and a vertex per corner. `compilePassShader` wraps either in a material's whole shader, so the meshes are
+ * lit, textured, shadowed, fogged and tone mapped like any mesh.
  */
 
 import type { ShaderBit } from '@pixi/3d';
 
-import { MESHLET_CORNERS, MESHLET_STRIDE, MESHLET_VERTICES } from './buildMeshlets';
+import { MESHLET_STRIDE, MESHLET_VERTICES, SLOT_SHIFT } from './meshletLayout';
 
-/** An item packs a mesh's row and a meshlet's number into one `u32`: the row takes the high 14 bits */
-export const MESH_ROW_SHIFT = 18;
-/** The low 18 bits of an item: the meshlet's number in the pipe's buffers */
-export const MESHLET_MASK = (1 << MESH_ROW_SHIFT) - 1;
-
-/** Undoes the octahedral packing `buildMeshlets` writes into each vertex's fourth float */
+/** Undoes the octahedral packing `packVertices` writes into each vertex's fourth float */
 const MESHLET_WGSL = /* wgsl */ `
-const MESH_ROW_SHIFT: u32 = ${MESH_ROW_SHIFT}u;
-const MESHLET_MASK: u32 = ${MESHLET_MASK}u;
-const MESHLET_CORNERS: u32 = ${MESHLET_CORNERS}u;
 const MESHLET_STRIDE: u32 = ${MESHLET_STRIDE}u;
 const MESHLET_VERTICES: u32 = ${MESHLET_VERTICES}u;
 
@@ -35,101 +29,60 @@ fn meshletNormal(packed: u32) -> vec3<f32> {
 }
 `;
 
-/**
- * Each fetch's last lines, after its first ones find the corner's mesh row and stored vertex: the engine's vertex stage
- * then moves the vertex into the world, as it does a mesh's
- */
+/** The indexed draw's first lines: the index is the cluster's place in the list over the vertex's slot in it */
+const INDEXED_FETCH = /* wgsl */ `let item = uMeshletVisible[vertexIndex >> ${SLOT_SHIFT}u];
+  let vertexNumber = uMeshletData[item.y * MESHLET_STRIDE + (vertexIndex & ${(1 << SLOT_SHIFT) - 1}u)];`;
+
+/** The instance draw's first lines: an instance a cluster, and three vertices for each of its triangles */
+const INSTANCE_FETCH = /* wgsl */ `let item = uMeshletVisible[instanceIndex];
+  let triangle = uMeshletData[item.y * MESHLET_STRIDE + MESHLET_VERTICES + vertexIndex / 3u];
+  let vertexNumber = uMeshletData[item.y * MESHLET_STRIDE + ((triangle >> ((vertexIndex % 3u) * 8u)) & 0xffu)];`;
+
+/** Each fetch's last lines: the engine's vertex stage then moves the vertex into the world, as it does a mesh's */
 const FETCH_END = /* wgsl */ `
+  let stored = uMeshletVertices[vertexNumber];
   position = vec4<f32>(stored.xyz, 1.0);
   normal = meshletNormal(bitcast<u32>(stored.w));
-  modelMatrix = meshRow.world;`;
+  modelMatrix = uMeshletMeshes[item.x].world;`;
 
 /**
- * The pipe's group holds four storage buffers, all read here: the camera's visible list, a row a mesh, the corners of
- * every meshlet and the vertices of every geometry
+ * One fetch. The pipe's group holds the storage buffers it reads: the camera's visible list, a row a mesh, every
+ * cluster's vertex numbers and triangles, the vertices of every geometry and, for a material that reads them, their
+ * UVs
  */
-export const meshletVertexBit: ShaderBit = {
-  name: 'meshletPipeVertex',
-  structs: { MeshletMesh: { world: 'mat4x4<f32>', info: 'vec4<f32>' } },
-  bindings: {
-    pipe: {
-      uMeshletVisible: { type: 'storage<u32>', visibility: 'vertex' },
-      uMeshletMeshes: { type: 'storage<MeshletMesh>', visibility: 'vertex' },
-      uMeshletData: { type: 'storage<u32>', visibility: 'vertex' },
-      uMeshletVertices: { type: 'storage<vec4<f32>>', visibility: 'vertex' },
+function fetchBit(name: string, indexed: boolean, uvs: boolean): ShaderBit {
+  return {
+    name,
+    structs: { MeshletMesh: { world: 'mat4x4<f32>', info: 'vec4<f32>' } },
+    bindings: {
+      pipe: {
+        uMeshletVisible: { type: 'storage<vec2<u32>>', visibility: 'vertex' },
+        uMeshletMeshes: { type: 'storage<MeshletMesh>', visibility: 'vertex' },
+        uMeshletData: { type: 'storage<u32>', visibility: 'vertex' },
+        uMeshletVertices: { type: 'storage<vec4<f32>>', visibility: 'vertex' },
+        ...(uvs ? { uMeshletUvs: { type: 'storage<vec2<f32>>', visibility: 'vertex' } } : null),
+      },
     },
-  },
-  gpu: {
-    vertex: {
-      header: MESHLET_WGSL,
-      fetch: /* wgsl */ `let item = uMeshletVisible[instanceIndex];
-  let meshRow = uMeshletMeshes[item >> MESH_ROW_SHIFT];
-  let base = (item & MESHLET_MASK) * MESHLET_STRIDE;
-  let tri = uMeshletData[base + MESHLET_VERTICES + vertexIndex / 3u];
-  let local = (tri >> ((vertexIndex % 3u) * 8u)) & 0xffu;
-  let stored = uMeshletVertices[uMeshletData[base + local]];${FETCH_END}`,
+    gpu: {
+      vertex: {
+        header: MESHLET_WGSL,
+        fetch: `${indexed ? INDEXED_FETCH : INSTANCE_FETCH}${FETCH_END}${uvs ? '\n  uv = uMeshletUvs[vertexNumber];' : ''}`,
+      },
     },
-  },
-};
+  };
+}
 
 /**
- * The vertex stage that reads each corner's own copy of its vertex, which `MeshletGeometries.cornerVertices` lays out
- * in corner order: one read fewer than {@link meshletVertexBit}, for 3 KB a meshlet
+ * Each cluster in its own colour, from a hash of its item, so two stones sharing a geometry differ too. A pipe's bits
+ * run before the material's, and the material multiplies `albedo` by its base colour, so the cluster's colour shows
+ * under the material's and is lit, shadowed and fogged like it
  */
-export const meshletCornerVertexBit: ShaderBit = {
-  name: 'meshletPipeCornerVertex',
-  structs: meshletVertexBit.structs,
-  bindings: {
-    pipe: {
-      uMeshletVisible: { type: 'storage<u32>', visibility: 'vertex' },
-      uMeshletMeshes: { type: 'storage<MeshletMesh>', visibility: 'vertex' },
-      uMeshletCornerVertices: { type: 'storage<vec4<f32>>', visibility: 'vertex' },
-    },
-  },
-  gpu: {
-    vertex: {
-      header: MESHLET_WGSL,
-      fetch: /* wgsl */ `let item = uMeshletVisible[instanceIndex];
-  let meshRow = uMeshletMeshes[item >> MESH_ROW_SHIFT];
-  let stored = uMeshletCornerVertices[(item & MESHLET_MASK) * MESHLET_CORNERS + vertexIndex];${FETCH_END}`,
-    },
-  },
-};
-
-/**
- * The indexed draw's vertex stage: the index is the mesh's row over the vertex's number, as `indexShader.ts` writes
- * it, so the stage reads the two straight from it, with no list and no corners between
- */
-export const meshletIndexedVertexBit: ShaderBit = {
-  name: 'meshletPipeIndexedVertex',
-  structs: meshletVertexBit.structs,
-  bindings: {
-    pipe: {
-      uMeshletMeshes: { type: 'storage<MeshletMesh>', visibility: 'vertex' },
-      uMeshletVertices: { type: 'storage<vec4<f32>>', visibility: 'vertex' },
-    },
-  },
-  gpu: {
-    vertex: {
-      header: MESHLET_WGSL,
-      fetch: /* wgsl */ `let meshRow = uMeshletMeshes[vertexIndex >> MESH_ROW_SHIFT];
-  // The low 18 bits, here a vertex's number rather than a meshlet's.
-  let stored = uMeshletVertices[vertexIndex & MESHLET_MASK];${FETCH_END}`,
-    },
-  },
-};
-
-/**
- * Each meshlet in its own colour, from a hash of its item, so two stones sharing a geometry differ too. A pipe's bits
- * run before the material's, and the material multiplies `albedo` by its base colour, so the meshlet's colour shows
- * under the stone's and is lit, shadowed and fogged like it
- */
-export const meshletColorBit: ShaderBit = {
+const meshletColorBit: ShaderBit = {
   name: 'meshletPipeColor',
   interStage: { vMeshletItem: 'u32' },
   gpu: {
     header: /* wgsl */ `
-// The darkest a channel goes, so every colour stays bright enough to read under the stone's own.
+// The darkest a channel goes, so every colour stays bright enough to read under the material's own.
 const MESHLET_COLOR_FLOOR: f32 = 0.25;
 
 fn meshletColor(item: u32) -> vec3<f32> {
@@ -140,17 +93,26 @@ fn meshletColor(item: u32) -> vec3<f32> {
 
   return mix(vec3<f32>(MESHLET_COLOR_FLOOR), vec3<f32>(1.0), rgb);
 }`,
-    vertex: { end: 'output.vMeshletItem = item;' },
+    vertex: { end: 'output.vMeshletItem = item.y ^ (item.x * 2654435761u);' },
     fragment: { material: 'albedo = meshletColor(input.vMeshletItem);' },
   },
 };
 
-/** What `compilePassShader` takes as the pipe's bits */
-export const meshletBits: readonly ShaderBit[] = [meshletVertexBit];
-/** The same, with each meshlet in its own colour */
-export const meshletColorBits: readonly ShaderBit[] = [meshletVertexBit, meshletColorBit];
-/** The same two, reading each corner's own copy of its vertex */
-export const meshletCornerBits: readonly ShaderBit[] = [meshletCornerVertexBit];
-export const meshletCornerColorBits: readonly ShaderBit[] = [meshletCornerVertexBit, meshletColorBit];
-/** What the indexed draw compiles with */
-export const meshletIndexedBits: readonly ShaderBit[] = [meshletIndexedVertexBit];
+/** Every list of bits a draw compiles with, made once: a shader is kept by the list it was compiled from */
+const BITS: readonly (readonly ShaderBit[])[] = [false, true].flatMap((uvs) =>
+  [false, true].flatMap((indexed) => {
+    const fetch = fetchBit(`meshlet${indexed ? 'Indexed' : 'Instance'}Fetch${uvs ? 'Uv' : ''}`, indexed, uvs);
+
+    return [[fetch], [fetch, meshletColorBit]];
+  }),
+);
+
+/**
+ * What `compilePassShader` takes as the pipe's bits
+ * @param indexed - Whether the draw is the indexed one.
+ * @param uvs - Whether the material reads UVs.
+ * @param colors - Whether each cluster shows in its own colour.
+ */
+export function meshletBits(indexed: boolean, uvs: boolean, colors: boolean): readonly ShaderBit[] {
+  return BITS[(uvs ? 4 : 0) + (indexed ? 2 : 0) + (colors ? 1 : 0)];
+}

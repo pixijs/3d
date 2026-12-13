@@ -1,44 +1,51 @@
 /**
- * The mesh path's level of detail: the meshlet cull's pick in JavaScript, setting each stone's `Mesh3D.geometry` as
- * the level of detail example does
+ * The mesh path's level of detail: the meshlet cull's test in JavaScript, for a whole mesh at a time, setting each
+ * mesh's `Mesh3D.geometry` as the level of detail example does
  *
- * A stone's radius on screen over `detail` is 1 where level 1 takes over and 1/2 where level 2 does: the formula
- * `cullShader.ts` runs per mesh on the GPU. The stones never move, so each one's sphere in the world is measured once.
+ * A level's error in metres, times the pixels a metre covers a metre away, over the mesh's distance, is its error on
+ * screen: the formula `cullShader.ts` runs per cluster on the GPU. Each mesh takes the coarsest level whose error
+ * stays under the one allowed. The meshes never move, so each one's sphere in the world is measured once.
  */
 
 import { Matrix4, Sphere } from '@pixi/3d';
-import type { Camera3D, Geometry3D, Mesh3D } from '@pixi/3d';
+import type { Camera3D, Mesh3D } from '@pixi/3d';
 import { DEG_TO_RAD } from 'pixi.js';
+
+import type { DetailLevel } from './simplifyLevels';
 
 export class LevelPick {
   private readonly _spheres: Sphere[];
+  /** Each mesh's largest scale, which its levels' errors grow by */
+  private readonly _scales: number[];
   /** Scratch for the camera's world matrix */
   private readonly _cameraWorld = new Matrix4();
   /** The eye the levels are picked from; a frozen cull keeps the one it froze with, as the meshlet cull does */
   private readonly _eye = { x: 0, y: 0, z: 0 };
 
   /**
-   * @param _stones - The stones, each at its finest geometry and in the scene.
-   * @param _levels - Each stone's levels, finest first.
+   * @param _meshes - The meshes, each at its finest geometry and in the scene.
+   * @param _levels - Each mesh's levels, finest first.
    */
   constructor(
-    private readonly _stones: readonly Mesh3D[],
-    private readonly _levels: readonly (readonly Geometry3D[])[],
+    private readonly _meshes: readonly Mesh3D[],
+    private readonly _levels: readonly (readonly DetailLevel[])[],
   ) {
-    this._spheres = _stones.map((stone) =>
-      stone.geometry.boundsSphere.applyMatrix4(stone.getGlobalTransform(), new Sphere()),
+    this._spheres = _meshes.map((mesh) =>
+      mesh.geometry.boundsSphere.applyMatrix4(mesh.getGlobalTransform(), new Sphere()),
     );
+    this._scales = _meshes.map((mesh, index) => this._spheres[index].radius / mesh.geometry.boundsSphere.radius);
   }
 
   /**
-   * Sets each stone's geometry to the level its size on screen picks
+   * Sets each mesh's geometry to the coarsest level that shows no more than the error allowed
    * @param camera - The view's camera.
-   * @param height - The view's height in pixels.
-   * @param detail - The radius on screen, in pixels, under which a stone drops a level; 0 keeps each at its finest.
+   * @param height - The view's height in physical pixels.
+   * @param pixelError - The largest error a level may show, in pixels; 0 keeps each mesh at its finest.
+   * @returns Whether any mesh changed level, which a shadow map kept from an earlier frame doesn't show.
    */
-  public update(camera: Camera3D, height: number, detail: number): void {
+  public update(camera: Camera3D, height: number, pixelError: number): boolean {
     const eye = this._eye;
-    const scale = detail > 0 ? height / (2 * Math.tan((camera.fov * DEG_TO_RAD) / 2)) / detail : 0;
+    const scale = pixelError > 0 ? height / (2 * Math.tan((camera.fov * DEG_TO_RAD) / 2)) / pixelError : 0;
 
     if (camera.cullFrustum === camera.frustum) {
       const world = camera.getGlobalTransform(this._cameraWorld).elements;
@@ -47,13 +54,22 @@ export class LevelPick {
       eye.y = world[13];
       eye.z = world[14];
     }
-    for (let i = 0; i < this._stones.length; i++) {
+    let changed = false;
+
+    for (let i = 0; i < this._meshes.length; i++) {
       const levels = this._levels[i];
       const { center, radius } = this._spheres[i];
-      const distance = Math.max(radius, Math.hypot(center.x - eye.x, center.y - eye.y, center.z - eye.z));
-      const level = scale > 0 ? Math.ceil(-Math.log2((radius * scale) / distance)) : 0;
+      const nearest = Math.max(Math.hypot(center.x - eye.x, center.y - eye.y, center.z - eye.z) - radius, camera.near);
+      // The error a level may have, in the geometry's units, to stay under the error allowed from here.
+      const allowed = scale > 0 ? nearest / (scale * this._scales[i]) : 0;
+      let level = 0;
 
-      this._stones[i].geometry = levels[Math.min(levels.length - 1, Math.max(0, level))];
+      while (level + 1 < levels.length && levels[level + 1].error <= allowed) level++;
+      if (this._meshes[i].geometry === levels[level].geometry) continue;
+      this._meshes[i].geometry = levels[level].geometry;
+      changed = true;
     }
+
+    return changed;
   }
 }

@@ -1,64 +1,49 @@
 /**
- * Geometry in, meshlets out: groups triangles on the CPU, once per geometry, into patches of at most 64 triangles
- * and 64 unique vertices, scored by vertex reuse, normal-cone alignment and distance so every patch culls tightly
- * and fits one vertex per thread in a 64-lane compute workgroup
+ * Triangles in, clusters out: groups triangles into patches of at most 64 triangles and 64 unique vertices, scored by
+ * vertex reuse, normal-cone alignment and distance, so every patch culls tightly and fits one vertex per thread in a
+ * 64-lane compute workgroup
  */
 
-import { buildAdjacency, measureTriangles, packVertices, writeMeshletBounds } from './meshletPack';
+import { MESHLET_BOUNDS_FLOATS, MESHLET_STRIDE, MESHLET_TRIANGLES, MESHLET_VERTICES } from './meshletLayout';
+import { measureTriangles, writeMeshletBounds } from './meshletPack';
 
-/** Maximum triangles a meshlet holds */
-export const MESHLET_TRIANGLES = 64;
-/** Maximum unique vertices a meshlet holds, matching one compute workgroup lane per vertex */
-export const MESHLET_VERTICES = 64;
-/** Words per meshlet in `Meshlets.data`: 64 global vertex indices followed by 64 packed local triangles */
-export const MESHLET_STRIDE = MESHLET_VERTICES + MESHLET_TRIANGLES;
-/** Corners a meshlet draws in the non-indexed path: three per triangle slot */
-export const MESHLET_CORNERS = MESHLET_TRIANGLES * 3;
-/** Floats a meshlet's bounds take: a sphere, then a cone axis and cutoff */
-export const MESHLET_BOUNDS_FLOATS = 8;
-
-/** Weight on normal alignment when choosing the next triangle, so patches follow smooth faces instead of sharp ridges */
+/** Weight on normal alignment when choosing the next triangle, so patches follow smooth faces, not sharp ridges */
 const CONE_WEIGHT = 3;
 /** Weight on normalised distance from the patch centre, keeping bounding spheres tight */
 const DIST_WEIGHT = 10;
 /** Bit set in a packed triangle word to mark a live triangle; padded slots hold 0 */
 const LIVE_TRIANGLE_BIT = 0x01000000;
 
-/** A geometry cut into meshlets, ready to append to the pipe's buffers */
-export interface Meshlets {
-  /** Four floats a vertex: position, then octahedral normal in two signed 16-bit lanes */
-  vertices: Float32Array;
+/** Triangles cut into clusters */
+export interface Clustered {
   /**
-   * {@link MESHLET_STRIDE} `u32` words per meshlet: 64 geometry vertex numbers (unused slots repeat the last vertex),
-   * then 64 packed triangles `(a | (b << 8) | (c << 16) | 0x01000000)` with 0 for padded slots
+   * `MESHLET_STRIDE` `u32` words per cluster: 64 vertex numbers (unused slots repeat the last vertex), then 64 packed
+   * triangles `(a | (b << 8) | (c << 16) | 0x01000000)` with 0 for padded slots
    */
   data: Uint32Array;
-  /** {@link MESHLET_BOUNDS_FLOATS} a meshlet: the sphere's centre and radius, then the cone's axis and cutoff */
+  /** `MESHLET_BOUNDS_FLOATS` a cluster: the sphere's centre and radius, then the cone's axis and cutoff */
   bounds: Float32Array;
-  /** How many meshlets */
   count: number;
-  /** How many triangles the geometry has, so the pane can count what was drawn */
-  triangleCount: number;
 }
 
 /**
- * Cuts one geometry into cone-aligned meshlets capped at 64 unique vertices and 64 triangles
- * @param positions - Three floats a vertex.
- * @param normals - Three floats a vertex, unit length.
- * @param indices - Three vertex numbers a triangle.
+ * Grows cone-aligned clusters over the triangles and writes each one's sphere and cone
+ * @param pos - Three floats a vertex.
+ * @param idx - Three vertex numbers a triangle.
+ * @param vc - How many vertices `pos` holds.
+ * @param tc - How many triangles `idx` holds.
+ * @param weld - Each vertex's first vertex at the same position: a cluster grows across a UV seam, where two vertices
+ * share a position, as it does across any edge.
  */
-export function buildMeshlets(positions: Float32Array, normals: Float32Array, indices: ArrayLike<number>): Meshlets {
-  const vertexCount = positions.length / 3;
-  const triangleCount = indices.length / 3;
-  const { data, bounds, count } = clusterTriangles(positions, indices, vertexCount, triangleCount);
-
-  return { vertices: packVertices(positions, normals, vertexCount), data, bounds, count, triangleCount };
-}
-
-/** Builds vertex-to-triangle adjacency, grows cone-aligned meshlets and writes each meshlet's sphere and cone */
-function clusterTriangles(pos: Float32Array, idx: ArrayLike<number>, vc: number, tc: number) {
+export function clusterTriangles(
+  pos: Float32Array,
+  idx: ArrayLike<number>,
+  vc: number,
+  tc: number,
+  weld: ArrayLike<number>,
+): Clustered {
   const { triC, triN, invDiag } = measureTriangles(pos, idx, tc);
-  const { adjOff, adjTris } = buildAdjacency(idx, vc, tc);
+  const { adjOff, adjTris } = buildAdjacency(idx, weld, vc, tc);
   let cap = Math.max(16, Math.ceil(tc / 48));
   let data = new Uint32Array(cap * MESHLET_STRIDE);
   let bounds = new Float32Array(cap * MESHLET_BOUNDS_FLOATS);
@@ -111,7 +96,7 @@ function clusterTriangles(pos: Float32Array, idx: ArrayLike<number>, vc: number,
           vStamp[v] = mId;
           localSlot[v] = vCount;
           data[base + vCount++] = v;
-          for (let p = adjOff[v]; p < adjOff[v + 1]; p++) {
+          for (let p = adjOff[weld[v]]; p < adjOff[weld[v] + 1]; p++) {
             const nt = adjTris[p];
 
             if (!used[nt] && cStamp[nt] !== mId) {
@@ -187,4 +172,19 @@ function grow<T extends Float32Array | Uint32Array>(source: T, next: T): T {
   next.set(source);
 
   return next;
+}
+
+/** For each position, the triangles round it, as one list with where each position's run starts */
+function buildAdjacency(idx: ArrayLike<number>, weld: ArrayLike<number>, vc: number, tc: number) {
+  const adjOff = new Uint32Array(vc + 1);
+
+  for (let i = 0; i < tc * 3; i++) adjOff[weld[idx[i]] + 1]++;
+  for (let v = 0; v < vc; v++) adjOff[v + 1] += adjOff[v];
+
+  const adjTris = new Uint32Array(tc * 3);
+  const cur = adjOff.slice(0, vc);
+
+  for (let i = 0; i < tc * 3; i++) adjTris[cur[weld[idx[i]]]++] = Math.floor(i / 3);
+
+  return { adjOff, adjTris };
 }

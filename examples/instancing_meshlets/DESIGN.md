@@ -4,6 +4,8 @@ Design only, written on 8 December 2026 against `269e5a66`, the head of `gpu-dri
 
 The goal is Mat's: build a meshlet renderer as a decent-looking example on the draw-pipe API, and write down what it wished the engine had. The example is the test. The log is the result.
 
+**13 December 2026.** This file is the first design, kept as the record of where the example started. The pipe has since been rebuilt, and three things below no longer hold. It builds a cluster hierarchy and picks detail per cluster on the GPU, where this design picks a fixed level per object. It has an occlusion test, against a depth it draws itself. And it takes any mesh, textured ones included, where this design is stones only. [README.md](README.md) says what the pipe does now, and the last section of [ENGINE-LOG.md](ENGINE-LOG.md) what the rebuild asked of the engine.
+
 Names in this file that are not in backticks don't exist yet. `npm run test:docs` checks every backticked name against the source, so give them backticks only once the code is there.
 
 ## What it is

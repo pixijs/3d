@@ -1,5 +1,5 @@
 /**
- * The pane: which pipe draws the stones and how, the level of detail, how the meshlet pipe draws, the cull's switches,
+ * The pane: which pipe draws the stones and how, the error allowed, how the meshlet pipe draws, the cull's switches,
  * and what the cull kept
  *
  * The rows that move stones between pipes or pin the cull call an action from `index.ts`, so every engine call the
@@ -7,7 +7,6 @@
  */
 
 import type { ThemePane } from '../shared/theme/ThemePane';
-import { MESHLET_TRIANGLES } from './buildMeshlets';
 import type { MeshletPipe } from './MeshletPipe';
 
 /** The pipes a stone can be drawn by, as `renderPipeId`s */
@@ -19,6 +18,8 @@ export interface ControlActions {
   drawBy: (pipeId: StonePipe) => void;
   /** Pins the cull to what the camera sees now, or lets it follow the camera again */
   freezeCull: (on: boolean) => void;
+  /** Draws the kept shadow map again, after a row changed what it shows */
+  refreshShadows: () => void;
 }
 
 export interface ControlsOptions {
@@ -37,7 +38,7 @@ const NONE = '–';
 export function createControls({ pane, meshlets, drawnBy, webgpu, actions }: ControlsOptions): { update(): void } {
   const rows = { drawnBy, show: 'materials', freezeCull: false };
   /** -1 shows a dash */
-  const drawn = { meshlets: -1, triangles: -1, draws: -1 };
+  const drawn = { clusters: -1, triangles: -1, draws: -1 };
   const ofTotal = (total: () => number) => (count: number) =>
     count < 0 ? NONE : `${count.toLocaleString()} of ${total().toLocaleString()}`;
 
@@ -51,13 +52,15 @@ export function createControls({ pane, meshlets, drawnBy, webgpu, actions }: Con
   pane
     .addBinding(rows, 'show', { options: { materials: 'materials', meshlets: 'meshlets' }, disabled: !webgpu })
     .on('change', ({ value }) => (meshlets.showMeshlets = value === 'meshlets'));
-  // Both pipes read it: the meshlet cull on the GPU, and the lesson's pick for the mesh path.
-  pane.addBinding(meshlets, 'detail', { min: 0, max: 160, step: 1 });
+  // Both pipes read it: the meshlet cull per cluster on the GPU, and the lesson's pick per stone for the mesh path.
+  pane.addBinding(meshlets, 'pixelError', { label: 'pixel error', min: 0, max: 8, step: 0.25 });
+  pane
+    .addBinding(meshlets, 'shadowError', { label: 'shadow error', min: 0, max: 8, step: 0.25, disabled: !webgpu })
+    .on('change', actions.refreshShadows);
 
   const draw = pane.addFolder({ title: 'draw' });
 
   draw.addBinding(meshlets, 'indexed', { label: 'indexed draw', disabled: !webgpu });
-  draw.addBinding(meshlets, 'cornerVertices', { label: 'corner vertices', disabled: !webgpu });
 
   const cull = pane.addFolder({ title: 'cull' });
 
@@ -65,10 +68,11 @@ export function createControls({ pane, meshlets, drawnBy, webgpu, actions }: Con
   cull.addBinding(meshlets, 'coneCull', { label: 'cone cull', disabled: !webgpu });
   cull.addBinding(meshlets, 'shadowCone', { label: 'shadow cone', disabled: !webgpu });
   cull.addBinding(meshlets, 'triangleCull', { label: 'triangle cull', disabled: !webgpu });
+  cull.addBinding(meshlets, 'occlusion', { disabled: !webgpu });
 
   const counts = pane.addFolder({ title: 'drawn' });
 
-  counts.addBinding(drawn, 'meshlets', { readonly: true, format: ofTotal(() => meshlets.store.itemCount) });
+  counts.addBinding(drawn, 'clusters', { readonly: true, format: ofTotal(() => meshlets.store.visibleRoom) });
   counts.addBinding(drawn, 'triangles', { readonly: true, format: ofTotal(() => meshlets.store.triangleCount) });
   counts.addBinding(drawn, 'draws', {
     label: 'draw calls',
@@ -80,9 +84,8 @@ export function createControls({ pane, meshlets, drawnBy, webgpu, actions }: Con
     update() {
       const on = rows.drawnBy === 'meshlets';
 
-      drawn.meshlets = on ? meshlets.drawnMeshlets : -1;
-      // Every level of every stone is whole meshlets, 48,768 triangles in 762 at the finest, so this is exact.
-      drawn.triangles = drawn.meshlets < 0 ? -1 : drawn.meshlets * MESHLET_TRIANGLES;
+      drawn.clusters = on ? meshlets.drawnClusters : -1;
+      drawn.triangles = on ? meshlets.drawnTriangles : -1;
       drawn.draws = on ? meshlets.drawCallCount() : -1;
     },
   };

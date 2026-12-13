@@ -1,24 +1,34 @@
 /**
  * The meshlet pipe's draws for one pass and camera: one indirect draw per material, or one for every material in a
- * shadow map whose shader doesn't read it. With an index buffer, a material's meshlets that fit draw indexed and the
+ * shadow map whose shader doesn't read it. With an index buffer, a material's clusters that fit draw indexed and the
  * rest draw an instance each; without one, all draw an instance each. Each shader is compiled on first use, per pass,
  * set of bits and material; materials of one kind share a shader, which `bindMaterial` switches. Each material hears
  * of the draws through a `MaterialUser` of its own, which drops the shaders when the material's shader changes
  */
 
 import { RenderPassBit } from '@pixi/3d';
-import type { BaseMaterial3D, MaterialUser, PipeDrawOptions, RenderSession, ShaderBit } from '@pixi/3d';
+import type {
+  BaseMaterial3D,
+  MaterialShaderInputs,
+  MaterialUser,
+  PipeDrawOptions,
+  RenderSession,
+  ShaderBit,
+} from '@pixi/3d';
 import { Geometry } from 'pixi.js';
 import type { BindGroup, Buffer, GpuEncoderSystem, State, WebGPURenderer } from 'pixi.js';
 
 import { OVERFLOW_OFFSET, SPLIT_WORDS } from './indexShader';
-import { meshletBits, meshletIndexedBits } from './meshletBits';
+import { meshletBits } from './meshletBits';
 import type { MeshletCullState } from './MeshletCullState';
 
 /** Bytes of one `drawIndirect`'s four numbers */
 const DRAW_ARGS_BYTES = 16;
 /** Bytes of one material's split args */
 const SPLIT_BYTES = SPLIT_WORDS * 4;
+
+/** What a draw whose fetch reads UVs tells the material: the fetch sets `uv`, so a normal map can be read */
+const UV_INPUTS: MaterialShaderInputs = { pipeUv: true };
 
 /** A shader `compilePassShader` made, and whether it reads the material */
 type PassShader = ReturnType<WebGPURenderer['material3d']['compilePassShader']>;
@@ -35,13 +45,11 @@ const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
 /** What a pass draws with, besides its cull */
 export interface PassDraws {
   materials: readonly BaseMaterial3D[];
-  /** What the forward pass's instance draw compiles with */
-  bits: readonly ShaderBit[];
-  /** What the shadow map's instance draw compiles with */
-  shadowBits: readonly ShaderBit[];
-  /** Whether the forward pass draws an instance per meshlet, even with an index buffer */
-  pullAll: boolean;
-  /** Whether a camera can see more meshlets than its index buffer holds */
+  /** Whether each material's meshes carry UVs for its shader to read */
+  uvs: readonly boolean[];
+  /** Whether the forward pass shows each cluster in its own colour */
+  colors: boolean;
+  /** Whether a camera can see more clusters than its index buffer holds */
   canOverflow: boolean;
 }
 
@@ -77,25 +85,26 @@ export class MeshletDraws {
     // A shadow map draws with its pass's state, which keeps the faces the light sees; a colour pass keeps none.
     const passState = session.view3d.passByBit[options.passBit].descriptor?.state;
     const count = shadow ? this._shadowDraws : pass.materials.length;
-    const bits = shadow ? pass.shadowBits : pass.bits;
     const splits = cull.splits;
-    const indexed = splits !== null && (shadow || !pass.pullAll);
-    const instanced = !indexed || pass.canOverflow;
+    const colors = pass.colors && !shadow;
 
     for (let d = 0; d < count; d++) {
       const material = pass.materials[d];
       const state = passState ?? material.state;
+      // A shadow map that draws every material at once reads none of them, so it reads no UVs either.
+      const uvs = pass.uvs[d] && !(shadow && count === 1);
+      const group = uvs ? cull.uvBindGroup : cull.bindGroup;
 
-      if (indexed) {
-        const shader = this._shader(material, options.passBit, session, meshletIndexedBits).shader;
+      if (splits) {
+        const shader = this._shader(material, options.passBit, session, meshletBits(true, uvs, colors), uvs).shader;
 
-        this._encode(renderer, options, session, material, shader, cull.indexGeometry!, cull.indexBindGroup!, state);
+        this._encode(renderer, options, session, material, shader, cull.indexGeometry!, group, state);
         this._drawIndirect(renderer, splits, d * SPLIT_BYTES);
       }
-      if (instanced) {
-        const shader = this._shader(material, options.passBit, session, bits).shader;
+      if (!splits || pass.canOverflow) {
+        const shader = this._shader(material, options.passBit, session, meshletBits(false, uvs, colors), uvs).shader;
 
-        this._encode(renderer, options, session, material, shader, this._emptyGeometry, cull.bindGroup, state);
+        this._encode(renderer, options, session, material, shader, this._emptyGeometry, group, state);
         if (splits) this._drawIndirect(renderer, splits, d * SPLIT_BYTES + OVERFLOW_OFFSET);
         else this._drawIndirect(renderer, cull.drawArgs, d * DRAW_ARGS_BYTES);
       }
@@ -110,7 +119,9 @@ export class MeshletDraws {
     if (this._shadowDraws > 0) return this._shadowDraws;
     this._shadowDraws = 1;
     for (const material of materials) {
-      if (this._shader(material, RenderPassBit.SHADOW, session, meshletBits).bindsMaterial) {
+      if (
+        this._shader(material, RenderPassBit.SHADOW, session, meshletBits(false, false, false), false).bindsMaterial
+      ) {
         this._shadowDraws = materials.length;
       }
     }
@@ -174,6 +185,7 @@ export class MeshletDraws {
     passBit: number,
     session: RenderSession,
     bits: readonly ShaderBit[],
+    uvs: boolean,
   ): PassShader {
     const byBits = this._shaders[passBit];
     let shaders = byBits.get(bits);
@@ -185,7 +197,9 @@ export class MeshletDraws {
     if (!shader) {
       const view3d = session.view3d;
 
-      shader = session.renderer.material3d.compilePassShader(material, view3d.passByBit[passBit], view3d, bits);
+      shader = session.renderer.material3d.compilePassShader(material, view3d.passByBit[passBit], view3d, bits, {
+        inputs: uvs ? UV_INPUTS : undefined,
+      });
       shaders.set(material, shader);
     }
 

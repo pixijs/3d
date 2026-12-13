@@ -3,7 +3,7 @@
  * bounding sphere and normal cone
  */
 
-import { MESHLET_BOUNDS_FLOATS } from './buildMeshlets';
+import { MESHLET_BOUNDS_FLOATS } from './meshletLayout';
 
 /** Under this, the triangles of a meshlet face too many ways for a cone to cull anything */
 const MIN_CONE_SPREAD = 0.1;
@@ -154,24 +154,4 @@ export function measureTriangles(pos: Float32Array, idx: ArrayLike<number>, tc: 
     triN,
     invDiag: 1 / Math.max(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]), 1e-6),
   };
-}
-
-/** Compressed vertex-to-triangle adjacency lists */
-export function buildAdjacency(idx: ArrayLike<number>, vc: number, tc: number) {
-  const counts = new Uint32Array(vc);
-
-  for (let i = 0; i < tc * 3; i++) counts[idx[i]]++;
-  const adjOff = new Uint32Array(vc + 1);
-
-  for (let v = 0; v < vc; v++) adjOff[v + 1] = adjOff[v] + counts[v];
-  const adjTris = new Uint32Array(tc * 3);
-  const cur = new Uint32Array(adjOff);
-
-  for (let t = 0; t < tc; t++) {
-    adjTris[cur[idx[t * 3]]++] = t;
-    adjTris[cur[idx[t * 3 + 1]]++] = t;
-    adjTris[cur[idx[t * 3 + 2]]++] = t;
-  }
-
-  return { adjOff, adjTris };
 }
