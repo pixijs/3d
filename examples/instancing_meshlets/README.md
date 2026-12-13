@@ -69,9 +69,10 @@ in JavaScript. On WebGL there is no meshlet pipe, and the meshes are drawn that 
   `Geometry` with one unread attribute, a `Shader`, and `GpuEncoderSystem`'s `drawIndirect`, which draws indexed when
   the geometry has an index buffer. The cull itself is raw WebGPU on the `WebGPURenderer`'s device: a compute pass of
   three dispatches, five with `indexed`, the third sized by the second and the fifth by the fourth with
-  `dispatchWorkgroupsIndirect`, and before it, with `occlusion`, a depth-only render pass and the compute pass that
-  builds its pyramid. A `State`, its `culling` and `clockwiseFrontFace`, says whether a pass shows front faces only,
-  which `triangleCull` needs. `WebGLRenderer` is the other type `init` can be given. `Application` and `RendererType`.
+  `dispatchWorkgroupsIndirect`, and, with `occlusion`, a second-phase cull and draw against the engine's `DepthPyramid`
+  after the opaque pass builds it. A `State`, its `culling` and `clockwiseFrontFace`, says whether a pass shows front
+  faces only, which `triangleCull` needs. `WebGLRenderer` is the other type `init` can be given. `Application` and
+  `RendererType`.
 - `OrbitCamera` from `@pixi/3d/extras`: drag to orbit.
 - `meshoptimizer`, the one import from outside the engine and pixi: its simplifier builds the pipe's levels and the
   mesh path's. The engine already depends on it, for compressed glTF.
@@ -113,24 +114,25 @@ the last column is the ratio inside each block:
 | Opening view, full detail | 1,361    | 2,482  | 0.52 to 0.58      |
 
 The camera circling the stones once in 40 seconds, so the pipe culls every frame
-(`2026-12-13T00-28-17-698-meshlets-orbit-chrome-111c`, every arm steady within 1%):
+(`2026-12-13T15-21-31-869-meshlets-orbit-chrome-0f1c`, every arm steady within 1%):
 
 | Shadow map                     | Meshlets | Meshes | Meshlets ÷ meshes |
 | ------------------------------ | -------- | ------ | ----------------- |
-| Kept                           | 570      | 450    | 1.27              |
-| Drawn every frame              | 593      | 567    | 1.05              |
-| Kept, full detail              | 2,534    | 2,472  | 1.02              |
-| Drawn every frame, full detail | 2,659    | 5,327  | 0.50              |
+| Kept                           | 586      | 567    | 1.03              |
+| Drawn every frame              | 604      | 585    | 1.03              |
+| Kept, full detail              | 2,679    | 2,546  | 1.05              |
+| Drawn every frame, full detail | 2,744    | 6,012  | 0.46              |
 
 Where stones hide stones, a few metres up (`low`) and at a walker's eye among the outer rings (`ground`), with the
-map kept (`2026-12-13T00-40-33-276-meshlets-low-chrome-03e0`, `2026-12-13T00-50-57-149-meshlets-ground-chrome-284b`):
+map kept and two-phase occlusion against the engine's `DepthPyramid`
+(`2026-12-13T15-16-08-432-meshlets-low-chrome-ce1c`, `2026-12-13T15-12-21-161-meshlets-ground-chrome-8ef1`):
 
 | View             | Meshlets | Meshlets, no `occlusion` | Meshes |
 | ---------------- | -------- | ------------------------ | ------ |
-| Low, still       | 355      | 370                      | 387    |
-| Low, circling    | 504      | 503                      | 479    |
-| Ground, still    | 320      | 378                      | 391    |
-| Ground, circling | 459      | 505                      | 552    |
+| Low, still       | 375      | 382                      | 403    |
+| Low, circling    | 529      | 530                      | 574    |
+| Ground, still    | 314      | 364                      | 402    |
+| Ground, circling | 442      | 507                      | 564    |
 
 The pipe's steps, with the camera circling and the map drawn every frame
 (`2026-12-13T00-36-28-595-meshlets-steps-chrome-77e8`):
@@ -169,9 +171,9 @@ whose edges gap where neighbours differ in level:
   hold still. At a pixel of error the two paths meet, and at full detail the pipe takes half the time.
 - `indexed draw` takes a quarter off the frame and `triangle cull` an eighth. `cone cull` takes 2.5%: the triangle
   cull would drop the same triangles later.
-- `occlusion` takes 4% off the still frame a few metres up and nothing off the circling one, where it rests. At a
-  walker's eye it takes 15% off the still frame and 9% off the circling one, and there the pipe is ahead of the mesh
-  path either way, by 18% and 17%.
+- `occlusion` takes 2% off the still frame a few metres up and nothing off the circling one, where it rests. At a
+  walker's eye it takes 14% off the still frame and 13% off the circling one (-13.3% HL), and there the pipe beats the
+  mesh path by 22% either way.
 - The single big mesh is the case the mesh pipe has no answer to: the pipe takes between a third and two thirds of
   its time. Tiles cut by hand are slower than the pipe while the camera stands and faster while it walks, when the
   pipe's cull adds 0.16 ms a frame, and their edges gap, which the pipe's clusters don't.
