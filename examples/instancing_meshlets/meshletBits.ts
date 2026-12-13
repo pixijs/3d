@@ -9,7 +9,8 @@
  * lit, textured, shadowed, fogged and tone mapped like any mesh.
  */
 
-import type { ShaderBit } from '@pixi/3d';
+import type { ShaderBit, ShaderBitTemplate } from '@pixi/3d';
+import type { Shader, WebGPURenderer } from 'pixi.js';
 
 import { MESHLET_STRIDE, MESHLET_VERTICES, SLOT_SHIFT } from './meshletLayout';
 
@@ -107,6 +108,58 @@ const BITS: readonly (readonly ShaderBit[])[] = [false, true].flatMap((uvs) =>
   }),
 );
 
+/** Position-only vertex fetch for a single-draw opaque shadow map: skips normal unpack and all varyings */
+function depthBit(name: string, indexed: boolean): ShaderBit {
+  return {
+    name,
+    structs: { MeshletMesh: { world: 'mat4x4<f32>', info: 'vec4<f32>' } },
+    bindings: {
+      pipe: {
+        uMeshletVisible: { type: 'storage<vec2<u32>>', visibility: 'vertex' },
+        uMeshletMeshes: { type: 'storage<MeshletMesh>', visibility: 'vertex' },
+        uMeshletData: { type: 'storage<u32>', visibility: 'vertex' },
+        uMeshletVertices: { type: 'storage<vec4<f32>>', visibility: 'vertex' },
+      },
+    },
+    gpu: {
+      vertex: {
+        header: `const MESHLET_STRIDE: u32 = ${MESHLET_STRIDE}u;\nconst MESHLET_VERTICES: u32 = ${MESHLET_VERTICES}u;`,
+        fetch: `${indexed ? INDEXED_FETCH : INSTANCE_FETCH}
+  let position = vec4<f32>(uMeshletVertices[vertexNumber].xyz, 1.0);
+  let modelMatrix = uMeshletMeshes[item.x].world;`,
+      },
+    },
+  };
+}
+
+const DEPTH_BITS: readonly ShaderBit[] = [
+  depthBit('meshletInstanceDepth', false),
+  depthBit('meshletIndexedDepth', true),
+];
+
+const DEPTH_TEMPLATE: ShaderBitTemplate = {
+  bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe'],
+  gpu: /* wgsl */ `
+{{header}}
+{{vertexHeader}}
+
+@vertex
+fn mainVertex(
+  @builtin(instance_index) instanceIndex: u32,
+  @builtin(vertex_index) vertexIndex: u32
+) -> @builtin(position) vec4<f32> {
+  {{vertexFetch}}
+  var clipPosition = camera.uViewProjectionMatrix * (modelMatrix * position);
+  // Flatten casters past an orthographic shadow map's near plane onto it, matching shadowDepthClampBit.
+  clipPosition.z = select(clipPosition.z, max(clipPosition.z, 0.0), camera.uProjectionMatrix[3][3] == 1.0);
+  return clipPosition;
+}
+
+@fragment
+fn mainFragment() {}
+`,
+};
+
 /**
  * What `compilePassShader` takes as the pipe's bits
  * @param indexed - Whether the draw is the indexed one.
@@ -115,4 +168,9 @@ const BITS: readonly (readonly ShaderBit[])[] = [false, true].flatMap((uvs) =>
  */
 export function meshletBits(indexed: boolean, uvs: boolean, colors: boolean): readonly ShaderBit[] {
   return BITS[(uvs ? 4 : 0) + (indexed ? 2 : 0) + (colors ? 1 : 0)];
+}
+
+/** Compiles the position-only shadow shader, skipping normal unpacking, `normalScale` and unused varyings */
+export function compileMeshletDepthShader(renderer: WebGPURenderer, indexed: boolean): Shader {
+  return renderer.material3d.compileViewShader([DEPTH_BITS[indexed ? 1 : 0]], DEPTH_TEMPLATE);
 }

@@ -80,9 +80,8 @@ export class MeshletPipe implements DrawPipe {
   private readonly _draws = new MeshletDraws();
   /** Refilled per draw from the pipe's settings */
   private readonly _pass: PassDraws = { materials: [], uvs: [], colors: false, canOverflow: false };
-  /** Each pass's cull, by its `passUid`, made on its first `prepare` and freed in `releasePass` */
+  /** Each pass's cull by `passUid`, and its grown index room across store rebuilds */
   private readonly _states = new Map<number, MeshletCullState>();
-  /** Each pass's index room once it has grown, which outlives the states a change to the store frees */
   private readonly _rooms = new Map<number, number>();
   private readonly _cull = new MeshletCull();
   private _renderer: WebGPURenderer | null = null;
@@ -199,11 +198,12 @@ export class MeshletPipe implements DrawPipe {
     if (!cull) return;
 
     const pass = this._pass;
+    const fit = cull.settled && cull.counts.drawn >= 0 && cull.counts.drawn <= cull.indexRoom;
 
     pass.materials = this.store.materials;
     pass.uvs = this.store.materialUvs;
     pass.colors = this.showMeshlets;
-    pass.canOverflow = cull.indexRoom < this.store.visibleRoom;
+    pass.canOverflow = cull.indexRoom < this.store.visibleRoom && !fit;
     this._draws.encode(this._renderer!, options, session, cull, pass);
   }
 

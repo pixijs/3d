@@ -16,10 +16,10 @@ import type {
   ShaderBit,
 } from '@pixi/3d';
 import { Geometry } from 'pixi.js';
-import type { BindGroup, Buffer, GpuEncoderSystem, State, WebGPURenderer } from 'pixi.js';
+import type { GpuEncoderSystem, Shader, State, WebGPURenderer } from 'pixi.js';
 
 import { OVERFLOW_OFFSET, SPLIT_WORDS } from './indexShader';
-import { meshletBits } from './meshletBits';
+import { compileMeshletDepthShader, meshletBits } from './meshletBits';
 import type { MeshletCullState } from './MeshletCullState';
 
 /** Bytes of one `drawIndirect`'s four numbers */
@@ -70,10 +70,12 @@ export class MeshletDraws {
   };
   /** Draws a shadow map takes, 1 or one per material; 0 until `shadowDrawCount` counts them */
   private _shadowDraws = 0;
+  /** Position-only shaders for single-draw opaque shadow maps: `[instanced, indexed]` */
+  private readonly _depthShaders: [Shader | null, Shader | null] = [null, null];
   /** One user per material, since a user hears one material at a time */
   private readonly _users = new Map<BaseMaterial3D, MaterialUser>();
 
-  /** Encodes the pass's draws from its cull */
+  /** Encodes the pass's draws from its cull, grouping indexed draws before overflow draws to cut pipeline swaps */
   public encode(
     renderer: WebGPURenderer,
     options: PipeDrawOptions,
@@ -82,33 +84,48 @@ export class MeshletDraws {
     pass: PassDraws,
   ): void {
     const shadow = options.passBit === RenderPassBit.SHADOW;
-    // A shadow map draws with its pass's state, which keeps the faces the light sees; a colour pass keeps none.
     const passState = session.view3d.passByBit[options.passBit].descriptor?.state;
     const count = shadow ? this._shadowDraws : pass.materials.length;
     const splits = cull.splits;
     const colors = pass.colors && !shadow;
+    const depthOnly = shadow && count === 1;
 
-    for (let d = 0; d < count; d++) {
-      const material = pass.materials[d];
-      const state = passState ?? material.state;
-      // A shadow map that draws every material at once reads none of them, so it reads no UVs either.
-      const uvs = pass.uvs[d] && !(shadow && count === 1);
-      const group = uvs ? cull.uvBindGroup : cull.bindGroup;
+    // Two passes over the materials: all indexed draws first, then any overflow/instanced draws.
+    for (let stage = 0; stage < 2; stage++) {
+      const indexed = stage === 0;
 
-      if (splits) {
-        const shader = this._shader(material, options.passBit, session, meshletBits(true, uvs, colors), uvs).shader;
+      if (indexed ? !splits : splits && !pass.canOverflow) continue;
 
-        this._encode(renderer, options, session, material, shader, cull.indexGeometry!, group, state);
-        this._drawIndirect(renderer, splits, d * SPLIT_BYTES);
-      }
-      if (!splits || pass.canOverflow) {
-        const shader = this._shader(material, options.passBit, session, meshletBits(false, uvs, colors), uvs).shader;
+      const geometry = indexed ? cull.indexGeometry! : this._emptyGeometry;
+      const args = splits ?? cull.drawArgs;
+      const indirectBuffer = renderer.buffer.getGPUBuffer(args);
+      const stride = splits ? SPLIT_BYTES : DRAW_ARGS_BYTES;
+      const base = !indexed && splits ? OVERFLOW_OFFSET : 0;
 
-        this._encode(renderer, options, session, material, shader, this._emptyGeometry, group, state);
-        if (splits) this._drawIndirect(renderer, splits, d * SPLIT_BYTES + OVERFLOW_OFFSET);
-        else this._drawIndirect(renderer, cull.drawArgs, d * DRAW_ARGS_BYTES);
+      for (let d = 0; d < count; d++) {
+        const material = pass.materials[d];
+        const uvs = pass.uvs[d] && !depthOnly;
+        const shader = depthOnly
+          ? (this._depthShaders[indexed ? 1 : 0] ??= compileMeshletDepthShader(renderer, indexed))
+          : this._shader(material, options.passBit, session, meshletBits(indexed, uvs, colors), uvs).shader;
+
+        if (!depthOnly) renderer.material3d.bindMaterial(shader, material);
+        shader.groups[0] = session.globalBindGroup;
+        shader.groups[1] = options.cameraData.bindGroup;
+        shader.groups[2] = uvs ? cull.uvBindGroup : cull.bindGroup;
+        drawOptions.geometry = geometry;
+        drawOptions.shader = shader;
+        drawOptions.state = passState ?? material.state;
+        drawOptions.indirectBuffer = indirectBuffer;
+        drawOptions.indirectOffset = d * stride + base;
+        renderer.encoder.drawIndirect(drawOptions);
+        this.drawCount++;
       }
     }
+    drawOptions.geometry = null!;
+    drawOptions.shader = null!;
+    drawOptions.state = null!;
+    drawOptions.indirectBuffer = null!;
   }
 
   /**
@@ -143,6 +160,9 @@ export class MeshletDraws {
   public clearShaders(): void {
     this._shaders[RenderPassBit.OPAQUE].clear();
     this._shaders[RenderPassBit.SHADOW].clear();
+    this._depthShaders[0]?.destroy();
+    this._depthShaders[1]?.destroy();
+    this._depthShaders[0] = this._depthShaders[1] = null;
     this._shadowDraws = 0;
   }
 
@@ -204,38 +224,6 @@ export class MeshletDraws {
     }
 
     return shader;
-  }
-
-  /** Binds the material and fills the draw's options but for its args */
-  private _encode(
-    renderer: WebGPURenderer,
-    options: PipeDrawOptions,
-    session: RenderSession,
-    material: BaseMaterial3D,
-    shader: PassShader['shader'],
-    geometry: Geometry,
-    group: BindGroup,
-    state: State,
-  ): void {
-    renderer.material3d.bindMaterial(shader, material);
-    shader.groups[0] = session.globalBindGroup;
-    shader.groups[1] = options.cameraData.bindGroup;
-    shader.groups[2] = group;
-    drawOptions.geometry = geometry;
-    drawOptions.shader = shader;
-    drawOptions.state = state;
-  }
-
-  /** Draws with the options `_encode` filled and the args at `offset` in `args`, then empties the options */
-  private _drawIndirect(renderer: WebGPURenderer, args: Buffer, offset: number): void {
-    drawOptions.indirectBuffer = renderer.buffer.getGPUBuffer(args);
-    drawOptions.indirectOffset = offset;
-    renderer.encoder.drawIndirect(drawOptions);
-    drawOptions.geometry = null!;
-    drawOptions.shader = null!;
-    drawOptions.state = null!;
-    drawOptions.indirectBuffer = null!;
-    this.drawCount++;
   }
 }
 

@@ -160,9 +160,12 @@ fn selectClusters(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invoca
   let room = arrayLength(&workOut);
   if (lane == 0u) {
     let range = pickClusters(mesh);
-    let start = atomicAdd(&workCounter.count, range.y);
+    var start = 0u;
+    if (range.y > 0u) {
+      start = atomicAdd(&workCounter.count, range.y);
+      if (start + range.y > room) { atomicAdd(&stats.dropped, start + range.y - max(start, room)); }
+    }
     claimed = vec4<u32>(start, range);
-    if (start + range.y > room) { atomicAdd(&stats.dropped, start + range.y - max(start, room)); }
   }
   let claim = workgroupUniformLoad(&claimed);
   let end = min(claim.x + claim.z, room);
