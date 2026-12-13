@@ -1,9 +1,11 @@
 import { Color, ExtensionType, Rectangle, Shader, State } from 'pixi.js';
-import type { InstructionPipe, InstructionSet, Texture, WebGPURenderer } from 'pixi.js';
+import type { InstructionPipe, InstructionSet, Texture, TextureSource, WebGPURenderer } from 'pixi.js';
 
 import { writeLinearRgb } from '../../materials/BaseMaterial3D';
 import { updateView3DScene } from '../../scene/utils/updateView3DScene';
 import type { ToneMapping, View3D } from '../../scene/View3D';
+import type { CameraData } from '../CameraData';
+import type { DepthPyramid } from '../DrawPipe';
 import { fullscreenTriangleGeometry } from '../fullscreenTriangleGeometry';
 import { prepareLights } from '../prepareLights';
 import type { DrawTarget } from '../render-graph/RenderGraph';
@@ -254,6 +256,38 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     computeSubmitList[0] = encoder.finish();
     this.renderer.gpu.device.queue.submit(computeSubmitList);
     computeSubmitList[0] = null!;
+  }
+
+  public getDepthPyramid(passUid: number, frameWidth: number, frameHeight: number): DepthPyramid | null {
+    return this.renderer.depthPyramid3d.getPrevious(passUid, frameWidth, frameHeight);
+  }
+
+  public buildDepthPyramid(
+    passUid: number,
+    depthSource: TextureSource,
+    viewport: ReadonlyRect,
+    cameraData: CameraData,
+    near: number,
+    frameWidth: number,
+    frameHeight: number,
+  ): DepthPyramid | null {
+    return this.renderer.depthPyramid3d.build(
+      passUid,
+      depthSource,
+      viewport,
+      cameraData,
+      near,
+      frameWidth,
+      frameHeight,
+    );
+  }
+
+  public invalidateDepthPyramid(passUid: number): void {
+    this.renderer.depthPyramid3d.invalidate(passUid);
+  }
+
+  public releaseDepthPyramid(passUid: number): void {
+    this.renderer.depthPyramid3d.release(passUid);
   }
 
   /** Unloads the views first, so their bind groups go before what they bind */

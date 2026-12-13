@@ -148,7 +148,7 @@ export class ShadedRenderPass extends RenderPass {
   }
 
   /** Points the draw at this frame's camera, its own or the view's */
-  private _fillDrawOptions(session: RenderSession): PipeDrawOptions {
+  protected _fillDrawOptions(session: RenderSession): PipeDrawOptions {
     const camera = this.camera ?? session.view3d.camera;
     const options = this._drawOptions;
 

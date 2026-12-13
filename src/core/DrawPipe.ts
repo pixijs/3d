@@ -1,5 +1,6 @@
 import type { WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
+import type { Matrix4 } from '../math/matrix/Matrix4';
 import type { Frustum } from '../math/misc/Frustum';
 import type { Box } from '../math/shapes/Box';
 import type { Pass3D } from '../post-processing/Pass3D';
@@ -22,6 +23,36 @@ export const DrawModeBit = {
   /** Colour and depth, as a shaded pass such as the opaque or the transparent one takes */
   SHADED: 1 << 1,
 } as const;
+
+/**
+ * A mip chain of farthest-depth values built from a pass's depth attachment on WebGPU, for occlusion culling
+ *
+ * Each texel holds the farthest depth of the depth pixels it covers, in the pass's 0 to 1 clip space. The
+ * engine owns the texture and rewrites it every frame the pass builds it, so bind `view` for the current
+ * cull and copy any matrices you keep past the call.
+ * @category rendering
+ * @advanced
+ */
+export interface DepthPyramid {
+  /** Every mip level of the `r32float` pyramid, starting at level 0 */
+  readonly view: GPUTextureView;
+  /** Width of mip level 0, in texels */
+  readonly width: number;
+  /** Height of mip level 0, in texels */
+  readonly height: number;
+  /** Number of mip levels in `view` */
+  readonly mipLevelCount: number;
+  /** World-to-clip matrix the depth was drawn with */
+  readonly viewProjection: Matrix4;
+  /** World-to-view matrix the depth was drawn with */
+  readonly viewMatrix: Matrix4;
+  /** View-to-clip projection matrix the depth was drawn with */
+  readonly projection: Matrix4;
+  /** Near plane distance of the camera that drew the depth */
+  readonly near: number;
+  /** Whether the camera that drew the depth was orthographic */
+  readonly isOrthographic: boolean;
+}
 
 /**
  * One draw of one pass from one camera, as a {@link DrawPipe} receives it
@@ -57,6 +88,20 @@ export interface PipeDrawOptions {
   sort: 'key' | 'distance';
   /** Whether the pass redraws the same things most frames, so the pipe may keep draw work between them */
   cacheable: boolean;
+  /**
+   * Which half of a two-phase opaque pass is running when a pipe opts in through
+   * {@link DrawPipe#usesDepthPyramid | usesDepthPyramid}: `'early'` draws occluders (culling against
+   * last frame's depth pyramid when present), and `'late'` re-culls and draws what was hidden
+   *
+   * Undefined on every single-phase pass.
+   */
+  phase?: 'early' | 'late';
+  /**
+   * The pass's farthest-depth pyramid on WebGPU while {@link PipeDrawOptions#phase | phase} is set:
+   * last frame's during `'early'` (or `null` before the first build or after a resize), and this
+   * frame's Phase 1 depth during `'late'`
+   */
+  depthPyramid?: DepthPyramid | null;
 }
 
 /**
@@ -162,6 +207,17 @@ export interface DrawPipe {
    * @param {number} passBit - The pass's bit, such as {@link RenderPassBit.OPAQUE} or {@link RenderPassBit.SHADOW}.
    */
   hasDraws(passBit: number): boolean;
+
+  /**
+   * Whether the pipe wants this pass to run two-phase occlusion culling on WebGPU, building a
+   * {@link DepthPyramid} after Phase 1 and calling `prepare` and `draw` again for Phase 2
+   *
+   * Asked once a frame in `prepare` on WebGPU opaque passes; ignored on WebGL. When no pipe answers
+   * `true`, the pass runs single-phase with no depth pyramid and no render-pass split.
+   * @param {PipeDrawOptions} options - What the pass is about to draw.
+   * @param {RenderSession} session - The frame being drawn.
+   */
+  usesDepthPyramid?(options: PipeDrawOptions, session: RenderSession): boolean;
 
   /**
    * Called before the pass's target is bound, for work that can't run inside a render pass, such

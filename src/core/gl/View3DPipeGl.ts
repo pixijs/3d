@@ -203,8 +203,20 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
     view3d._graph.run(renderSession);
   }
 
-  /** WebGL has no pre-pass compute encoder */
+  /** WebGL has no pre-pass compute encoder or GPU depth pyramid */
   public flushCompute(): void {}
+
+  public getDepthPyramid(): null {
+    return null;
+  }
+
+  public buildDepthPyramid(): null {
+    return null;
+  }
+
+  public invalidateDepthPyramid(): void {}
+
+  public releaseDepthPyramid(): void {}
 
   /** Unloads every enrolled view first, so its global bind group goes before the textures it binds */
   public destroy() {

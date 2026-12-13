@@ -1,6 +1,8 @@
-import type { Texture, WebGLRenderer, WebGPURenderer } from 'pixi.js';
+import type { Texture, TextureSource, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import type { ToneMapping } from '../scene/View3D';
+import type { CameraData } from './CameraData';
+import type { DepthPyramid } from './DrawPipe';
 import type { DrawTarget } from './render-graph/RenderGraph';
 import type { ColorHandle } from './render-graph/ResourceHandle';
 import type { ReadonlyRect, RenderSession } from './render-passes/RenderSession';
@@ -52,4 +54,24 @@ export interface View3DPipe {
 
   /** Submits the shared pre-pass compute encoder if any pass's `prepare` acquired it, or drops it when `submit` is false */
   flushCompute(submit?: boolean): void;
+
+  /** Returns `passUid`'s previous-frame depth pyramid on WebGPU if its frame size still matches, or `null` */
+  getDepthPyramid(passUid: number, frameWidth: number, frameHeight: number): DepthPyramid | null;
+
+  /** Builds `passUid`'s farthest-depth pyramid from `depthSource` over `viewport` on WebGPU, or returns `null` */
+  buildDepthPyramid(
+    passUid: number,
+    depthSource: TextureSource,
+    viewport: ReadonlyRect,
+    cameraData: CameraData,
+    near: number,
+    frameWidth: number,
+    frameHeight: number,
+  ): DepthPyramid | null;
+
+  /** Marks `passUid`'s depth pyramid stale on frames that skip two-phase occlusion */
+  invalidateDepthPyramid(passUid: number): void;
+
+  /** Frees GPU resources held for `passUid`'s depth pyramid */
+  releaseDepthPyramid(passUid: number): void;
 }

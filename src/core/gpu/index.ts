@@ -11,6 +11,7 @@ export * from './codegen/wgslInterStagePlugin';
 export * from './codegen/wgslOverridesPlugin';
 export * from './codegen/wgslStageSlotsPlugin';
 export * from './codegen/wgslStructAccessor';
+export * from './DepthPyramidSystemGpu';
 export * from './MipChainSystemGpu';
 export * from './shader/globalBitGpu';
 export * from './shader/MaterialSystemGpu';
