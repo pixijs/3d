@@ -1,45 +1,78 @@
 /**
- * The cluster cull's three compute pipelines and the bind group layouts `MeshletCullState` makes its groups for; the
- * WGSL is in `cullShader.ts`
+ * The cluster cull's five compute pipelines (Phase 1 and Phase 2) and the bind group layouts/builders `MeshletCullState`
+ * uses; the WGSL is in `cullShader.ts` and `occlusionTest.ts`
  */
 
 import { CULL_WGSL } from './cullShader';
 
-/** The three pipelines and the bind group layouts `MeshletCullState` makes its groups for */
+/** The five pipelines and the bind group layouts `MeshletCullState` makes its groups for */
 export interface CullPipelines {
   selectClusters: GPUComputePipeline;
   sizeWork: GPUComputePipeline;
   cullClusters: GPUComputePipeline;
-  /** Group 0 of all three: the inputs, the mesh rows, each mesh's geometry, the clusters, the depth pyramid */
+  sizeRetest: GPUComputePipeline;
+  cullLate: GPUComputePipeline;
+  /** Group 0 of all five: inputs, mesh rows, clusters and depth pyramid */
   shared: GPUBindGroupLayout;
-  /** Group 1 of the first two: the work list and its counter, both written, then the stats at binding 6 */
+  /** Group 1 of `selectClusters` and `sizeWork`: work list, counter, stats and per-mesh geometry */
   select: GPUBindGroupLayout;
-  /** Group 1 of the third: the work list and its counter, read, then the draw args, the visible list and the stats */
+  /** Group 1 of `cullClusters`: work list, counter, draw args, visible list, stats and retest output */
   cull: GPUBindGroupLayout;
+  /** Group 1 of `sizeRetest`: retest buffer read-write */
+  sizeRetestLayout: GPUBindGroupLayout;
+  /** Group 1 of `cullLate`: draw args, visible list, stats and retest read-only */
+  late: GPUBindGroupLayout;
+}
+
+/** The group 1 bind groups for Phase 1 and Phase 2 cull dispatches */
+export interface CullGroups {
+  select: GPUBindGroup;
+  cull: GPUBindGroup;
+  sizeRetest: GPUBindGroup;
+  late: GPUBindGroup;
+}
+
+/** Buffers needed to build `CullGroups`, in `MeshletCullState`'s slot order */
+export interface CullBuffers {
+  meshGeometry: GPUBuffer;
+  work: GPUBuffer;
+  workArgs: GPUBuffer;
+  drawArgs: GPUBuffer;
+  visible: GPUBuffer;
+  stats: GPUBuffer;
+  retest: GPUBuffer;
 }
 
 /**
- * Builds the pipelines with layouts of their own: the first two dispatches write the work list that the third reads,
- * so its group 1 differs, and an `'auto'` layout would tie each group to one pipeline
+ * Builds the pipelines with explicit layouts: `meshGeometry` sits in `select`'s group 1 rather than `shared` so
+ * `cullClusters` stays within WebGPU's 8 storage buffers per stage
  */
 export function createCullPipelines(device: GPUDevice): CullPipelines {
   const module = device.createShaderModule({ code: CULL_WGSL, label: 'meshlet_cull' });
   const read: GPUBufferBindingType = 'read-only-storage';
-  const entries = (first: number, types: GPUBufferBindingType[]): GPUBindGroupLayoutEntry[] =>
-    types.map((type, i) => ({ binding: first + i, visibility: GPUShaderStage.COMPUTE, buffer: { type } }));
-  const pyramid: GPUBindGroupLayoutEntry = {
-    binding: 4,
+  const entry = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({
+    binding,
     visibility: GPUShaderStage.COMPUTE,
-    texture: { sampleType: 'unfilterable-float' },
-  };
-  const shared = device.createBindGroupLayout({ entries: [...entries(0, ['uniform', read, read, read]), pyramid] });
-  const stats: GPUBindGroupLayoutEntry = {
-    binding: 6,
-    visibility: GPUShaderStage.COMPUTE,
-    buffer: { type: 'storage' },
-  };
-  const select = device.createBindGroupLayout({ entries: [...entries(0, ['storage', 'storage']), stats] });
-  const cull = device.createBindGroupLayout({ entries: [...entries(2, [read, read, 'storage', 'storage']), stats] });
+    buffer: { type },
+  });
+  const layout = (entries: GPUBindGroupLayoutEntry[]) => device.createBindGroupLayout({ entries });
+  const shared = layout([
+    entry(0, 'uniform'),
+    entry(1, read),
+    entry(2, read),
+    { binding: 3, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'unfilterable-float' } },
+  ]);
+  const select = layout([entry(0, 'storage'), entry(1, 'storage'), entry(6, 'storage'), entry(7, read)]);
+  const cull = layout([
+    entry(2, read),
+    entry(3, read),
+    entry(4, 'storage'),
+    entry(5, 'storage'),
+    entry(6, 'storage'),
+    entry(8, 'storage'),
+  ]);
+  const sizeRetestLayout = layout([entry(8, 'storage')]);
+  const late = layout([entry(4, 'storage'), entry(5, 'storage'), entry(6, 'storage'), entry(9, read)]);
   const pipeline = (group1: GPUBindGroupLayout, entryPoint: string) =>
     device.createComputePipeline({
       layout: device.createPipelineLayout({ bindGroupLayouts: [shared, group1] }),
@@ -51,8 +84,65 @@ export function createCullPipelines(device: GPUDevice): CullPipelines {
     selectClusters: pipeline(select, 'selectClusters'),
     sizeWork: pipeline(select, 'sizeWork'),
     cullClusters: pipeline(cull, 'cullClusters'),
+    sizeRetest: pipeline(sizeRetestLayout, 'sizeRetest'),
+    cullLate: pipeline(late, 'cullLate'),
     shared,
     select,
     cull,
+    sizeRetestLayout,
+    late,
+  };
+}
+
+/** Group 0 for Phase 1 or Phase 2: uniform inputs, mesh rows, clusters and the bound depth pyramid */
+export function createSharedCullGroup(
+  device: GPUDevice,
+  pipelines: CullPipelines,
+  inputs: GPUBuffer,
+  meshRows: GPUBuffer,
+  clusters: GPUBuffer,
+  pyramid: GPUTextureView,
+): GPUBindGroup {
+  return device.createBindGroup({
+    layout: pipelines.shared,
+    entries: [
+      { binding: 0, resource: { buffer: inputs } },
+      { binding: 1, resource: { buffer: meshRows } },
+      { binding: 2, resource: { buffer: clusters } },
+      { binding: 3, resource: pyramid },
+    ],
+  });
+}
+
+/** All four group 1 bind groups for Phase 1 and Phase 2 cull dispatches */
+export function createCullGroups(device: GPUDevice, pipelines: CullPipelines, buffers: CullBuffers): CullGroups {
+  const group = (layout: GPUBindGroupLayout, pairs: [number, GPUBuffer][]) =>
+    device.createBindGroup({
+      layout,
+      entries: pairs.map(([binding, buffer]) => ({ binding, resource: { buffer } })),
+    });
+
+  return {
+    select: group(pipelines.select, [
+      [0, buffers.work],
+      [1, buffers.workArgs],
+      [6, buffers.stats],
+      [7, buffers.meshGeometry],
+    ]),
+    cull: group(pipelines.cull, [
+      [2, buffers.work],
+      [3, buffers.workArgs],
+      [4, buffers.drawArgs],
+      [5, buffers.visible],
+      [6, buffers.stats],
+      [8, buffers.retest],
+    ]),
+    sizeRetest: group(pipelines.sizeRetestLayout, [[8, buffers.retest]]),
+    late: group(pipelines.late, [
+      [4, buffers.drawArgs],
+      [5, buffers.visible],
+      [6, buffers.stats],
+      [9, buffers.retest],
+    ]),
   };
 }

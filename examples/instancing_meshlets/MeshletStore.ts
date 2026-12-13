@@ -34,13 +34,13 @@ export class MeshletStore {
   public readonly materials: BaseMaterial3D[] = [];
   /** Whether a material's meshes carry UVs, so its shader reads them: one per material */
   public readonly materialUvs: boolean[] = [];
-  /** Whether a material hides what is behind it wherever it draws, so its triangles can stand as occluders */
-  public readonly materialOpaque: boolean[] = [];
   /**
    * Each draw's `drawIndirect` args with the count at 0, which every cull starts from: 192 corners, and where the
    * draw's range of the visible list starts as `firstInstance`
    */
   public zeroArgs = new Uint32Array(0);
+  /** GPU copy of `zeroArgs`, so a late two-phase cull can zero `drawArgs` on the frame encoder */
+  public zeroArgsBuffer: Buffer | null = null;
   /**
    * Every mesh's finest clusters, and their triangles: what a frame would draw with nothing culled, and the most
    * clusters a pass can show, as no coarser cut of a mesh has more
@@ -170,10 +170,8 @@ export class MeshletStore {
     this._rowGeometries = meshes.map((mesh) => mesh.geometry);
     this._rowMaterials = meshes.map((mesh) => mesh.material);
     this.materialUvs.length = 0;
-    this.materialOpaque.length = 0;
     for (const material of materials) {
       this.materialUvs.push(meshes.some((mesh) => mesh.material === material && !!mesh.geometry.getAttribute('aUV')));
-      this.materialOpaque.push(material.alphaMode === 'opaque');
     }
   }
 
@@ -207,6 +205,11 @@ export class MeshletStore {
 
     this.meshRows = new Buffer({ data: rows, usage: STORAGE, label: 'meshlet_meshes' });
     this.meshGeometry = new Buffer({ data: spheres, usage: STORAGE, label: 'meshlet_mesh_geometry' });
+    this.zeroArgsBuffer = new Buffer({
+      data: this.zeroArgs,
+      usage: BufferUsage.COPY_SRC | BufferUsage.COPY_DST,
+      label: 'meshlet_zero_args',
+    });
   }
 
   private _fitCasters(rows: Float32Array): void {
@@ -225,8 +228,10 @@ export class MeshletStore {
     this.geometries.free();
     this.meshRows?.destroy();
     this.meshGeometry?.destroy();
+    this.zeroArgsBuffer?.destroy();
     this.meshRows = null;
     this.meshGeometry = null;
+    this.zeroArgsBuffer = null;
   }
 }
 

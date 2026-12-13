@@ -2,14 +2,11 @@
  * What one pass's cull counted, copied off the GPU every few frames and read when the copy maps, a few frames late
  *
  * The pane shows the main camera's. Every pass sizes its index buffer by its own, and a camera rests its occlusion
- * test by the share of clusters the test dropped. On a counted frame the clusters of a mesh the test dropped whole
- * still take every other test, so the counts are exact.
+ * test by the share of clusters the test dropped. On a counted frame every surviving cluster increments `stats.drawn`
+ * across both phases, and clusters that stay hidden increment `stats.hidden`, so the counts are exact.
  */
 
-import { STATS_BYTES, WORK_ARGS_BYTES } from './cullShader';
-
-/** Bytes of a copy before the draw args: the work counter, then the stats */
-const COUNTS_BYTES = WORK_ARGS_BYTES + STATS_BYTES;
+import { STATS_BYTES } from './cullShader';
 
 /** How a counted cull used the occlusion test: not at all, every frame, or for one frame to measure it */
 export type OcclusionUse = 'none' | 'tested' | 'probe';
@@ -41,42 +38,30 @@ export class CullCounts {
   }
 
   /**
-   * Encodes the copy of a cull's counters, after its compute pass; call `read` once the encoder is submitted
+   * Encodes the copy of a cull's stats, after its compute pass; call `read` once the encoder is submitted
    * @param device - The renderer's device.
    * @param encoder - The cull's encoder.
-   * @param workArgs - The work list's counter.
-   * @param stats - What the cull counted.
-   * @param drawArgs - Each draw's args, the second word its count.
+   * @param stats - `[triangles, hidden, dropped, drawn]`.
    * @param use - How the cull used the occlusion test.
    */
-  public copy(
-    device: GPUDevice,
-    encoder: GPUCommandEncoder,
-    workArgs: GPUBuffer,
-    stats: GPUBuffer,
-    drawArgs: GPUBuffer,
-    use: OcclusionUse,
-  ): void {
-    const size = COUNTS_BYTES + drawArgs.size;
-
-    if (this._buffer?.size !== size) {
-      this._buffer?.destroy();
+  public copy(device: GPUDevice, encoder: GPUCommandEncoder, stats: GPUBuffer, use: OcclusionUse): void {
+    if (!this._buffer) {
       this._buffer = device.createBuffer({
-        size,
+        size: STATS_BYTES,
         usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
         label: 'meshlet_counts',
       });
     }
-    encoder.copyBufferToBuffer(workArgs, 0, this._buffer, 0, WORK_ARGS_BYTES);
-    encoder.copyBufferToBuffer(stats, 0, this._buffer, WORK_ARGS_BYTES, STATS_BYTES);
-    encoder.copyBufferToBuffer(drawArgs, 0, this._buffer, COUNTS_BYTES, drawArgs.size);
+    encoder.copyBufferToBuffer(stats, 0, this._buffer, 0, STATS_BYTES);
     this._use = use;
     this._reading = true;
   }
 
   /** Maps the copy. A buffer destroyed meanwhile rejects, and the read is let go */
   public read(): void {
-    this._buffer!.mapAsync(GPUMapMode.READ).then(this._onMapped, this._onMapFailed);
+    const buffer = this._buffer;
+    if (!buffer || !this._reading) return;
+    buffer.mapAsync(GPUMapMode.READ).then(this._onMapped, this._onMapFailed);
   }
 
   public destroy(): void {
@@ -91,22 +76,21 @@ export class CullCounts {
     this._reading = false;
     if (!buffer) return;
 
-    // The work counter's four words, the stats' three, then four a draw, the second its count.
     const words = new Uint32Array(buffer.getMappedRange());
-    const hidden = words[5];
-    let drawn = 0;
+    const triangles = words[0];
+    const hidden = words[1];
+    const dropped = words[2];
+    const drawn = words[3];
 
-    for (let i = COUNTS_BYTES / 4 + 1; i < words.length; i += 4) drawn += words[i];
-    this.dropped = words[6];
+    this.dropped = dropped;
     this.unhidden = drawn + hidden;
     if (this._use !== 'none') {
       this.hiddenShare = hidden / Math.max(drawn + hidden, 1);
       this.testedReads++;
     }
-    // A probe's frame drew less than the frames round it; the pane keeps showing those.
     if (this._use !== 'probe') {
       this.drawn = drawn;
-      this.triangles = words[4];
+      this.triangles = triangles;
     }
     buffer.unmap();
   };

@@ -27,10 +27,12 @@ in JavaScript. On WebGL there is no meshlet pipe, and the meshes are drawn that 
 
 - `DrawPipe`: the pipe. `id` is the `renderPipeId` it takes; `modes` is `DrawModeBit` `SHADED` and `DEPTH`, the colour
   pass and the shadow maps; `attach` and `detach` hand it each `Mesh3D` as the node joins or leaves; `init` gives it the
-  renderer; `update` runs once a frame; `hasDraws` says which passes it draws in; `prepare` runs the cull for each
-  pass, which picks the detail too, before any pass draws; `draw` issues the draws; `releasePass` frees a pass's cull
-  when the pass goes. `renderableCount` and `renderableBounds` tell the light's shadow fit where its casters are;
-  `drawCallCount` feeds the pane; `onShaderSettingsChanged` and `unload` drop what it compiled and made.
+  renderer; `update` runs once a frame; `hasDraws` says which passes it draws in; `usesDepthPyramid` opts the opaque
+  pass into two-phase occlusion culling against the engine's `DepthPyramid`; `prepare` runs the cull for each pass
+  before any pass draws (and Phase 2 re-tests occluded clusters after the engine builds the fresh depth pyramid);
+  `draw` issues the draws; `releasePass` frees a pass's cull when the pass goes. `renderableCount` and
+  `renderableBounds` tell the light's shadow fit where its casters are; `drawCallCount` feeds the pane;
+  `onShaderSettingsChanged` and `unload` drop what it compiled and made.
 - `View3D` with `pipes`: the view that takes the pipe, and its `passByBit` for the pass a draw is in. `Mesh3D` with
   the `renderPipeId` option, fixed once the mesh is made, and `castShadow`, on shared `Geometry3D`s, whose positions,
   normals and UVs the pipe reads once with `getAttributeData`. For the mesh path the lesson makes a `Geometry3D` per
@@ -40,15 +42,19 @@ in JavaScript. On WebGL there is no meshlet pipe, and the meshes are drawn that 
   geometry and material. A model makes its meshes for the mesh pipe, so each helmet is a `Mesh3D` of the lesson's own,
   placed with the `Container3DOptions` it shares with the stones, turned with a `Quaternion`.
 - `PipeDrawOptions`: what each pass hands the pipe. `passUid` names the pass, each shadow cascade apart, so the pipe
-  keeps a cull per pass; `cameraData` is the camera; `cullFrustum` the planes to cull against; `passBit` the pass,
-  `RenderPassBit` `OPAQUE` or `SHADOW`. The camera's `projection` and `frameSize` say how many pixels, or texels of a
-  shadow map, a metre covers, which is what an error is measured against. `RenderSession` brings the renderer, the
-  view and the global bind group.
-- `compilePassShader` and `bindMaterial` on `renderer.material3d`: a `BaseMaterial3D`'s whole shader around the
-  pipe's vertex fetch, a `ShaderBit` whose `vertex.fetch` reads every vertex from storage buffers by `vertexIndex` and
-  `instanceIndex`; `bindsMaterial` says whether a shadow map's shader reads the material at all. A
-  `MaterialShaderInputs` with `pipeUv` says the fetch sets `uv` itself, so a material's normal map is read. A second
-  bit colours each cluster: a pipe's bits run before the material's, which multiplies `albedo` by its base colour.
+  keeps a cull per pass; `cameraData` is the camera (with `isOrthographic` telling shadow cascades apart from
+  perspective views); `cullFrustum` the planes to cull against; `passBit` the pass, `RenderPassBit` `OPAQUE` or
+  `SHADOW`; `phase` (`'early'` or `'late'`) and `depthPyramid` (`DepthPyramid`) drive two-phase occlusion culling in
+  the opaque pass. The camera's `projection` and `frameSize` say how many pixels, or texels of a shadow map, a metre
+  covers, which is what an error is measured against. `RenderSession` brings the renderer, the view, the global bind
+  group, and `acquireComputeEncoder`, the shared pre-pass WebGPU command encoder submitted once before any pass draws.
+- `compilePassShader`, `compileViewShader` and `bindMaterial` on `renderer.material3d`: a `BaseMaterial3D`'s whole
+  shader around the pipe's vertex fetch, a `ShaderBit` whose `vertex.fetch` reads every vertex from storage buffers by
+  `vertexIndex` and `instanceIndex`; `bindsMaterial` says whether a shadow map's shader reads the material at all.
+  Single-draw opaque shadow maps compile a position-only `ShaderBitTemplate` through `compileViewShader` with no
+  normal unpack or varyings. A `MaterialShaderInputs` with `pipeUv` says the fetch sets `uv` itself, so a material's
+  normal map is read. A second bit colours each cluster: a pipe's bits run before the material's, which multiplies
+  `albedo` by its base colour.
 - `materialStoreBuffer.register` gives each material its row before the frame uploads the store, and `material.users`
   takes a `MaterialUser` per material, which drops the pipe's shaders when the material's shader changes.
 - The shadow pass's `descriptor.state`: the shadow map draws with it, front faces only, as the pass draws a mesh.
@@ -198,9 +204,9 @@ whose edges gap where neighbours differ in level:
 - `MeshletCullState.ts`: one pass's buffers, its work list among them, and bind groups. `CullCounts.ts`: what the
   pass's cull counted, read back every few frames: the pane's numbers, the index buffer's size, and whether the
   occlusion test pays.
-- `occluderShader.ts`: the occlusion test's depth, a draw of last frame's index buffer, and the pyramid made from it.
-  `MeshletOccluders.ts`: one camera's depth and pyramid, and when the test rests. `occlusionTest.ts`: the test, a
-  sphere against the pyramid.
+- `MeshletOccluders.ts`: tracks whether two-phase occlusion is hiding enough clusters to pay, and probes every 120
+  frames while resting. `occlusionTest.ts`: the sphere test against the engine's `DepthPyramid` and Phase 2's
+  `sizeRetest` and `cullLate` dispatches.
 - `indexShader.ts`: the indexed draw's WGSL, which fills each pass's index buffer from its visible list.
   `indexPipelines.ts`: its pipelines and bind groups. `expandCulled.ts`: the expand `triangleCull` runs, which leaves
   out each triangle the rasterizer would drop.

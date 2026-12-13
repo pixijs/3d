@@ -7,7 +7,7 @@
  */
 
 import { RenderPassBit } from '@pixi/3d';
-import type { PipeDrawOptions, RenderSession } from '@pixi/3d';
+import type { DepthPyramid, PipeDrawOptions, RenderSession } from '@pixi/3d';
 
 import { CULL_BYTES } from './cullShader';
 
@@ -19,8 +19,10 @@ const VIEW_PROJECTION = 3;
 const VIEW = 19;
 const PROJECTION = 35;
 
-/** Words `sameAs` keeps of a pass's last cull: its inputs, then the flags asked for and the store's version */
-export const LAST_INPUT_WORDS = CULL_BYTES / 4 + 2;
+/** Current-camera words before the occlusion pyramid camera fields (`detail.zw`, `view`, `projection`, `occViewProj`) */
+const CAMERA_WORDS = 58;
+/** Words `sameAs` keeps of a pass's last cull: its current-camera inputs, then the flags asked for and store version */
+export const LAST_INPUT_WORDS = CAMERA_WORDS + 2;
 
 /** What a cull does besides the frustum test, as bits of its `flags` */
 export const CullFlag = {
@@ -30,7 +32,7 @@ export const CullFlag = {
   ONE_DRAW: 2,
   /** Leaves out of the index buffer each triangle the rasterizer would drop */
   TRIANGLES: 8,
-  /** Drops what last frame's triangles, drawn again from this camera, hide */
+  /** Drops what the scene depth pyramid hides */
   OCCLUSION: 16,
 } as const;
 
@@ -46,9 +48,10 @@ export class CullInputs {
   /** The pass's camera, or the view's as it last culled for itself */
   private readonly _camera = new Float32Array(PROJECTION + 16);
   private readonly _live = new Float32Array(PROJECTION + 16);
+  private _liveOrtho = false;
 
   /**
-   * Fills the inputs for one pass, all but the two bits `mark` sets
+   * Fills the current-camera inputs for one pass, before `sameAs`, `fillPyramid` and `mark`
    * @param options - The pass: its camera, its frustum, and whether it is a shadow map.
    * @param session - The frame, for the view's camera and size.
    * @param flags - `CullFlag` bits.
@@ -61,11 +64,17 @@ export class CullInputs {
     const shadow = options.passBit === RenderPassBit.SHADOW;
     const frozen = !shadow && viewCamera.cullFrustum !== viewCamera.frustum;
     let camera = this._camera;
+    let orthographic: boolean;
 
     if (frozen) {
       camera = this._live;
+      orthographic = this._liveOrtho;
     } else {
-      if (!shadow) camera = this._live;
+      if (!shadow) {
+        camera = this._live;
+        this._liveOrtho = data.isOrthographic;
+      }
+      orthographic = data.isOrthographic;
       camera[EYE] = data.position.x;
       camera[EYE + 1] = data.position.y;
       camera[EYE + 2] = data.position.z;
@@ -74,8 +83,6 @@ export class CullInputs {
       camera.set(data.projection.elements, PROJECTION);
     }
 
-    // A perspective projection's third column ends in -1, an orthographic one's in 0.
-    const orthographic = camera[PROJECTION + 11] === 0;
     const scaleY = camera[PROJECTION + 5];
 
     this.width = Math.max(1, Math.round(shadow ? data.frameSize.x : session.viewport.width));
@@ -89,11 +96,7 @@ export class CullInputs {
     } else {
       floats.set(camera.subarray(EYE, EYE + 3), 24);
     }
-    // Detail is measured from the pass's own eye, so a shadow map picks its clusters by its own texels and stays
-    // right while the view's camera moves.
     floats.set(camera.subarray(EYE, EYE + 3), 28);
-    // The projection's y scale is half the target's height in clip space: a metre a metre away, or anywhere for an
-    // orthographic camera, covers that many pixels.
     floats[31] = error > 0 ? (Math.abs(scaleY) * this.height) / 2 / error : 0;
 
     this._flags[0] = flags & CullFlag.FACING ? (orthographic ? 2 : 1) : 0;
@@ -107,34 +110,50 @@ export class CullInputs {
     floats[55] = scaleY < 0 ? -1 : 1;
     floats[56] = shadow ? SHADOW_NEAR : viewCamera.near;
     floats[57] = orthographic ? 1 : 0;
-    floats.set(camera.subarray(VIEW, VIEW + 16), 60);
-    floats[76] = camera[PROJECTION];
-    floats[77] = scaleY;
-    floats[78] = camera[PROJECTION + 8];
-    floats[79] = camera[PROJECTION + 9];
+  }
+
+  /** Copies the depth pyramid's camera matrices so `hidden()` projects into the exact view that drew the pyramid */
+  public fillPyramid(pyramid: DepthPyramid | null): void {
+    const floats = this._floats;
+
+    if (!pyramid) {
+      floats[58] = floats[56];
+      floats[59] = floats[57];
+      return;
+    }
+
+    const p = pyramid.projection.elements;
+
+    floats[58] = pyramid.near;
+    floats[59] = pyramid.isOrthographic ? 1 : 0;
+    floats.set(pyramid.viewMatrix.elements, 60);
+    floats[76] = p[0];
+    floats[77] = p[5];
+    floats[78] = p[8];
+    floats[79] = p[9];
+    floats.set(pyramid.viewProjection.elements, 80);
   }
 
   /**
-   * Whether `last` holds these inputs, the flags the pipe asked for and the store's version, and copies them there. A
-   * cull with the same inputs over the same meshes writes what the last one wrote, so its result still holds
+   * Whether `last` holds these current-camera inputs, flags and store version, and copies them there. A cull with the
+   * same inputs over the same meshes writes what the last one wrote, so its result still holds
    */
   public sameAs(last: Uint32Array, flags: number, version: number): boolean {
     const words = this._words;
-    const count = words.length;
-    let same = last[count] === flags && last[count + 1] === version;
+    let same = last[CAMERA_WORDS] === flags && last[CAMERA_WORDS + 1] === version;
 
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < CAMERA_WORDS; i++) {
       same &&= last[i] === words[i];
       last[i] = words[i];
     }
-    last[count] = flags;
-    last[count + 1] = version;
+    last[CAMERA_WORDS] = flags;
+    last[CAMERA_WORDS + 1] = version;
 
     return same;
   }
 
-  /** Sets what one frame's cull adds to the filled inputs: whether it tests occlusion and whether it counts */
-  public mark(occlusion: boolean, counting: boolean): void {
-    this._flags[2] |= (counting ? 2 : 0) | (occlusion ? 4 : 0);
+  /** Sets what one frame's cull adds to the filled inputs: occlusion, counting, and Phase 1 retest output */
+  public mark(occlusion: boolean, counting: boolean, twoPhase: boolean): void {
+    this._flags[2] |= (counting ? 2 : 0) | (occlusion ? 4 : 0) | (twoPhase ? 8 : 0);
   }
 }
