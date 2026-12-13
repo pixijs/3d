@@ -1,0 +1,126 @@
+--- a/node_modules/pixi.js/lib/rendering/renderers/gpu/pipeline/PipelineSystem.mjs
++++ b/node_modules/pixi.js/lib/rendering/renderers/gpu/pipeline/PipelineSystem.mjs
+@@ -223,6 +223,7 @@
+         fragmentSource = bakeOverridesIntoSource(fragmentSource, overrides.data);
+       }
+     }
++    const hasFragment = blendModes.length > 0 || /\bdiscard\b|@builtin\s*\(\s*frag_depth\s*\)/.test(fragmentSource);
+     const descriptor = {
+       // TODO later check if its helpful to create..
+       // layout,
+@@ -232,12 +233,14 @@
+         constants,
+         buffers
+       },
+-      fragment: {
+-        module: this._getModule(fragmentSource),
+-        entryPoint: program.fragment.entryPoint,
+-        targets: blendModes,
+-        constants
+-      },
++      ...hasFragment ? {
++        fragment: {
++          module: this._getModule(fragmentSource),
++          entryPoint: program.fragment.entryPoint,
++          targets: blendModes,
++          constants
++        }
++      } : {},
+       primitive: {
+         topology,
+         // Mirror WebGL's split: `gl.cullFace` is left at its `BACK` default, so the back is always
+--- a/node_modules/pixi.js/lib/rendering/renderers/gpu/pipeline/PipelineSystem.js
++++ b/node_modules/pixi.js/lib/rendering/renderers/gpu/pipeline/PipelineSystem.js
+@@ -225,6 +225,7 @@
+         fragmentSource = bakeOverridesIntoSource(fragmentSource, overrides.data);
+       }
+     }
++    const hasFragment = blendModes.length > 0 || /\bdiscard\b|@builtin\s*\(\s*frag_depth\s*\)/.test(fragmentSource);
+     const descriptor = {
+       // TODO later check if its helpful to create..
+       // layout,
+@@ -234,12 +235,14 @@
+         constants,
+         buffers
+       },
+-      fragment: {
+-        module: this._getModule(fragmentSource),
+-        entryPoint: program.fragment.entryPoint,
+-        targets: blendModes,
+-        constants
+-      },
++      ...hasFragment ? {
++        fragment: {
++          module: this._getModule(fragmentSource),
++          entryPoint: program.fragment.entryPoint,
++          targets: blendModes,
++          constants
++        }
++      } : {},
+       primitive: {
+         topology,
+         // Mirror WebGL's split: `gl.cullFace` is left at its `BACK` default, so the back is always
+--- a/node_modules/pixi.js/lib/rendering/renderers/gpu/GpuDeviceSystem.mjs
++++ b/node_modules/pixi.js/lib/rendering/renderers/gpu/GpuDeviceSystem.mjs
+@@ -77,6 +77,8 @@
+       requiredLimits: {
+         maxSampledTexturesPerShaderStage: adapter.limits.maxSampledTexturesPerShaderStage,
+         maxSamplersPerShaderStage: adapter.limits.maxSamplersPerShaderStage,
++        maxBufferSize: adapter.limits.maxBufferSize,
++        maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
+         // the spec default is 256; the adapter's own value is always supported and often smaller
+         minUniformBufferOffsetAlignment: adapter.limits.minUniformBufferOffsetAlignment
+       }
+--- a/node_modules/pixi.js/lib/rendering/renderers/gpu/GpuDeviceSystem.js
++++ b/node_modules/pixi.js/lib/rendering/renderers/gpu/GpuDeviceSystem.js
+@@ -79,6 +79,8 @@
+       requiredLimits: {
+         maxSampledTexturesPerShaderStage: adapter$1.limits.maxSampledTexturesPerShaderStage,
+         maxSamplersPerShaderStage: adapter$1.limits.maxSamplersPerShaderStage,
++        maxBufferSize: adapter$1.limits.maxBufferSize,
++        maxStorageBufferBindingSize: adapter$1.limits.maxStorageBufferBindingSize,
+         // the spec default is 256; the adapter's own value is always supported and often smaller
+         minUniformBufferOffsetAlignment: adapter$1.limits.minUniformBufferOffsetAlignment
+       }
+--- a/node_modules/pixi.js/lib/rendering/renderers/shared/utils/createIdFromString.mjs
++++ b/node_modules/pixi.js/lib/rendering/renderers/shared/utils/createIdFromString.mjs
+@@ -2,12 +2,16 @@
+ const idCounts = /* @__PURE__ */ Object.create(null);
+ const idHash = /* @__PURE__ */ Object.create(null);
+ function createIdFromString(value, groupId) {
+-  let id = idHash[value];
++  let groupHash = idHash[groupId];
++  if (groupHash === void 0) {
++    groupHash = idHash[groupId] = /* @__PURE__ */ Object.create(null);
++  }
++  let id = groupHash[value];
+   if (id === void 0) {
+     if (idCounts[groupId] === void 0) {
+       idCounts[groupId] = 1;
+     }
+-    idHash[value] = id = idCounts[groupId]++;
++    groupHash[value] = id = idCounts[groupId]++;
+   }
+   return id;
+ }
+--- a/node_modules/pixi.js/lib/rendering/renderers/shared/utils/createIdFromString.js
++++ b/node_modules/pixi.js/lib/rendering/renderers/shared/utils/createIdFromString.js
+@@ -4,12 +4,16 @@
+ const idCounts = /* @__PURE__ */ Object.create(null);
+ const idHash = /* @__PURE__ */ Object.create(null);
+ function createIdFromString(value, groupId) {
+-  let id = idHash[value];
++  let groupHash = idHash[groupId];
++  if (groupHash === void 0) {
++    groupHash = idHash[groupId] = /* @__PURE__ */ Object.create(null);
++  }
++  let id = groupHash[value];
+   if (id === void 0) {
+     if (idCounts[groupId] === void 0) {
+       idCounts[groupId] = 1;
+     }
+-    idHash[value] = id = idCounts[groupId]++;
++    groupHash[value] = id = idCounts[groupId]++;
+   }
+   return id;
+ }
