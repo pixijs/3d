@@ -2,6 +2,7 @@ import { Buffer, BufferUsage } from 'pixi.js';
 import type { Geometry, GpuEncoderSystem, Shader, State, UniformGroup, WebGPURenderer } from 'pixi.js';
 
 import type { PipeDrawOptions } from '../../core/DrawPipe';
+import type { RenderSession } from '../../core/render-passes/RenderSession';
 import type { ShaderBit } from '../../core/shader/ShaderBit';
 import { GRASS_FADE_END, grassBitsGpu } from './grassBits';
 import { GRASS_CULL_BYTES, GrassCullStateGpu } from './GrassCullStateGpu';
@@ -71,9 +72,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
 const ZERO_COUNT = new Uint32Array(1);
 
-/** Refilled per submit, so a cull allocates no array */
-const submitList: GPUCommandBuffer[] = [];
-
 /** Refilled per draw and emptied after, so a draw allocates nothing and pins nothing */
 const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
   geometry: null!,
@@ -85,8 +83,8 @@ const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
 
 /**
  * `GrassPipe` on WebGPU: it culls patches and thins far ones in a compute pass per pass, in `prepare`, and draws
- * the surviving chunks with one indirect draw. Each cull submits its own encoder, after the `writeBuffer` calls it reads and before the frame's
- * render submit, since WebGPU runs submitted work in order
+ * the surviving chunks with one indirect draw. Every pass records onto the frame's shared pre-pass compute encoder,
+ * which `RenderGraph.execute` submits once after every pass prepares and before any pass draws
  * @internal
  */
 export class GrassAdaptorGpu {
@@ -127,7 +125,7 @@ export class GrassAdaptorGpu {
   }
 
   /** Culls the field for the pass, into buffers of the pass's own */
-  public prepare(options: PipeDrawOptions, cull: GrassCullInput): void {
+  public prepare(options: PipeDrawOptions, cull: GrassCullInput, session: RenderSession): void {
     const field = this._field;
     const cullState = (this._culls[options.passUid] ??= new GrassCullStateGpu(
       this._uniforms,
@@ -158,17 +156,13 @@ export class GrassAdaptorGpu {
     if (!this._pipeline) this._buildPipeline(device);
 
     const pipeline = this._pipeline!;
-    const encoder = device.createCommandEncoder({ label: 'grass_cull' });
+    const encoder = session.acquireComputeEncoder!();
     const pass = encoder.beginComputePass();
 
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, cullState.computeBindGroup(renderer, this._layout!));
     pass.dispatchWorkgroups(Math.ceil(field.patchCount / WORKGROUP_SIZE));
     pass.end();
-
-    submitList[0] = encoder.finish();
-    device.queue.submit(submitList);
-    submitList[0] = null!;
   }
 
   /** Draws what the pass's last cull kept; a pass that was never prepared draws nothing */

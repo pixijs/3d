@@ -957,9 +957,15 @@ export class RenderGraph {
     const transientFlipY = outerInverted !== (renderer.type === RendererType.WEBGL);
     session.defaultFrontFaceInverted = outerInverted;
 
-    for (let i = 0; i < this._activePasses.length; i++) {
-      this._activePasses[i].pass.prepare?.(session);
+    try {
+      for (let i = 0; i < this._activePasses.length; i++) {
+        this._activePasses[i].pass.prepare?.(session);
+      }
+    } catch (error) {
+      viewPipe.flushCompute(false);
+      throw error;
     }
+    viewPipe.flushCompute();
 
     for (let i = 0; i < this._activePasses.length; i++) {
       const ap = this._activePasses[i];

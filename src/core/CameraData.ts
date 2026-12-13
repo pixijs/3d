@@ -115,6 +115,11 @@ export class CameraData {
   public readonly projection = new Matrix4();
   /** World space to clip space: {@link CameraData#projection | projection} times {@link CameraData#view | view} */
   public readonly viewProjection = new Matrix4();
+
+  /** Whether {@link CameraData#projection | projection} is orthographic, as a directional shadow cascade's is */
+  public get isOrthographic(): boolean {
+    return this.projection.elements[11] === 0;
+  }
   /**
    * The camera's view-projection at its last render, in this render's GPU form, jitter included
    *

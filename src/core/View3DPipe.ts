@@ -49,4 +49,7 @@ export interface View3DPipe {
    * camera the shadow fit reads, and before `RenderGraph.resolve`, so a pass's `condition` sees this frame
    */
   prepareView(session: RenderSession): void;
+
+  /** Submits the shared pre-pass compute encoder if any pass's `prepare` acquired it, or drops it when `submit` is false */
+  flushCompute(submit?: boolean): void;
 }

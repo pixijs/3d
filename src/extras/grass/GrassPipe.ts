@@ -382,7 +382,7 @@ export class GrassPipe implements DrawPipe, MaterialUser {
   public prepare(options: PipeDrawOptions, session: RenderSession): void {
     if (!this._gpu || !this._drawsIn(options.passBit)) return;
 
-    this._gpu.prepare(options, this._fillCull(options, session));
+    this._gpu.prepare(options, this._fillCull(options, session), session);
   }
 
   /** @ignore */

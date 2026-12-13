@@ -1,6 +1,6 @@
 import { getApp } from '@test-utils';
-import type { Renderer } from 'pixi.js';
-import { describe, expect, it } from 'vitest';
+import type { Renderer, WebGPURenderer } from 'pixi.js';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DrawModeBit } from '~/core/DrawPipe';
 import type { DrawPipe, PipeDrawOptions } from '~/core/DrawPipe';
@@ -131,3 +131,118 @@ for (const preference of ['webgpu', 'webgl'] as const) {
     });
   });
 }
+
+describe('pre-pass compute encoder', () => {
+  it('shares one encoder across passes on WebGPU, submits before draw, and discards on error', async () => {
+    const app = await getApp<WebGPURenderer>({
+      id: 'draw-pipe-compute-encoder-webgpu',
+      appOptions: { preference: 'webgpu', width: SIZE, height: SIZE },
+    });
+
+    try {
+      const acquired: (GPUCommandEncoder | undefined)[] = [];
+      const events: string[] = [];
+      let acquire = true;
+      let shouldThrow = false;
+      const pipe: DrawPipe = {
+        modes: DrawModeBit.DEPTH | DrawModeBit.SHADED,
+        hasDraws: () => true,
+        prepare: (_options, session) => {
+          events.push('prepare');
+          if (acquire) acquired.push(session.acquireComputeEncoder?.());
+          if (shouldThrow) throw new Error('prepare failed');
+        },
+        draw: () => {
+          events.push('draw');
+        },
+      };
+      const view3d = new View3D({ width: SIZE, height: SIZE, shadowQuality: 'low', pipes: [pipe] });
+      const sun = new DirectionalLight({ castShadow: true, shadow: { cascades: 2 } });
+      sun.rotation.set(-1, 0.5, 0);
+      view3d.root.addChild(
+        new Mesh3D({ geometry: new CubeGeometry(), material: new Material3D(), castShadow: true }),
+        sun,
+      );
+      app.stage.addChild(view3d);
+      app.render();
+
+      const queue = app.renderer.gpu.device.queue;
+      const submitSpy = vi.spyOn(queue, 'submit').mockImplementation((...args) => {
+        events.push('submit');
+        return GPUQueue.prototype.submit.apply(queue, args);
+      });
+
+      acquired.length = 0;
+      events.length = 0;
+      app.render();
+      expect(acquired.length).toBeGreaterThanOrEqual(3);
+      expect(acquired[0]).toBeDefined();
+      expect(acquired.every((encoder) => encoder === acquired[0])).toBe(true);
+      expect(submitSpy).toHaveBeenCalledTimes(2);
+      const firstDraw = events.indexOf('draw');
+      const firstSubmit = events.indexOf('submit');
+      expect(firstSubmit).toBeGreaterThan(0);
+      expect(firstSubmit).toBeLessThan(firstDraw);
+
+      submitSpy.mockClear();
+      acquired.length = 0;
+      acquire = false;
+      app.render();
+      expect(submitSpy).toHaveBeenCalledTimes(1);
+
+      submitSpy.mockClear();
+      acquire = true;
+      shouldThrow = true;
+      expect(() => app.render()).toThrow('prepare failed');
+      expect(submitSpy).toHaveBeenCalledTimes(0);
+
+      shouldThrow = false;
+      const brokenEncoder = acquired[0];
+      acquired.length = 0;
+      app.render();
+      expect(acquired[0]).toBeDefined();
+      expect(acquired[0]).not.toBe(brokenEncoder);
+      expect(submitSpy).toHaveBeenCalledTimes(2);
+
+      submitSpy.mockRestore();
+      view3d.destroy({ children: true });
+    } finally {
+      app.destroy();
+    }
+  });
+
+  it('omits acquireComputeEncoder on WebGL', async () => {
+    const app = await getApp<Renderer>({
+      id: 'draw-pipe-compute-encoder-webgl',
+      appOptions: { preference: 'webgl', width: SIZE, height: SIZE },
+    });
+
+    try {
+      const acquired: (GPUCommandEncoder | undefined)[] = [];
+      const pipe: DrawPipe = {
+        modes: DrawModeBit.DEPTH | DrawModeBit.SHADED,
+        hasDraws: () => true,
+        prepare: (_options, session) => {
+          acquired.push(session.acquireComputeEncoder?.());
+        },
+        draw: () => {},
+      };
+      const view3d = new View3D({ width: SIZE, height: SIZE, shadowQuality: 'low', pipes: [pipe] });
+      const sun = new DirectionalLight({ castShadow: true, shadow: { cascades: 2 } });
+      sun.rotation.set(-1, 0.5, 0);
+      view3d.root.addChild(
+        new Mesh3D({ geometry: new CubeGeometry(), material: new Material3D(), castShadow: true }),
+        sun,
+      );
+      app.stage.addChild(view3d);
+      app.render();
+
+      expect(acquired.length).toBeGreaterThanOrEqual(3);
+      expect(acquired.every((encoder) => encoder === undefined)).toBe(true);
+
+      view3d.destroy({ children: true });
+    } finally {
+      app.destroy();
+    }
+  });
+});

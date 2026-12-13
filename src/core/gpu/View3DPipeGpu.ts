@@ -21,6 +21,8 @@ const scratchFogColor = new Color();
 /** Refilled per copy, since pixi clamps the rect in place */
 const scratchCopyRegion = new Rectangle();
 const scratchCopyDest = { x: 0, y: 0 };
+/** Refilled per frame submit, so pre-pass compute allocates no array */
+const computeSubmitList: GPUCommandBuffer[] = [];
 
 /** @internal */
 export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
@@ -39,6 +41,11 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
 
   private _destroyed = false;
   private _colorOutputDraw: ColorOutputDraw | null = null;
+  private _computeEncoder: GPUCommandEncoder | null = null;
+
+  /** Bound once so each frame's `RenderSession` allocates no closure */
+  private readonly _acquireComputeEncoder = (): GPUCommandEncoder =>
+    (this._computeEncoder ??= this.renderer.gpu.device.createCommandEncoder({ label: 'view3d_prepare_compute' }));
 
   constructor(renderer: WebGPURenderer) {
     this.renderer = renderer;
@@ -212,6 +219,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
       activeViewport: this._viewport,
       globalBindGroup: gpuData.globalBindGroup,
       renderer: this.renderer,
+      acquireComputeEncoder: this._acquireComputeEncoder,
     };
 
     if (!updateView3DScene(view3d, renderSession)) return;
@@ -236,11 +244,24 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     view3d._graph.run(renderSession);
   }
 
+  public flushCompute(submit = true): void {
+    const encoder = this._computeEncoder;
+    if (!encoder) return;
+
+    this._computeEncoder = null;
+    if (!submit) return;
+
+    computeSubmitList[0] = encoder.finish();
+    this.renderer.gpu.device.queue.submit(computeSubmitList);
+    computeSubmitList[0] = null!;
+  }
+
   /** Unloads the views first, so their bind groups go before what they bind */
   public destroy() {
     if (this._destroyed) return;
     this._destroyed = true;
 
+    this._computeEncoder = null;
     this._managedViews.destroy();
     this._colorOutputDraw?.destroy();
     this._colorOutputDraw = null;

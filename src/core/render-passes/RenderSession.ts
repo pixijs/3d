@@ -66,4 +66,14 @@ export interface RenderSession {
 
   /** The renderer driving this frame */
   renderer: WebGLRenderer | WebGPURenderer;
+
+  /**
+   * Returns the frame's shared WebGPU command encoder for pre-pass compute work during
+   * {@link DrawPipe#prepare | prepare}, submitted once after every pass prepares and before any
+   * pass draws
+   *
+   * Present on WebGPU only. Write any GPU buffers the recorded passes read before returning from
+   * `prepare`, since WebGPU runs `queue.writeBuffer` ahead of that shared submit.
+   */
+  acquireComputeEncoder?: () => GPUCommandEncoder;
 }

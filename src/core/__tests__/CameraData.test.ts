@@ -53,6 +53,22 @@ describe('CameraData', () => {
     view3d.destroy();
   });
 
+  it('reports whether the projection is orthographic across GPU remaps', () => {
+    const data = new CameraData();
+
+    data.set(position, view, new Matrix4().makePerspective(1, 1.5, near, far), ANY_FRAME_SIZE, true, true, {
+      x: 0.01,
+      y: -0.02,
+    });
+    expect(data.isOrthographic).toBe(false);
+
+    data.set(position, view, new Matrix4().makeOrthographic(-5, 5, 5, -5, near, far), ANY_FRAME_SIZE, true, true, {
+      x: 0.01,
+      y: -0.02,
+    });
+    expect(data.isOrthographic).toBe(true);
+  });
+
   it('releases the sessions retained by the camera and its light tiles on destroy', () => {
     const data = new CameraData();
     const view3d = new View3D({ width: 64, height: 64 });

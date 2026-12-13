@@ -203,6 +203,9 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
     view3d._graph.run(renderSession);
   }
 
+  /** WebGL has no pre-pass compute encoder */
+  public flushCompute(): void {}
+
   /** Unloads every enrolled view first, so its global bind group goes before the textures it binds */
   public destroy() {
     if (this._destroyed) return;
