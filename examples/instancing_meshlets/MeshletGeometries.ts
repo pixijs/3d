@@ -7,6 +7,7 @@
 import { getAttributeData } from '@pixi/3d';
 import type { Geometry3D } from '@pixi/3d';
 import { Buffer, BufferUsage } from 'pixi.js';
+import type { WebGPURenderer } from 'pixi.js';
 
 import { buildClusterDag } from './clusterDag';
 import type { ClusterDag } from './clusterDag';
@@ -14,6 +15,8 @@ import type { ClusterJob, ClusterResult } from './clusterWorker';
 import { CLUSTER_FLOATS, MESHLET_STRIDE, MESHLET_VERTICES } from './meshletLayout';
 
 const STORAGE = BufferUsage.STORAGE | BufferUsage.COPY_DST;
+/** How much room the buffers get when a new geometry outgrows them, against what they then hold */
+const GROWTH = 1.5;
 /** The most worker threads a prebuild starts; it leaves one of the machine's for the page */
 const MAX_WORKERS = 8;
 
@@ -35,6 +38,9 @@ export class MeshletGeometries {
   public clusters: Buffer | null = null;
 
   private readonly _placed = new Map<Geometry3D, PlacedGeometry>();
+  /** Vertices and clusters laid out so far, those of geometries no mesh uses any more among them */
+  private _vertexCount = 0;
+  private _clusterCount = 0;
   /**
    * Each geometry's clusters, built once. Weak, so a mesh that leaves and comes back, as the `drawn by` row does to
    * every stone, costs no second build, and a geometry nothing holds any more is still collected
@@ -47,51 +53,91 @@ export class MeshletGeometries {
   }
 
   /**
-   * Makes the buffers hold these geometries. If they hold every one already, as when a mesh joins or leaves with a
-   * geometry another mesh uses, they stay as they are, with any geometry no mesh uses any more still in them.
-   * Otherwise it frees them, lays these geometries out one after another, each once, and makes them again
+   * Makes the buffers hold these geometries. One they hold stays where it is, so a mesh that joins or leaves with a
+   * geometry another mesh uses costs nothing here. A new one goes after the last, and while the buffers have room
+   * only its part is uploaded; when they don't, they are made again with room for half as much again. A geometry no
+   * mesh uses any more keeps its place until a new one arrives and over half of what the buffers hold is unused:
+   * then they are made again with the used ones alone
    */
-  public build(geometries: Iterable<Geometry3D>): void {
-    let held = this.vertices !== null;
+  public build(renderer: WebGPURenderer, geometries: Iterable<Geometry3D>): void {
+    const used = new Set(geometries);
+    let fresh: Geometry3D[] = [];
+    let kept = 0;
 
-    for (const geometry of geometries) held &&= this._placed.has(geometry);
-    if (held) return;
-    this.free();
+    for (const geometry of used) {
+      const placed = this._placed.get(geometry);
 
-    let vertexCount = 0;
-    let clusterCount = 0;
+      if (placed) kept += placed.dag.count;
+      else fresh.push(geometry);
+    }
+    if (this.vertices && fresh.length === 0) return;
+    if (kept * 2 < this._clusterCount) {
+      this.free();
+      fresh = [...used];
+    }
 
-    for (const geometry of geometries) {
-      if (this._placed.has(geometry)) continue;
+    const firstVertex = this._vertexCount;
+    const firstCluster = this._clusterCount;
 
+    for (const geometry of fresh) {
       const dag = this._dag(geometry);
 
-      this._placed.set(geometry, { dag, firstVertex: vertexCount, firstCluster: clusterCount });
-      vertexCount += dag.vertices.length / 4;
-      clusterCount += dag.count;
+      this._placed.set(geometry, { dag, firstVertex: this._vertexCount, firstCluster: this._clusterCount });
+      this._vertexCount += dag.vertices.length / 4;
+      this._clusterCount += dag.count;
     }
 
-    const vertices = new Float32Array(vertexCount * 4);
-    const uvs = new Float32Array(vertexCount * 2);
-    const clusterData = new Uint32Array(clusterCount * MESHLET_STRIDE);
-    const clusters = new Float32Array(clusterCount * CLUSTER_FLOATS);
+    const roomy =
+      !!this.vertices &&
+      this._vertexCount * 4 <= this.vertices.data.length &&
+      this._clusterCount * CLUSTER_FLOATS <= this.clusters!.data.length;
 
-    for (const { dag, firstVertex, firstCluster } of this._placed.values()) {
-      const first = firstCluster * MESHLET_STRIDE;
+    if (!roomy) {
+      // The first layout fits exactly, so a scene whose geometries never change pays for no spare room.
+      const scale = this.vertices ? GROWTH : 1;
+      const vertexRoom = Math.ceil(this._vertexCount * scale);
+      const clusterRoom = Math.ceil(this._clusterCount * scale);
 
-      vertices.set(dag.vertices, firstVertex * 4);
-      if (dag.uvs) uvs.set(dag.uvs, firstVertex * 2);
-      clusters.set(dag.clusters, firstCluster * CLUSTER_FLOATS);
+      this.vertices = resized(this.vertices, new Float32Array(vertexRoom * 4), 'meshlet_vertices');
+      this.uvs = resized(this.uvs, new Float32Array(vertexRoom * 2), 'meshlet_uvs');
+      this.clusterData = resized(
+        this.clusterData,
+        new Uint32Array(clusterRoom * MESHLET_STRIDE),
+        'meshlet_cluster_data',
+      );
+      this.clusters = resized(this.clusters, new Float32Array(clusterRoom * CLUSTER_FLOATS), 'meshlet_clusters');
+    }
+
+    const vertices = this.vertices!.data as Float32Array;
+    const uvs = this.uvs!.data as Float32Array;
+    const clusterData = this.clusterData!.data as Uint32Array;
+    const clusters = this.clusters!.data as Float32Array;
+
+    for (const geometry of fresh) {
+      const { dag, firstVertex: vertex, firstCluster: cluster } = this._placed.get(geometry)!;
+      const first = cluster * MESHLET_STRIDE;
+
+      vertices.set(dag.vertices, vertex * 4);
+      if (dag.uvs) uvs.set(dag.uvs, vertex * 2);
+      clusters.set(dag.clusters, cluster * CLUSTER_FLOATS);
       clusterData.set(dag.data, first);
       for (let c = 0; c < dag.count; c++) {
-        for (let v = 0; v < MESHLET_VERTICES; v++) clusterData[first + c * MESHLET_STRIDE + v] += firstVertex;
+        for (let v = 0; v < MESHLET_VERTICES; v++) clusterData[first + c * MESHLET_STRIDE + v] += vertex;
       }
     }
+    // A buffer just made uploads all it holds when it is first asked for; one with room takes the new part alone.
+    if (!roomy) return;
 
-    this.vertices = new Buffer({ data: vertices, usage: STORAGE, label: 'meshlet_vertices' });
-    this.uvs = new Buffer({ data: uvs, usage: STORAGE, label: 'meshlet_uvs' });
-    this.clusterData = new Buffer({ data: clusterData, usage: STORAGE, label: 'meshlet_cluster_data' });
-    this.clusters = new Buffer({ data: clusters, usage: STORAGE, label: 'meshlet_clusters' });
+    const queue = renderer.gpu.device.queue;
+    const vertexCount = this._vertexCount - firstVertex;
+    const clusterCount = this._clusterCount - firstCluster;
+    const write = (buffer: Buffer, data: Float32Array | Uint32Array, first: number, count: number): void =>
+      queue.writeBuffer(renderer.buffer.getGPUBuffer(buffer), first * 4, data, first, count);
+
+    write(this.vertices!, vertices, firstVertex * 4, vertexCount * 4);
+    write(this.uvs!, uvs, firstVertex * 2, vertexCount * 2);
+    write(this.clusterData!, clusterData, firstCluster * MESHLET_STRIDE, clusterCount * MESHLET_STRIDE);
+    write(this.clusters!, clusters, firstCluster * CLUSTER_FLOATS, clusterCount * CLUSTER_FLOATS);
   }
 
   /**
@@ -145,6 +191,7 @@ export class MeshletGeometries {
     this.clusters?.destroy();
     this.vertices = this.uvs = this.clusterData = this.clusters = null;
     this._placed.clear();
+    this._vertexCount = this._clusterCount = 0;
   }
 
   private _dag(geometry: Geometry3D): ClusterDag {
@@ -159,6 +206,16 @@ export class MeshletGeometries {
 
     return dag;
   }
+}
+
+/** A storage buffer over `data`, which starts with what `old` held, as far as it reaches; `old` is freed */
+function resized(old: Buffer | null, data: Float32Array | Uint32Array, label: string): Buffer {
+  if (old) {
+    data.set((old.data as Float32Array | Uint32Array).subarray(0, data.length));
+    old.destroy();
+  }
+
+  return new Buffer({ data, usage: STORAGE, label });
 }
 
 /**

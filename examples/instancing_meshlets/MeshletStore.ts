@@ -139,7 +139,7 @@ export class MeshletStore {
   public update(renderer: WebGPURenderer): void {
     const built = this._dirty;
 
-    if (built) this._build();
+    if (built) this._build(renderer);
     if (!this.meshRows) {
       this._touched.clear();
 
@@ -196,8 +196,8 @@ export class MeshletStore {
     this._dirty = this._added.size > 0;
   }
 
-  /** Makes the meshes' rows again, and the geometries' buffers only if a mesh brought a geometry they don't hold */
-  private _build(): void {
+  /** Makes the meshes' rows again, and adds to the geometries' buffers any geometry a mesh brought */
+  private _build(renderer: WebGPURenderer): void {
     this._dirty = false;
     this._freeRows();
     this._groupByMaterial();
@@ -213,7 +213,7 @@ export class MeshletStore {
 
       return;
     }
-    this.geometries.build(this._rowGeometries);
+    this.geometries.build(renderer, this._rowGeometries);
     this._writeRows();
   }
 
