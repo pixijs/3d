@@ -4,24 +4,30 @@
  *
  * `buildClusterDag` simplifies each group as one piece of mesh and keeps those border vertices where they are, so a
  * group drawn coarse still meets a neighbour drawn fine with no crack. Two clusters are neighbours when they share a
- * vertex, counted by position, so a UV seam doesn't part them.
+ * vertex, counted by position, so a UV seam doesn't part them. Clusters that share a vertex with nothing, the
+ * separate parts of a mesh, are grouped with the nearest others instead, or each would stay a cluster of its own at
+ * every level and the mesh would never draw with fewer.
  */
 
 import { MESHLET_VERTICES } from './meshletLayout';
+import { PointGrid } from './PointGrid';
 
 /** A group under this share of the size asked for joins a neighbour, as a small group is mostly locked border */
 const SMALL_GROUP = 0.5;
 /** How far past the size asked for a group may grow by taking a small one in */
 const GROUP_SLACK = 1.5;
 
-/** What `groupClusters` reads of a cluster: its 64 vertex numbers, the unused ones repeating the last */
+/** What `groupClusters` reads of a cluster */
 export interface GroupedCluster {
+  /** Its 64 vertex numbers, the unused ones repeating the last */
   data: Uint32Array;
+  /** Its sphere's centre in the first three floats */
+  bounds: Float32Array;
 }
 
 /**
  * Groups clusters greedily: each group starts at the first cluster with no group and takes, one at a time, the
- * cluster sharing the most vertices with it
+ * cluster sharing the most vertices with it. Small groups then join a neighbour, or the nearest other small groups
  * @param clusters - The clusters, which together cover the surface once.
  * @param weld - Each vertex's first vertex at the same position.
  * @param size - Clusters a group aims for.
@@ -63,7 +69,7 @@ export function groupClusters(clusters: readonly GroupedCluster[], weld: Uint32A
     groups.push(group);
   }
 
-  return mergeSmallGroups(groups, groupOf, links, size);
+  return gatherLooseGroups(clusters, mergeSmallGroups(groups, groupOf, links, size), size);
 }
 
 /**
@@ -162,6 +168,45 @@ function mergeSmallGroups(
       groupOf[cluster] = best;
     }
     groups[g] = [];
+  }
+
+  return groups.filter((group) => group.length > 0);
+}
+
+/**
+ * Joins each group still small, which shares no vertex with a group that has room, with the nearest other small
+ * groups until it is the size asked for
+ */
+function gatherLooseGroups(clusters: readonly GroupedCluster[], groups: number[][], size: number): number[][] {
+  const loose = groups.filter((group) => group.length < size * SMALL_GROUP);
+
+  if (loose.length < 2) return groups;
+
+  const centres = new Float32Array(loose.length * 3);
+  const taken = new Uint8Array(loose.length);
+
+  loose.forEach((group, g) => {
+    for (const cluster of group) {
+      for (let axis = 0; axis < 3; axis++) centres[g * 3 + axis] += clusters[cluster].bounds[axis] / group.length;
+    }
+  });
+
+  const grid = new PointGrid(centres, loose.length, taken);
+
+  for (let g = 0; g < loose.length; g++) {
+    if (taken[g]) continue;
+    taken[g] = 1;
+
+    const group = loose[g];
+
+    while (group.length < size) {
+      const next = grid.nearest(centres[g * 3], centres[g * 3 + 1], centres[g * 3 + 2]);
+
+      if (next < 0) break;
+      taken[next] = 1;
+      for (const cluster of loose[next]) group.push(cluster);
+      loose[next].length = 0;
+    }
   }
 
   return groups.filter((group) => group.length > 0);

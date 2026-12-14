@@ -1,6 +1,13 @@
 /**
  * Simplifies one group of clusters to half its triangles with meshoptimizer and cuts the result into clusters again
  *
+ * The simplifier may collapse across a hard edge, where one position holds a vertex per face (`Permissive`), and may
+ * drop a separate part smaller than the error it has reached (`Prune`). Without the first a faceted shape never loses
+ * a triangle, and without the second a wall of small parts never loses a part; buildings are both. It may not collapse
+ * across a seam of the texture, where one position holds more than one UV: a triangle left with corners from both
+ * sides would stretch whatever lies between them in the texture over itself, and on an atlas of flat colours that is
+ * another face's colour.
+ *
  * The group's vertices are copied into small arrays of their own first, since the simplifier copies every vertex it
  * is handed on each call. It only ever picks from the vertices it is given, so the coarser clusters name vertices the
  * geometry already has, and no level adds any.
@@ -21,6 +28,8 @@ const MIN_TRIANGLES = 8;
 const NORMAL_WEIGHT = 0.5;
 /** The same for a UV's change, so a collapse that would smear the texture waits */
 const UV_WEIGHT = 0.5;
+/** meshoptimizer's lock bit that keeps each face at a vertex on its own side of a seam; it needs `Permissive` */
+const PROTECT = 2;
 /** The simplifier stops at an error over this, in the geometry's units: past any mesh, so only the count stops it */
 const NO_ERROR_LIMIT = 1e9;
 
@@ -39,6 +48,8 @@ export class GroupSimplifier {
   private readonly _toLocal: Int32Array;
   /** Each position's first vertex in the group, -1 outside one */
   private readonly _positionLocal: Int32Array;
+  /** `PROTECT` at each position whose vertices have more than one UV, 0 at the others */
+  private readonly _seams: Uint8Array;
   /** The group's vertices, as numbers in the geometry */
   private readonly _local: number[] = [];
   private readonly _indices: number[] = [];
@@ -63,13 +74,21 @@ export class GroupSimplifier {
       : [NORMAL_WEIGHT, NORMAL_WEIGHT, NORMAL_WEIGHT];
     this._toLocal = new Int32Array(vertexCount).fill(-1);
     this._positionLocal = new Int32Array(vertexCount).fill(-1);
+    this._seams = new Uint8Array(vertexCount);
+    if (!_uvs) return;
+    for (let v = 0; v < vertexCount; v++) {
+      const first = _weld[v];
+
+      if (_uvs[v * 2] !== _uvs[first * 2] || _uvs[v * 2 + 1] !== _uvs[first * 2 + 1]) this._seams[first] = PROTECT;
+    }
   }
 
   /**
    * Simplifies the group
    * @param members - The group's clusters.
    * @param locked - A byte per vertex, 1 for each position on a border with another group.
-   * @returns The coarser clusters, or null when the group can't lose enough triangles to be worth a level.
+   * @returns The coarser clusters, none when every part of the group is smaller than the error, or null when the
+   * group can't lose enough triangles to be worth a level.
    */
   public simplify(members: readonly GroupedCluster[], locked: Uint8Array): SimplifiedGroup | null {
     const local = this._local;
@@ -124,7 +143,7 @@ export class GroupSimplifier {
       positions.set(this._positions.subarray(vertex * 3, vertex * 3 + 3), l * 3);
       attributes.set(this._normals.subarray(vertex * 3, vertex * 3 + 3), l * floats);
       if (this._uvs) attributes.set(this._uvs.subarray(vertex * 2, vertex * 2 + 2), l * floats + 3);
-      lock[l] = locked[position];
+      lock[l] = locked[position] | this._seams[position];
       if (this._positionLocal[position] < 0) this._positionLocal[position] = l;
       weld[l] = this._positionLocal[position];
     }
@@ -140,10 +159,10 @@ export class GroupSimplifier {
       lock,
       Math.floor(before.length / 6) * 3,
       NO_ERROR_LIMIT,
-      ['ErrorAbsolute'],
+      ['ErrorAbsolute', 'Permissive', 'Prune'],
     );
 
-    if (after.length === 0 || after.length > before.length * STUCK_SHARE) return null;
+    if (after.length > before.length * STUCK_SHARE) return null;
 
     const clusters = clusterTriangles(positions, after, count, after.length / 3, weld);
 

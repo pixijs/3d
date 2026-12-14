@@ -104,6 +104,7 @@ export function buildClusterDag(
         continue;
       }
 
+      // A group of parts all smaller than the error simplifies to nothing: past that error it isn't drawn.
       const sphere = enclose(members);
       const parent: Detail = [...sphere, Math.max(coarser.error, ...members.map((member) => member.self[4]))];
 

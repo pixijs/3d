@@ -2,10 +2,15 @@
  * Triangles in, clusters out: groups triangles into patches of at most 64 triangles and 64 unique vertices, scored by
  * vertex reuse, normal-cone alignment and distance, so every patch culls tightly and fits one vertex per thread in a
  * 64-lane compute workgroup
+ *
+ * A patch grows through the triangles that touch it. When none is left and it still has room, it carries on with the
+ * nearest triangle that touches nothing, so a mesh of separate parts, as a building's windows are, fills its clusters
+ * too: a cluster a quarter full costs the cull and the index buffer as much as a full one.
  */
 
 import { MESHLET_BOUNDS_FLOATS, MESHLET_STRIDE, MESHLET_TRIANGLES, MESHLET_VERTICES } from './meshletLayout';
 import { measureTriangles, writeMeshletBounds } from './meshletPack';
+import { PointGrid } from './PointGrid';
 
 /** Weight on normal alignment when choosing the next triangle, so patches follow smooth faces, not sharp ridges */
 const CONE_WEIGHT = 3;
@@ -55,6 +60,8 @@ export function clusterTriangles(
   const cStamp = new Int32Array(tc);
   const mTris = new Uint32Array(MESHLET_TRIANGLES);
   const cand: number[] = [];
+  /** The triangles by where they are, made when a patch first runs out of neighbours */
+  let loose: PointGrid | null = null;
   let nextSeed = 0;
   let usedTotal = 0;
 
@@ -153,10 +160,15 @@ export function clusterTriangles(
         }
         j++;
       }
+      if (best >= 0) {
+        cand[bestIdx] = cand[cand.length - 1];
+        cand.pop();
+      } else if (vCount + 3 <= MESHLET_VERTICES) {
+        loose ??= new PointGrid(triC, tc, used);
+        best = loose.nearest(mcx, mcy, mcz);
+      }
       if (best < 0) break;
       cur = best;
-      cand[bestIdx] = cand[cand.length - 1];
-      cand.pop();
     }
 
     const lastVertex = data[base + vCount - 1];
