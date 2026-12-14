@@ -112,11 +112,18 @@ fn writeIndex(at: u32, index: u32) {
 /** The run in the index buffer of a material's meshlets starts at its first index, in meshlets */
 fn runStart(d: u32) -> u32 { return atomicLoad(&splits[d * SPLIT_WORDS + 2u]) / CORNERS; }
 
-/** Meshlet k's material, the last whose run starts at or before k, that run's start, and its place in the list */
+/**
+ * Meshlet k's material, the last whose run starts at or before k, that run's start, and its place in the list. The
+ * runs start in order, so halving finds it in a few reads however many materials there are
+ */
 fn findMeshlet(k: u32, materials: u32) -> vec3<u32> {
   if (cull.flags.y == 1u) { return vec3<u32>(0u, 0u, drawArgs[0u].w + k); }
   var d = 0u;
-  while (d + 1u < materials && runStart(d + 1u) <= k) { d = d + 1u; }
+  var past = materials;
+  while (d + 1u < past) {
+    let middle = (d + past) / 2u;
+    if (runStart(middle) <= k) { d = middle; } else { past = middle; }
+  }
   let start = runStart(d);
   return vec3<u32>(d, start, drawArgs[d].w + k - start);
 }
