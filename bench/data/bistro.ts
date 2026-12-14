@@ -18,13 +18,15 @@
  *   one: the diffuse colour and map as the base colour, no metal, and a roughness from the glossiness factor. The
  *   specular and glossiness maps are not read.
  * - Its textures are DDS files named by `MSFT_texture_dds`, which the loader doesn't read. The file loads with one
- *   white texel in every slot, and the base colour and normal maps are read here and assigned after, with their
- *   mips above `MAX_TEXTURE_SIZE` left out. The emissive maps are left out too: no material's emissive factor is set.
- * - Its 97 lights, its camera and its eight animations are dropped: a bench lights the scene itself and holds it
- *   still.
+ *   white texel in every slot, and the base colour, normal and emissive maps are read here and assigned after, with
+ *   their mips above `MAX_TEXTURE_SIZE` left out.
+ * - Its emissive factors go up to 100, where glTF stops at 1. Each one above 1 is split into a colour and a
+ *   `KHR_materials_emissive_strength`, which the loader reads.
+ * - Its sun, its camera and its eight animations are dropped: a bench lights the scene itself and holds it still.
+ *   Its 96 point lights come back as `Bistro.lights` for a scene that wants them, and no bench does.
  */
 
-import { Material3D, Matrix4, Mesh3D, Model3D, Quaternion, Vector3 } from '@pixi/3d';
+import { Material3D, Matrix4, Mesh3D, Model3D, PointLight, Quaternion, Vector3 } from '@pixi/3d';
 import type { BaseMaterial3D, Container3D, Geometry3D, Scene3DSource } from '@pixi/3d';
 import { Assets, CompressedSource, Texture } from 'pixi.js';
 
@@ -47,7 +49,7 @@ const DXGI_BC7 = [98, 99];
 export const BISTRO_CREDIT =
   'Amazon Lumberyard Bistro by Amazon Lumberyard (2017), Open Research Content Archive (ORCA), CC BY 4.0. ' +
   'glTF from zeux/niagara_bistro, MIT, Copyright (c) 2023 NVIDIA GameWorks. ' +
-  'Changed: specular-glossiness materials read as metal-rough, textures capped at 2,048, lights dropped.';
+  'Changed: specular-glossiness materials read as metal-rough, textures capped at 2,048, lighting changed.';
 
 /** The way the file's sun shines, and where its camera stands and looks, in metres */
 export const BISTRO_SUN = { x: 0.2362, y: -0.9302, z: -0.2809 };
@@ -70,8 +72,19 @@ export interface BistroPart {
   triangles: number;
 }
 
+/** One of the file's point lights, where the file puts it */
+export interface BistroLight {
+  position: Vector3;
+  color: number;
+  /** Candela, as the file has it: a street lamp is 300 where the file's sun is 6,830 lux */
+  intensity: number;
+  /** Metres the light reaches */
+  range: number;
+}
+
 export interface Bistro {
   parts: BistroPart[];
+  lights: BistroLight[];
   /** Triangles as placed, and of those the ones in solid parts */
   triangles: number;
   solidTriangles: number;
@@ -86,18 +99,19 @@ interface TextureInfo {
 /** The parts of the glTF this reads or rewrites */
 interface BistroJson {
   extensionsUsed?: string[];
-  extensions?: object;
   animations?: object[];
   cameras?: object[];
-  nodes: { camera?: number; extensions?: object }[];
+  nodes: { camera?: number }[];
   buffers: { uri: string }[];
   images: { uri: string }[];
   textures: { source?: number; extensions?: { MSFT_texture_dds: { source: number } } }[];
   materials: {
     normalTexture?: TextureInfo;
     emissiveTexture?: TextureInfo;
+    emissiveFactor?: number[];
     pbrMetallicRoughness?: object;
     extensions?: {
+      KHR_materials_emissive_strength?: { emissiveStrength: number };
       KHR_materials_pbrSpecularGlossiness?: {
         diffuseFactor?: number[];
         diffuseTexture?: TextureInfo;
@@ -128,7 +142,7 @@ async function load(): Promise<Bistro> {
   const [source, textures] = await Promise.all([
     Assets.load<Scene3DSource>({ src: url, parser: 'gltf' }).finally(() => URL.revokeObjectURL(url)),
     loadTextures(
-      new Set(maps.flatMap((map) => [map.baseColor, map.normal]).filter((uri) => uri !== undefined)),
+      new Set(maps.flatMap((map) => [map.baseColor, map.normal, map.emissive]).filter((uri) => uri !== undefined)),
       textureTime,
     ),
   ]);
@@ -140,9 +154,10 @@ async function load(): Promise<Bistro> {
     if (!(material instanceof Material3D)) return;
     if (map.baseColor) material.textures.baseColor = textures.get(map.baseColor)!;
     if (map.normal) material.textures.normal = textures.get(map.normal)!;
+    if (map.emissive) material.emissive!.texture = textures.get(map.emissive)!;
   });
 
-  const parts = walk(source);
+  const { parts, lights } = walk(source);
   const done = performance.now();
   let triangles = 0;
   let solidTriangles = 0;
@@ -154,14 +169,15 @@ async function load(): Promise<Bistro> {
 
   return {
     parts,
+    lights,
     triangles,
     solidTriangles,
     timings: { file: loaded - started, textures: textureTime.ms, parts: done - loaded },
   };
 }
 
-/** Rewrites the file as the header says, and returns each material's base colour and normal map as DDS addresses */
-function rewrite(json: BistroJson): { baseColor?: string; normal?: string }[] {
+/** Rewrites the file as the header says, and returns each material's maps as DDS addresses */
+function rewrite(json: BistroJson): { baseColor?: string; normal?: string; emissive?: string }[] {
   const dds = (info: TextureInfo | undefined) =>
     info ? ROOT + json.images[json.textures[info.index].extensions!.MSFT_texture_dds.source].uri : undefined;
   const maps = json.materials.map((material) => {
@@ -176,22 +192,28 @@ function rewrite(json: BistroJson): { baseColor?: string; normal?: string }[] {
       };
       delete material.extensions!.KHR_materials_pbrSpecularGlossiness;
     }
-    delete material.emissiveTexture;
 
-    return { baseColor: dds(gloss?.diffuseTexture), normal: dds(material.normalTexture) };
+    const strength = Math.max(...(material.emissiveFactor ?? [0]));
+
+    if (strength > 1) {
+      material.emissiveFactor = material.emissiveFactor!.map((channel) => channel / strength);
+      (material.extensions ??= {}).KHR_materials_emissive_strength = { emissiveStrength: strength };
+    }
+
+    return {
+      baseColor: dds(gloss?.diffuseTexture),
+      normal: dds(material.normalTexture),
+      emissive: dds(material.emissiveTexture),
+    };
   });
 
   json.images = [{ uri: WHITE_TEXEL }];
   json.textures = json.textures.map(() => ({ source: 0 }));
   json.buffers.forEach((buffer) => (buffer.uri = ROOT + buffer.uri));
-  json.extensionsUsed = ['KHR_materials_transmission'];
-  delete json.extensions;
+  json.extensionsUsed = ['KHR_materials_transmission', 'KHR_materials_emissive_strength', 'KHR_lights_punctual'];
   delete json.animations;
   delete json.cameras;
-  for (const node of json.nodes) {
-    delete node.extensions;
-    delete node.camera;
-  }
+  for (const node of json.nodes) delete node.camera;
 
   return maps;
 }
@@ -260,12 +282,19 @@ function readDds(file: ArrayBuffer, uri: string): Texture {
   return new Texture({ source });
 }
 
-/** Every mesh of a model made from the file, with where the model's nodes put it */
-function walk(source: Scene3DSource): BistroPart[] {
+/** Every mesh and point light of a model made from the file, with where the model's nodes put it */
+function walk(source: Scene3DSource): { parts: BistroPart[]; lights: BistroLight[] } {
   const model = new Model3D({ source, autoUpdate: false });
   const parts: BistroPart[] = [];
+  const lights: BistroLight[] = [];
   const world = new Matrix4();
   const visit = (node: Container3D): void => {
+    if (node instanceof PointLight) {
+      const position = new Vector3();
+
+      node.getGlobalTransform(world).decompose(position, new Quaternion(), new Vector3());
+      lights.push({ position, color: node.color.toNumber(), intensity: node.intensity, range: node.range });
+    }
     if (node instanceof Mesh3D) {
       const part = {
         geometry: node.geometry,
@@ -287,5 +316,5 @@ function walk(source: Scene3DSource): BistroPart[] {
   visit(model);
   model.destroy();
 
-  return parts;
+  return { parts, lights };
 }
