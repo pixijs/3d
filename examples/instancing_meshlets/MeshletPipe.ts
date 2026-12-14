@@ -6,7 +6,7 @@
  */
 
 import { DrawModeBit, Mesh3D, RenderPassBit } from '@pixi/3d';
-import type { Box, Container3D, DrawPipe, PipeDrawOptions, RenderSession } from '@pixi/3d';
+import type { Box, Container3D, DrawPipe, Geometry3D, PipeDrawOptions, RenderSession } from '@pixi/3d';
 import type { WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import { clusterDagReady } from './clusterDag';
@@ -87,6 +87,14 @@ export class MeshletPipe implements DrawPipe {
 
   public detach(node: Container3D): void {
     if (node instanceof Mesh3D) this.store.remove(node);
+  }
+
+  /**
+   * Builds these geometries' clusters on worker threads, ahead of the frame that first draws them. That frame
+   * otherwise builds them itself, and the page waits for it. Resolves when they are all in
+   */
+  public prebuild(geometries: Iterable<Geometry3D>): Promise<void> {
+    return this.store.geometries.prebuild(geometries);
   }
 
   /** A mesh the pipe holds moved, was shown or hidden, or changed what it draws: its row is written this frame */

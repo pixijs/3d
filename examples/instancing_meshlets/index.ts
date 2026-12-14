@@ -81,6 +81,9 @@ const webgpu = app.renderer.type === RendererType.WEBGPU;
 const meshlets = new MeshletPipe();
 
 meshlets.pixelError = PIXEL_ERROR;
+// The pipe builds a geometry's clusters when it first draws it, and the page waits while it does. Built ahead on
+// worker threads, the five geometries build side by side and the loading screen keeps moving.
+if (webgpu) await loading.load(() => meshlets.prebuild(props.map((prop) => prop.levels[0].geometry)), 0.9);
 
 // One sample a pixel, smoothed after by FXAA: four samples a pixel cost a frame of small triangles a sixth more.
 const view3d = new View3D({ autoResize: true, pipes: webgpu ? [meshlets] : [], passes: [new FxaaEffect()] });

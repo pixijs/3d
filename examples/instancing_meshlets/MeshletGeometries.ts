@@ -10,9 +10,12 @@ import { Buffer, BufferUsage } from 'pixi.js';
 
 import { buildClusterDag } from './clusterDag';
 import type { ClusterDag } from './clusterDag';
+import type { ClusterJob, ClusterResult } from './clusterWorker';
 import { CLUSTER_FLOATS, MESHLET_STRIDE, MESHLET_VERTICES } from './meshletLayout';
 
 const STORAGE = BufferUsage.STORAGE | BufferUsage.COPY_DST;
+/** The most worker threads a prebuild starts; it leaves one of the machine's for the page */
+const MAX_WORKERS = 8;
 
 /** A geometry's clusters and where they start in the shared buffers */
 export interface PlacedGeometry {
@@ -83,6 +86,49 @@ export class MeshletGeometries {
     this.clusters = new Buffer({ data: clusters, usage: STORAGE, label: 'meshlet_clusters' });
   }
 
+  /**
+   * Builds these geometries' clusters on worker threads, several at once, and resolves when every one is in. The
+   * `build` that first lays one out then finds it built; without this it builds it there, and the page waits
+   */
+  public async prebuild(geometries: Iterable<Geometry3D>): Promise<void> {
+    const jobs = [...new Set(geometries)].filter((geometry) => !this._dags.has(geometry));
+
+    // The largest first: the long builds start at once, and the short ones fill in round them.
+    jobs.sort((a, b) => b.indexBuffer.data.length - a.indexBuffer.data.length);
+
+    const threads = Math.min(jobs.length, MAX_WORKERS, Math.max(navigator.hardwareConcurrency - 1, 1));
+    let next = 0;
+
+    await Promise.all(
+      Array.from({ length: threads }, () => {
+        const worker = new Worker(new URL('./clusterWorker.ts', import.meta.url), { type: 'module' });
+
+        return new Promise<void>((resolve, reject) => {
+          const deal = (): void => {
+            if (next === jobs.length) {
+              resolve();
+
+              return;
+            }
+
+            const job: ClusterJob = { id: next, ...clusterInputs(jobs[next++]) };
+            const buffers = [job.positions.buffer, job.normals.buffer, job.indices.buffer];
+
+            if (job.uvs) buffers.push(job.uvs.buffer);
+            worker.postMessage(job, buffers);
+          };
+
+          worker.onmessage = (event: MessageEvent<ClusterResult>) => {
+            this._dags.set(jobs[event.data.id], event.data.dag);
+            deal();
+          };
+          worker.onerror = (event) => reject(new Error(`MeshletGeometries: a cluster worker failed, ${event.message}`));
+          deal();
+        }).finally(() => worker.terminate());
+      }),
+    );
+  }
+
   /** Frees the buffers and forgets the layout; the built clusters stay */
   public free(): void {
     this.vertices?.destroy();
@@ -97,15 +143,25 @@ export class MeshletGeometries {
     let dag = this._dags.get(geometry);
 
     if (!dag) {
-      dag = buildClusterDag(
-        getAttributeData(geometry, 'aPosition', 3),
-        getAttributeData(geometry, 'aNormal', 3),
-        geometry.getAttribute('aUV') ? getAttributeData(geometry, 'aUV', 2) : null,
-        geometry.indexBuffer.data as Uint32Array | Uint16Array,
-      );
+      const { positions, normals, uvs, indices } = clusterInputs(geometry);
+
+      dag = buildClusterDag(positions, normals, uvs, indices);
       this._dags.set(geometry, dag);
     }
 
     return dag;
   }
+}
+
+/**
+ * What a geometry's clusters are built from, each a copy of its own: a worker takes them over, and a view into a
+ * model's one big buffer would send the whole buffer along
+ */
+function clusterInputs(geometry: Geometry3D): Omit<ClusterJob, 'id'> {
+  return {
+    positions: getAttributeData(geometry, 'aPosition', 3),
+    normals: getAttributeData(geometry, 'aNormal', 3),
+    uvs: geometry.getAttribute('aUV') ? getAttributeData(geometry, 'aUV', 2) : null,
+    indices: (geometry.indexBuffer.data as Uint32Array | Uint16Array).slice(),
+  };
 }
