@@ -20,6 +20,11 @@ import { frontOnly, MeshletStore } from './MeshletStore';
 
 /** Clusters a pass's index buffer has room for at first and at least; it follows what the pass turns out to draw */
 const FIRST_INDEX_ROOM = 16384;
+/**
+ * Culls in a row with nothing moved before a resting occlusion test runs for the pass to settle onto. Two, so a
+ * camera that moves every other frame, as one stepped at 60 Hz on a 120 Hz screen does, never asks
+ */
+const STILL_TO_TEST = 2;
 
 export class MeshletPipe implements DrawPipe {
   /** Resolves once the pipe can build a geometry's clusters; await it before the first frame draws a mesh */
@@ -139,6 +144,7 @@ export class MeshletPipe implements DrawPipe {
       occluders.measured(state.counts.hiddenShare);
     }
     if (state.settled) return false;
+    if (state.stillCulls >= STILL_TO_TEST) return true;
 
     return occluders.wantPyramid(this._frame, state.counts.reading);
   }

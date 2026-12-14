@@ -57,6 +57,7 @@ export class MeshletCull {
 
     const still = inputs.sameAs(state.lastInputs, flags, store.version);
 
+    state.stillCulls = still ? state.stillCulls + 1 : 0;
     state.settled &&= still && !state.bindCompute(renderer, pipelines, indexPipelines, store, null, null);
     if (state.settled) return;
 
@@ -72,8 +73,10 @@ export class MeshletCull {
 
     state.culledAt = frame;
     if (probing && reading) occluders!.finishProbe();
-    // Wait until a pass that wants occlusion has tested against a pyramid before settling onto its index buffer.
-    const waitingPyramid = options.phase === 'early' && !occluding;
+    // A pass that wants occlusion settles only onto a cull that tested against a pyramid, since it draws what it
+    // settles onto for as long as nothing moves. A resting test has no pyramid when the camera stops, so the pipe
+    // asks for one (`MeshletPipe.usesDepthPyramid`) and the pass settles a few frames later.
+    const waitingPyramid = !!indexPipelines && (flags & CullFlag.OCCLUSION) !== 0 && !occluding;
 
     state.settled = still && reading && !probing && !waitingPyramid;
     inputs.fillPyramid(pyramid);

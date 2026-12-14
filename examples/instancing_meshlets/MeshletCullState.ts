@@ -40,6 +40,8 @@ export class MeshletCullState {
   public readonly lastInputs = new Uint32Array(LAST_INPUT_WORDS);
   /** Whether the lists and the index buffer hold those inputs' result, so the next cull with them is left out */
   public settled = false;
+  /** Culls in a row that found the camera and the meshes as the one before left them */
+  public stillCulls = 0;
   /** State carried from Phase 1 (`early`) to Phase 2 (`late`) within the same frame */
   public phase2Active = false;
   public lateFlags = 0;
