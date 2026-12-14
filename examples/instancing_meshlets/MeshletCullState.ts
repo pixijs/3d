@@ -17,6 +17,7 @@ import { CULL_BYTES, MAX_WORKGROUPS, RANGE_BYTES, STATS_BYTES, WORK_ARGS_BYTES }
 import { createIndexGroups } from './indexPipelines';
 import type { IndexPipelines } from './indexPipelines';
 import { EXPAND_ARGS_BYTES, SPLIT_TAIL_WORDS, SPLIT_WORDS } from './indexShader';
+import type { RecordedDraws } from './MeshletDraws';
 import { MESHLET_CORNERS } from './meshletLayout';
 import { MeshletOccluders } from './MeshletOccluders';
 import type { MeshletStore } from './MeshletStore';
@@ -63,6 +64,8 @@ export class MeshletCullState {
   public sharedGroup: GPUBindGroup | null = null;
   public lateSharedGroup: GPUBindGroup | null = null;
   public groups: CullGroups | null = null;
+  /** The pass's draws as `MeshletDraws` recorded them: for a single-phase or early pass, then for a late one */
+  public readonly recorded: (RecordedDraws | null)[] = [null, null];
   public sizeGroup: GPUBindGroup | null = null;
   public expandGroup: GPUBindGroup | null = null;
   public lateSizeGroup: GPUBindGroup | null = null;
@@ -240,6 +243,7 @@ export class MeshletCullState {
     ]) {
       buf.destroy();
     }
+    this.recorded[0] = this.recorded[1] = null;
     this.sharedGroup = this.lateSharedGroup = null;
     this.groups = null;
     this.sizeGroup = this.expandGroup = this.lateSizeGroup = this.lateExpandGroup = null;

@@ -108,6 +108,7 @@ export class MeshletPipe implements DrawPipe {
     if (stale) this._freeStates();
     this.store.update(this._renderer);
     if (stale) this._draws.followMaterials(this._renderer, this.store.materials);
+    else this._draws.watch(this._renderer, this.store.materials);
   }
 
   public hasDraws(passBit: number): boolean {
@@ -234,6 +235,16 @@ export class MeshletPipe implements DrawPipe {
 
   public onShaderSettingsChanged(): void {
     this._draws.clearShaders();
+  }
+
+  /** A store every draw binds was made again, so the recorded draws bind the old one */
+  public invalidateDrawCaches(): void {
+    this._draws.forgetRecorded();
+  }
+
+  /** Something a pass binds changed, such as a shadow map or the environment */
+  public invalidateBundleCaches(): void {
+    this._draws.forgetRecorded();
   }
 
   public unload(): void {

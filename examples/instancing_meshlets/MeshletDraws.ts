@@ -4,9 +4,13 @@
  * rest draw an instance each; without one, all draw an instance each. Each shader is compiled on first use, per pass,
  * set of bits and material; materials of one kind share a shader, which `bindMaterial` switches. Each material hears
  * of the draws through a `MaterialUser` of its own, which drops the shaders when the material's shader changes
+ *
+ * A pass's draws are the same from frame to frame: the counts they draw are in buffers the cull fills. So in a pass
+ * that says it is `cacheable` they are recorded once, as a pixi render bundle, and replayed with one call until
+ * something they bind changes. A scene of 230 materials then costs a frame one call a pass, not 230 draws.
  */
 
-import { RenderPassBit } from '@pixi/3d';
+import { MATERIAL_GROUP, RenderPassBit } from '@pixi/3d';
 import type {
   BaseMaterial3D,
   MaterialShaderInputs,
@@ -16,7 +20,7 @@ import type {
   ShaderBit,
 } from '@pixi/3d';
 import { Geometry } from 'pixi.js';
-import type { GpuEncoderSystem, Shader, WebGPURenderer } from 'pixi.js';
+import type { BindGroup, GpuEncoderSystem, RenderBundle, Shader, WebGPURenderer } from 'pixi.js';
 
 import { OVERFLOW_OFFSET, SPLIT_WORDS } from './indexShader';
 import { compileMeshletDepthShader, meshletBits } from './meshletBits';
@@ -41,6 +45,29 @@ const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
   indirectBuffer: null!,
   indirectOffset: 0,
 };
+
+/** A pass's draws as pixi recorded them, with what they were recorded from: when any of it changes they are recorded again */
+export interface RecordedDraws {
+  bundle: RenderBundle;
+  /** `MeshletDraws`'s count of changes to the shaders, the materials and what they bind, when it was recorded */
+  epoch: number;
+  global: BindGroup;
+  camera: BindGroup;
+  /** Which draws it holds: bit 0 for the clusters' colours, bit 1 for the overflow draws, then how many a stage */
+  kinds: number;
+  draws: number;
+  /** Pixi's GC clock when it was recorded */
+  at: number;
+}
+
+/** A material as the forward pass last drew it: what `watch` compares it with */
+interface WatchedMaterial {
+  shader: Shader;
+  /** The group it bound, or null if its shader reads no material */
+  group: GPUBindGroup | null;
+  state: number;
+  blendMode: string;
+}
 
 /** What a pass draws with, besides its cull */
 export interface PassDraws {
@@ -74,9 +101,103 @@ export class MeshletDraws {
   private readonly _depthShaders: [Shader | null, Shader | null] = [null, null];
   /** One user per material, since a user hears one material at a time */
   private readonly _users = new Map<BaseMaterial3D, MaterialUser>();
+  /** Steps when a recorded pass no longer holds the draws the pipe would encode now */
+  private _epoch = 0;
+  /** One per material, in draw order, once the forward pass has drawn it */
+  private readonly _watched: WatchedMaterial[] = [];
 
-  /** Encodes the pass's draws from its cull, grouping indexed draws before overflow draws to cut pipeline swaps */
+  /**
+   * Draws the pass from its cull: replays its recorded draws, after recording them if the pass has none or they are
+   * out of date. A pass that isn't `cacheable` encodes them each frame
+   */
   public encode(
+    renderer: WebGPURenderer,
+    options: PipeDrawOptions,
+    session: RenderSession,
+    cull: MeshletCullState,
+    pass: PassDraws,
+  ): void {
+    if (!options.cacheable) {
+      this._encodeDraws(renderer, options, session, cull, pass);
+
+      return;
+    }
+
+    const encoder = renderer.encoder;
+    const gc = renderer.gc;
+    const global = session.globalBindGroup;
+    const camera = options.cameraData.bindGroup;
+    const slot = options.phase === 'late' ? 1 : 0;
+    const stageDraws = options.passBit === RenderPassBit.SHADOW ? this._shadowDraws : pass.materials.length;
+    const kinds = (pass.colors ? 1 : 0) | (pass.canOverflow ? 2 : 0) | (stageDraws << 2);
+    let recorded = cull.recorded[slot];
+
+    // A replay binds nothing for pixi's GC to see, so recording again well inside its limit keeps what is bound alive.
+    if (
+      !recorded ||
+      recorded.epoch !== this._epoch ||
+      recorded.kinds !== kinds ||
+      recorded.global !== global ||
+      recorded.camera !== camera ||
+      gc.now - recorded.at > gc.maxUnusedTime / 4 ||
+      !encoder.isBundleValid(recorded.bundle)
+    ) {
+      const before = this.drawCount;
+
+      encoder.beginBundle(`meshlets pass ${options.passUid}`);
+      this._encodeDraws(renderer, options, session, cull, pass);
+      recorded = cull.recorded[slot] = {
+        bundle: encoder.endBundle(),
+        epoch: this._epoch,
+        global,
+        camera,
+        kinds,
+        draws: this.drawCount - before,
+        at: gc.now,
+      };
+    } else {
+      this.drawCount += recorded.draws;
+    }
+    encoder.executeBundle(recorded.bundle);
+  }
+
+  /**
+   * Looks for what no one tells the pipe: a material whose texture was swapped or resized, so that it binds another
+   * group, or whose state changed. Either records every pass again. Call it once a frame, before any pass draws
+   */
+  public watch(renderer: WebGPURenderer, materials: readonly BaseMaterial3D[]): void {
+    const watched = this._watched;
+
+    for (let d = 0; d < watched.length; d++) {
+      const seen = watched[d];
+      const material = materials[d];
+      const state = material.state;
+      let same = seen.state === state.data && seen.blendMode === state.blendMode;
+
+      if (same && seen.group) {
+        renderer.material3d.bindMaterial(seen.shader, material);
+        same =
+          renderer.bindGroup.getBindGroup(
+            seen.shader.groups[MATERIAL_GROUP],
+            seen.shader.gpuProgram,
+            MATERIAL_GROUP,
+          ) === seen.group;
+      }
+      if (same) continue;
+      this.forgetRecorded();
+
+      return;
+    }
+  }
+
+  /** Makes every pass record its draws again, as after something they bind was made again */
+  public forgetRecorded(): void {
+    this._epoch++;
+    this._watched.length = 0;
+  }
+
+  /** Encodes the pass's draws, grouping indexed draws before overflow draws to cut pipeline swaps */
+  private _encodeDraws(
     renderer: WebGPURenderer,
     options: PipeDrawOptions,
     session: RenderSession,
@@ -120,6 +241,7 @@ export class MeshletDraws {
         drawOptions.indirectOffset = d * stride + base;
         renderer.encoder.drawIndirect(drawOptions);
         this.drawCount++;
+        if (!shadow && indexed === !!splits) this._watched[d] = watchedMaterial(renderer, shader, material);
       }
     }
     drawOptions.geometry = null!;
@@ -148,6 +270,7 @@ export class MeshletDraws {
 
   /** Forgets every shader, so the next draw compiles them again */
   public clearShaders(): void {
+    this.forgetRecorded();
     this._shaders[RenderPassBit.OPAQUE].clear();
     this._shaders[RenderPassBit.SHADOW].clear();
     this._depthShaders[0]?.destroy();
@@ -163,6 +286,7 @@ export class MeshletDraws {
   public followMaterials(renderer: WebGPURenderer, materials: readonly BaseMaterial3D[]): void {
     const users = this._users;
 
+    this.forgetRecorded();
     this._shadowDraws = 0;
     users.forEach((user, material) => {
       if (materials.includes(material)) return;
@@ -215,6 +339,18 @@ export class MeshletDraws {
 
     return shader;
   }
+}
+
+/** What the forward pass just drew the material with */
+function watchedMaterial(renderer: WebGPURenderer, shader: Shader, material: BaseMaterial3D): WatchedMaterial {
+  const group = shader.groups[MATERIAL_GROUP];
+
+  return {
+    shader,
+    group: group ? renderer.bindGroup.getBindGroup(group, shader.gpuProgram, MATERIAL_GROUP) : null,
+    state: material.state.data,
+    blendMode: material.state.blendMode,
+  };
 }
 
 function leaveMaterial(user: MaterialUser, material: BaseMaterial3D): void {
