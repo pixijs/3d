@@ -6,6 +6,7 @@ import type { GltfFormat } from './GltfFormat';
 import { normalizeMeshopt } from './meshopt/normalizeMeshopt';
 import { parseGltf } from './parseGltf';
 import { loadImages } from './utils/loadImages';
+import { resolveUri } from './utils/resolveUri';
 
 /**
  * Loads a `.gltf` file, with its external buffers and images, as a {@link Scene3DSource}
@@ -62,8 +63,7 @@ export const loadGltf = {
 
     const bufferPromises = (json.buffers || []).map(async (buffer) => {
       if (buffer.uri) {
-        const bufferUrl = buffer.uri.startsWith('data:') ? buffer.uri : basePath + buffer.uri;
-        const bufferResponse = await DOMAdapter.get().fetch(bufferUrl);
+        const bufferResponse = await DOMAdapter.get().fetch(resolveUri(basePath, buffer.uri));
 
         return await bufferResponse.arrayBuffer();
       }

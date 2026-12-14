@@ -2,6 +2,7 @@ import { detectAvif, GlobalResourceRegistry } from 'pixi.js';
 import type { Loader, Texture } from 'pixi.js';
 
 import type { GltfFormat } from '../GltfFormat';
+import { resolveUri } from './resolveUri';
 
 /** Cached per page; clearing the global resource registry resets it, so tests can fake it */
 let avifSupport: Promise<boolean> | undefined;
@@ -40,7 +41,7 @@ export async function loadImages(
     const image = images[index];
 
     if (image.uri) {
-      const src = image.uri.startsWith('data:') ? image.uri : basePath + image.uri;
+      const src = resolveUri(basePath, image.uri);
 
       urls.push(src);
 

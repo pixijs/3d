@@ -2,9 +2,11 @@ import { Loader, loadTextures } from 'pixi.js';
 import type { Texture } from 'pixi.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { GltfFormat } from '~/assets/loaders/gltf/GltfFormat';
 import { loadGltf } from '~/assets/loaders/gltf/loadGltf';
 
 import { model } from '../../../../../examples/assets/manifest';
+import { pngBytes } from './gltfFixtures';
 
 const DUCK = model('gltf.DuckQuantized');
 
@@ -74,5 +76,29 @@ describe('loadGltf', () => {
     await expect(loading).rejects.toThrow('Failed to fetch');
     expect(loader.promiseCache).toEqual({});
     expect(texture.destroyed).toBe(true);
+  });
+
+  it('fetches a buffer or image whose URI is an absolute URL from that URL', async () => {
+    const loader = textureLoader();
+    const image = URL.createObjectURL(new Blob([await pngBytes()], { type: 'image/png' }));
+    const buffer = URL.createObjectURL(new Blob([new Uint8Array(4)]));
+    const json: GltfFormat = {
+      asset: { version: '2.0' },
+      buffers: [{ uri: buffer, byteLength: 4 }],
+      images: [{ uri: image }],
+      textures: [{ source: 0 }],
+    };
+
+    const source = await loadGltf.load(
+      `data:model/gltf+json,${encodeURIComponent(JSON.stringify(json))}`,
+      undefined,
+      loader,
+    );
+
+    expect(source.textures[0].width).toBe(4);
+
+    await loadGltf.unload(source, undefined, loader);
+    URL.revokeObjectURL(image);
+    URL.revokeObjectURL(buffer);
   });
 });
