@@ -2,14 +2,14 @@
  * The meshlet pipe's static buffers: every geometry's vertices and clusters once, then a row per mesh and where its
  * geometry's clusters are, grouped by material so each material draws its own range of the visible list
  *
- * The pipe's meshes are plain `Mesh3D`s that the mesh pipe doesn't hold, so nothing tells the store when one moves,
- * hides or swaps its geometry or material. `update` walks them every frame and compares (ENGINE-LOG.md, entry 3).
+ * A mesh's row is written when the mesh says it changed, which the pipe's `onNodeChanged` hears and passes to
+ * `touch`. A frame then costs what moved in it, not what the scene holds: 50,000 still meshes cost nothing.
  */
 
 import { Box } from '@pixi/3d';
 import type { BaseMaterial3D, Geometry3D, Mesh3D } from '@pixi/3d';
 import { Buffer, BufferUsage } from 'pixi.js';
-import type { State } from 'pixi.js';
+import type { State, WebGPURenderer } from 'pixi.js';
 
 import { MeshletGeometries } from './MeshletGeometries';
 import { MESHLET_CORNERS } from './meshletLayout';
@@ -25,6 +25,9 @@ export const MESH_ROW_FLOATS = 20;
  * its first cluster and its cluster count
  */
 const MESH_GEOMETRY_WORDS = 12;
+
+/** Floats of a mesh's world box: its least corner, then its greatest */
+const BOX_FLOATS = 6;
 
 const STORAGE = BufferUsage.STORAGE | BufferUsage.COPY_DST;
 
@@ -55,9 +58,6 @@ export class MeshletStore {
   public workRoom = 0;
   /** Steps whenever a mesh's row changes, so a cull can tell that the meshes are as its last run left them */
   public version = 0;
-  /** The shown meshes that cast a shadow, and a world box round them, for the light's shadow fit */
-  public casterCount = 0;
-  public readonly casterBounds = new Box();
 
   /** The geometries the meshes use and their levels, each stored once */
   public readonly geometries = new MeshletGeometries();
@@ -68,26 +68,50 @@ export class MeshletStore {
   /** What each mesh had when its row was written, to see a swap */
   private _rowGeometries: Geometry3D[] = [];
   private _rowMaterials: BaseMaterial3D[] = [];
-  private readonly _added: Mesh3D[] = [];
+  /** Every mesh the pipe holds, in the order they joined */
+  private readonly _added = new Set<Mesh3D>();
+  private readonly _rowOf = new Map<Mesh3D, number>();
+  /** The meshes that said they changed since the last `update` */
+  private readonly _touched = new Set<Mesh3D>();
   /** What each material's meshes show: 1 for front faces only, 2 for both */
   private readonly _faces: number[] = [];
+  /** Each mesh's world box, `BOX_FLOATS` a row, so a mesh that moves refits the casters' box without the others' */
+  private _boxes = new Float32Array(0);
+  private readonly _casterBounds = new Box();
+  private _casterCount = 0;
+  private _castersStale = false;
   private _dirty = false;
 
   public add(mesh: Mesh3D): void {
-    this._added.push(mesh);
+    this._added.add(mesh);
     this._dirty = true;
   }
 
   public remove(mesh: Mesh3D): void {
-    const index = this._added.indexOf(mesh);
+    if (this._added.delete(mesh)) this._dirty = true;
+  }
 
-    if (index < 0) return;
-    this._added.splice(index, 1);
-    this._dirty = true;
+  /** Marks a mesh that moved, was shown or hidden, or changed what it draws or casts; the next `update` reads it */
+  public touch(mesh: Mesh3D): void {
+    this._touched.add(mesh);
   }
 
   public get meshCount(): number {
-    return this._added.length;
+    return this._added.size;
+  }
+
+  /** The shown meshes that cast a shadow, for the light's shadow fit */
+  public get casterCount(): number {
+    this._fitCasters();
+
+    return this._casterCount;
+  }
+
+  /** A world box round those meshes */
+  public get casterBounds(): Box {
+    this._fitCasters();
+
+    return this._casterBounds;
   }
 
   /**
@@ -95,58 +119,80 @@ export class MeshletStore {
    * Ask first and drop every bind group over the buffers, or pixi warns that they were destroyed while bound
    */
   public isStale(): boolean {
-    const meshes = this.meshes;
+    if (this._dirty) return true;
+    for (const mesh of this._touched) {
+      const row = this._rowOf.get(mesh);
 
-    for (let m = 0; m < meshes.length && !this._dirty; m++) {
-      this._dirty = meshes[m].geometry !== this._rowGeometries[m] || meshes[m].material !== this._rowMaterials[m];
+      if (row === undefined) continue;
+      if (mesh.geometry === this._rowGeometries[row] && mesh.material === this._rowMaterials[row]) continue;
+      this._dirty = true;
+      break;
     }
 
     return this._dirty;
   }
 
   /**
-   * Makes the buffers again if stale, then copies each mesh's world matrix, visibility and `castShadow` into its row,
-   * uploading and refitting the casters' box only when one changed
+   * Makes the buffers again if stale, then copies the world matrix, visibility and `castShadow` of each mesh that
+   * changed into its row, and uploads the rows from the first that changed to the last
    */
-  public update(): void {
-    const meshes = this.meshes;
+  public update(renderer: WebGPURenderer): void {
+    const built = this._dirty;
 
-    if (this._dirty) this._build();
-    if (!this.meshRows) return;
+    if (built) this._build();
+    if (!this.meshRows) {
+      this._touched.clear();
+
+      return;
+    }
 
     const rows = this.meshRows.data as Float32Array;
     const faces = this._faces;
-    let changed = false;
+    const count = this.meshes.length;
+    // A material that starts or stops showing both faces changes the row of each of its meshes, and no mesh says so.
+    let all = built;
+    let first = count;
+    let last = -1;
 
-    for (let d = 0; d < this.materials.length; d++) faces[d] = frontOnly(this.materials[d].state) ? 1 : 2;
+    for (let d = 0; d < this.materials.length; d++) {
+      const shows = frontOnly(this.materials[d].state) ? 1 : 2;
 
-    for (let m = 0; m < meshes.length; m++) {
-      const world = meshes[m].worldTransform.elements;
-      const row = m * MESH_ROW_FLOATS;
-      const shown = meshes[m].worldVisible ? faces[rows[row + 17]] : 0;
-      const casts = meshes[m].castShadow ? 1 : 0;
-      let moved = false;
-
-      for (let i = 0; i < 16; i++) {
-        if (rows[row + i] === world[i]) continue;
-        rows[row + i] = world[i];
-        moved = true;
-      }
-      if (moved) rows[row + 16] = largestScale(world);
-      changed ||= moved || rows[row + 18] !== shown || rows[row + 19] !== casts;
-      rows[row + 18] = shown;
-      rows[row + 19] = casts;
+      all ||= faces[d] !== shows;
+      faces[d] = shows;
     }
-    if (!changed) return;
+    if (all) {
+      for (let m = 0; m < count; m++) {
+        if (!this._writeRow(rows, m)) continue;
+        first = Math.min(first, m);
+        last = m;
+      }
+    } else {
+      for (const mesh of this._touched) {
+        const m = this._rowOf.get(mesh);
+
+        if (m === undefined || !this._writeRow(rows, m)) continue;
+        first = Math.min(first, m);
+        last = Math.max(last, m);
+      }
+    }
+    this._touched.clear();
+    if (last < 0) return;
     this.version++;
-    this.meshRows.update();
-    this._fitCasters(rows);
+    this._castersStale = true;
+    // The buffer's GPU copy is made from `rows` as they are when it is first asked for, so this covers a new one too.
+    renderer.gpu.device.queue.writeBuffer(
+      renderer.buffer.getGPUBuffer(this.meshRows),
+      first * MESH_ROW_FLOATS * 4,
+      rows,
+      first * MESH_ROW_FLOATS,
+      (last - first + 1) * MESH_ROW_FLOATS,
+    );
   }
 
   /** Frees the GPU buffers and keeps every geometry's meshlets; the next `update` makes them again */
   public unload(): void {
     this._freeBuffers();
-    this._dirty = this._added.length > 0;
+    this._dirty = this._added.size > 0;
   }
 
   private _build(): void {
@@ -156,32 +202,40 @@ export class MeshletStore {
     this.visibleRoom = 0;
     this.workRoom = 0;
     this.triangleCount = 0;
-    this.casterCount = 0;
-    this.casterBounds.makeEmpty();
+    this._casterCount = 0;
+    this._casterBounds.makeEmpty();
+    this._castersStale = false;
+    this._faces.length = 0;
     if (this.meshes.length === 0) return;
     this.geometries.build(this._rowGeometries);
     this._writeRows();
   }
 
-  /** Orders the meshes by material, numbers the draws, and writes each row's draw */
+  /** Orders the meshes by material, and numbers the draws and the rows */
   private _groupByMaterial(): void {
-    const materials = this.materials;
+    const groups = new Map<BaseMaterial3D, Mesh3D[]>();
     const meshes = this.meshes;
 
-    materials.length = 0;
     for (const mesh of this._added) {
-      if (!materials.includes(mesh.material)) materials.push(mesh.material);
+      const group = groups.get(mesh.material);
+
+      if (group) group.push(mesh);
+      else groups.set(mesh.material, [mesh]);
     }
+    this.materials.length = 0;
+    this.materialUvs.length = 0;
     meshes.length = 0;
-    for (const material of materials) {
-      for (const mesh of this._added) if (mesh.material === material) meshes.push(mesh);
+    this._rowOf.clear();
+    for (const [material, group] of groups) {
+      this.materials.push(material);
+      this.materialUvs.push(group.some((mesh) => !!mesh.geometry.getAttribute('aUV')));
+      for (const mesh of group) {
+        this._rowOf.set(mesh, meshes.length);
+        meshes.push(mesh);
+      }
     }
     this._rowGeometries = meshes.map((mesh) => mesh.geometry);
     this._rowMaterials = meshes.map((mesh) => mesh.material);
-    this.materialUvs.length = 0;
-    for (const material of materials) {
-      this.materialUvs.push(meshes.some((mesh) => mesh.material === material && !!mesh.geometry.getAttribute('aUV')));
-    }
   }
 
   /** Each mesh's row and geometry, and each draw's range of the visible list, as long as its meshes' finest clusters */
@@ -190,23 +244,25 @@ export class MeshletStore {
     const rows = new Float32Array(meshes.length * MESH_ROW_FLOATS);
     const spheres = new Float32Array(meshes.length * MESH_GEOMETRY_WORDS);
     const ranges = new Uint32Array(spheres.buffer);
+    let draw = -1;
 
     this.zeroArgs = new Uint32Array(this.materials.length * 4);
+    this._boxes = new Float32Array(meshes.length * BOX_FLOATS);
     for (let m = 0; m < meshes.length; m++) {
       const { geometry, material } = meshes[m];
       const { center, radius } = geometry.boundsSphere;
-      const draw = this.materials.indexOf(material);
       const at = m * MESH_GEOMETRY_WORDS;
       const { dag, firstCluster } = this.geometries.get(geometry);
 
-      if (this.zeroArgs[draw * 4] === 0) this.zeroArgs.set([MESHLET_CORNERS, 0, 0, this.visibleRoom], draw * 4);
+      // The rows are in material order, so a new material is the next draw.
+      if (material !== this.materials[draw]) this.zeroArgs.set([MESHLET_CORNERS, 0, 0, this.visibleRoom], ++draw * 4);
       this.visibleRoom += dag.leafCount;
       this.workRoom += dag.count;
       this.triangleCount += dag.triangleCount;
       spheres.set([center.x, center.y, center.z, radius], at);
       spheres.set(dag.detailSphere, at + 4);
       ranges.set([firstCluster, dag.count], at + 8);
-      // A NaN never equals the matrix, so `update` writes every row and its scale on the first frame.
+      // A NaN never equals the matrix, so the next `update` writes every row and its scale.
       rows.fill(NaN, m * MESH_ROW_FLOATS, m * MESH_ROW_FLOATS + 16);
       rows[m * MESH_ROW_FLOATS + 17] = draw;
       rows[m * MESH_ROW_FLOATS + 18] = -1;
@@ -221,16 +277,54 @@ export class MeshletStore {
     });
   }
 
-  private _fitCasters(rows: Float32Array): void {
-    const meshes = this.meshes;
+  /** Copies one mesh into its row, and its world box if it moved; says whether the row changed */
+  private _writeRow(rows: Float32Array, m: number): boolean {
+    const mesh = this.meshes[m];
+    const world = mesh.worldTransform.elements;
+    const row = m * MESH_ROW_FLOATS;
+    const shown = mesh.worldVisible ? this._faces[rows[row + 17]] : 0;
+    const casts = mesh.castShadow ? 1 : 0;
+    let moved = false;
 
-    this.casterBounds.makeEmpty();
-    this.casterCount = 0;
-    for (let m = 0; m < meshes.length; m++) {
-      if (rows[m * MESH_ROW_FLOATS + 18] === 0 || rows[m * MESH_ROW_FLOATS + 19] === 0) continue;
-      this.casterBounds.union(meshes[m].geometry.bounds3D.applyMatrix4(meshes[m].worldTransform, meshBox));
-      this.casterCount++;
+    for (let i = 0; i < 16; i++) {
+      if (rows[row + i] === world[i]) continue;
+      rows[row + i] = world[i];
+      moved = true;
     }
+    if (moved) {
+      const { min, max } = mesh.geometry.bounds3D.applyMatrix4(mesh.worldTransform, meshBox);
+
+      rows[row + 16] = largestScale(world);
+      this._boxes.set([min.x, min.y, min.z, max.x, max.y, max.z], m * BOX_FLOATS);
+    }
+    if (!moved && rows[row + 18] === shown && rows[row + 19] === casts) return false;
+    rows[row + 18] = shown;
+    rows[row + 19] = casts;
+
+    return true;
+  }
+
+  /** Fits the casters' box again, from each mesh's kept box, if a row changed since it was last asked for */
+  private _fitCasters(): void {
+    if (!this._castersStale || !this.meshRows) return;
+    this._castersStale = false;
+
+    const rows = this.meshRows.data as Float32Array;
+    const boxes = this._boxes;
+    const { min, max } = this._casterBounds.makeEmpty();
+    let count = 0;
+
+    for (let m = 0, row = 0, b = 0; m < this.meshes.length; m++, row += MESH_ROW_FLOATS, b += BOX_FLOATS) {
+      if (rows[row + 18] === 0 || rows[row + 19] === 0) continue;
+      min.x = Math.min(min.x, boxes[b]);
+      min.y = Math.min(min.y, boxes[b + 1]);
+      min.z = Math.min(min.z, boxes[b + 2]);
+      max.x = Math.max(max.x, boxes[b + 3]);
+      max.y = Math.max(max.y, boxes[b + 4]);
+      max.z = Math.max(max.z, boxes[b + 5]);
+      count++;
+    }
+    this._casterCount = count;
   }
 
   private _freeBuffers(): void {

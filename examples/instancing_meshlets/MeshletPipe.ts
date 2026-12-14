@@ -89,6 +89,11 @@ export class MeshletPipe implements DrawPipe {
     if (node instanceof Mesh3D) this.store.remove(node);
   }
 
+  /** A mesh the pipe holds moved, was shown or hidden, or changed what it draws: its row is written this frame */
+  public onNodeChanged(node: Container3D): void {
+    if (node instanceof Mesh3D) this.store.touch(node);
+  }
+
   public init(renderer: WebGLRenderer | WebGPURenderer): void {
     this._renderer = renderer as WebGPURenderer;
   }
@@ -101,7 +106,7 @@ export class MeshletPipe implements DrawPipe {
     const stale = this.store.isStale();
 
     if (stale) this._freeStates();
-    this.store.update();
+    this.store.update(this._renderer);
     if (stale) this._draws.followMaterials(this._renderer, this.store.materials);
   }
 
