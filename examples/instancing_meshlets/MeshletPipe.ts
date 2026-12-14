@@ -7,7 +7,7 @@
 
 import { DrawModeBit, Mesh3D, RenderPassBit } from '@pixi/3d';
 import type { Box, Container3D, DrawPipe, Geometry3D, PipeDrawOptions, RenderSession } from '@pixi/3d';
-import type { WebGLRenderer, WebGPURenderer } from 'pixi.js';
+import type { Geometry, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import { clusterDagReady } from './clusterDag';
 import { CullFlag } from './CullInputs';
@@ -70,6 +70,8 @@ export class MeshletPipe implements DrawPipe {
   private readonly _pass: PassDraws = { materials: [], uvs: [], colors: false, canOverflow: false };
   private readonly _states = new Map<number, MeshletCullState>();
   private readonly _rooms = new Map<number, number>();
+  /** The index buffers of the passes whose culls a change to the meshes freed, each for its pass's next cull */
+  private readonly _spares = new Map<number, Geometry>();
   private readonly _cull = new MeshletCull();
   private _renderer: WebGPURenderer | null = null;
   private _frame = 0;
@@ -118,7 +120,7 @@ export class MeshletPipe implements DrawPipe {
     if (!this._renderer) return;
     const stale = this.store.isStale();
 
-    if (stale) this._freeStates();
+    if (stale) this._freeStates(true);
     this.store.update(this._renderer);
     if (stale) this._draws.followMaterials(this._renderer, this.store.materials);
     else this._draws.watch(this._renderer, this.store.materials);
@@ -175,7 +177,13 @@ export class MeshletPipe implements DrawPipe {
     if (!state) {
       const first = Math.min(this._rooms.get(options.passUid) ?? FIRST_INDEX_ROOM, most);
 
-      state = new MeshletCullState(this.store, first, limits.maxStorageBufferBindingSize);
+      state = new MeshletCullState(
+        this.store,
+        first,
+        limits.maxStorageBufferBindingSize,
+        this._spares.get(options.passUid),
+      );
+      this._spares.delete(options.passUid);
       this._states.set(options.passUid, state);
     }
 
@@ -233,6 +241,8 @@ export class MeshletPipe implements DrawPipe {
     this._states.get(passUid)?.destroy();
     this._states.delete(passUid);
     this._rooms.delete(passUid);
+    this._spares.get(passUid)?.destroy(true);
+    this._spares.delete(passUid);
   }
 
   public drawCallCount(): number {
@@ -270,9 +280,18 @@ export class MeshletPipe implements DrawPipe {
     this._renderer = null;
   }
 
-  private _freeStates(): void {
-    for (const state of this._states.values()) state.destroy();
+  /** Frees every pass's cull. With `spare`, each pass's index buffer stays for the cull that follows */
+  private _freeStates(spare = false): void {
+    for (const [passUid, state] of this._states) {
+      const indices = spare && state.releaseIndices();
+
+      if (indices) this._spares.set(passUid, indices);
+      state.destroy();
+    }
     this._states.clear();
+    if (spare) return;
+    for (const indices of this._spares.values()) indices.destroy(true);
+    this._spares.clear();
   }
 }
 

@@ -41,13 +41,21 @@ export class MeshletGeometries {
    */
   private readonly _dags = new WeakMap<Geometry3D, ClusterDag>();
 
-  /** Where a geometry passed to the last `build` sits */
+  /** Where a geometry the buffers hold sits */
   public get(geometry: Geometry3D): PlacedGeometry {
     return this._placed.get(geometry)!;
   }
 
-  /** Frees the buffers, then lays out these geometries one after another, each once, and makes them again */
+  /**
+   * Makes the buffers hold these geometries. If they hold every one already, as when a mesh joins or leaves with a
+   * geometry another mesh uses, they stay as they are, with any geometry no mesh uses any more still in them.
+   * Otherwise it frees them, lays these geometries out one after another, each once, and makes them again
+   */
   public build(geometries: Iterable<Geometry3D>): void {
+    let held = this.vertices !== null;
+
+    for (const geometry of geometries) held &&= this._placed.has(geometry);
+    if (held) return;
     this.free();
 
     let vertexCount = 0;

@@ -191,13 +191,15 @@ export class MeshletStore {
 
   /** Frees the GPU buffers and keeps every geometry's meshlets; the next `update` makes them again */
   public unload(): void {
-    this._freeBuffers();
+    this._freeRows();
+    this.geometries.free();
     this._dirty = this._added.size > 0;
   }
 
+  /** Makes the meshes' rows again, and the geometries' buffers only if a mesh brought a geometry they don't hold */
   private _build(): void {
     this._dirty = false;
-    this._freeBuffers();
+    this._freeRows();
     this._groupByMaterial();
     this.visibleRoom = 0;
     this.workRoom = 0;
@@ -206,7 +208,11 @@ export class MeshletStore {
     this._casterBounds.makeEmpty();
     this._castersStale = false;
     this._faces.length = 0;
-    if (this.meshes.length === 0) return;
+    if (this.meshes.length === 0) {
+      this.geometries.free();
+
+      return;
+    }
     this.geometries.build(this._rowGeometries);
     this._writeRows();
   }
@@ -327,8 +333,7 @@ export class MeshletStore {
     this._casterCount = count;
   }
 
-  private _freeBuffers(): void {
-    this.geometries.free();
+  private _freeRows(): void {
     this.meshRows?.destroy();
     this.meshGeometry?.destroy();
     this.zeroArgsBuffer?.destroy();

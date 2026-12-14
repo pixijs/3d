@@ -60,7 +60,7 @@ export class MeshletCullState {
   public readonly splits: Buffer | null = null;
   public readonly splitTail: number = 0;
   public readonly expandArgs: Buffer | null = null;
-  public readonly indexGeometry: Geometry | null = null;
+  public indexGeometry: Geometry | null = null;
   public readonly occluders: MeshletOccluders | null = null;
   /** Compute groups for Phase 1 and Phase 2; current after `bindCompute` */
   public sharedGroup: GPUBindGroup | null = null;
@@ -79,7 +79,13 @@ export class MeshletCullState {
   private readonly _current: GPUBuffer[] = [];
   private _unusedHalf: GPUBuffer | null = null;
 
-  constructor(store: MeshletStore, indexRoom: number, listBytes: number) {
+  /**
+   * @param store - The meshes the pass culls
+   * @param indexRoom - Clusters the index buffer has room for, or 0 to draw an instance a cluster
+   * @param listBytes - The most bytes one list may take
+   * @param spare - The index buffer of the pass's last cull, from `releaseIndices`; taken if it is the right size
+   */
+  constructor(store: MeshletStore, indexRoom: number, listBytes: number, spare?: Geometry) {
     const lists = BufferUsage.STORAGE | BufferUsage.COPY_DST;
     const room = (items: number) => Math.min(items * ITEM_BYTES, Math.floor(listBytes / ITEM_BYTES) * ITEM_BYTES);
     const retestItems = Math.max(room(store.visibleRoom) - WORK_ARGS_BYTES, ITEM_BYTES);
@@ -111,21 +117,37 @@ export class MeshletCullState {
     this.bindGroup = new BindGroup(resources);
     this.uvBindGroup = new BindGroup({ ...resources, uMeshletUvs: store.geometries.uvs! });
     this.indexRoom = indexRoom;
+
+    const indexBytes = indexRoom * MESHLET_CORNERS * 4;
+
+    if (spare?.indexBuffer.descriptor.size === indexBytes) this.indexGeometry = spare;
+    else spare?.destroy(true);
     if (indexRoom === 0) return;
 
     this.splitTail = store.materials.length * SPLIT_WORDS * 4;
     this.splits = make(this.splitTail + SPLIT_TAIL_WORDS * 4, lists | BufferUsage.INDIRECT, 'meshlet_splits');
     this.expandArgs = make(EXPAND_ARGS_BYTES, BufferUsage.STORAGE | BufferUsage.INDIRECT, 'meshlet_expand_args');
     this.occluders = new MeshletOccluders();
-    this.indexGeometry = new Geometry({
+    // pixi reads an index buffer's data for the size of an index, and maps a buffer that has data as it makes it:
+    // 0.3 ms a MiB. So a pass keeps its index buffer for as long as it is the right size.
+    this.indexGeometry ??= new Geometry({
       attributes: { aMeshletUnread: { buffer: new Uint32Array(1), format: 'uint32' } },
       indexBuffer: new Buffer({
         data: new Uint32Array(1),
-        size: indexRoom * MESHLET_CORNERS * 4,
+        size: indexBytes,
         usage: BufferUsage.INDEX | BufferUsage.STORAGE,
         label: 'meshlet_indices',
       }),
     });
+  }
+
+  /** Hands over the index buffer, which `destroy` then leaves alone, for the pass's next cull to take as its `spare` */
+  public releaseIndices(): Geometry | null {
+    const indices = this.indexGeometry;
+
+    this.indexGeometry = null;
+
+    return indices;
   }
 
   /**
