@@ -1,13 +1,16 @@
 /**
- * The cluster cull's WGSL: Phase 1 (`selectClusters`, `sizeWork`, `cullClusters`) and Phase 2 (`sizeRetest`,
- * `cullLate` in `occlusionTest.ts`); `cullPipelines.ts` makes their pipelines
+ * The cluster cull's WGSL: Phase 1 (`selectClusters`, `sizeWork`, `emitRanges`, `cullClusters`) and Phase 2
+ * (`sizeRetest`, `cullLate` in `occlusionTest.ts`); `cullPipelines.ts` makes their pipelines
  *
- * 1. `selectClusters`, a workgroup per mesh. Drops hidden, non-casting, frustum-culled or occluded meshes, then picks
- *    the start of the mesh's sorted cluster list whose parent error could still show and writes them to `workOut`.
- *    When counting or running two-phase Phase 1, an occluded mesh goes on marked with `HIDDEN_MESH` so Phase 1 writes
- *    only its LOD/frustum/cone survivors into `retestOut` for Phase 2 to re-test against this frame's depth.
+ * 1. `selectClusters`, a thread per mesh. Drops hidden, non-casting, frustum-culled or occluded meshes, then picks
+ *    the start of the mesh's sorted cluster list whose parent error could still show. It writes a short run to
+ *    `workOut` itself and leaves a long one in `rangesOut`, so a mesh the camera can't see costs one thread, not a
+ *    workgroup. When counting or running two-phase Phase 1, an occluded mesh goes on marked with `HIDDEN_MESH` so
+ *    Phase 1 writes only its LOD/frustum/cone survivors into `retestOut` for Phase 2 to re-test against this frame's
+ *    depth.
  * 2. `sizeWork`, one thread: the work count in workgroups for `cullClusters`.
- * 3. `cullClusters`, a thread per work item. Keeps clusters whose own error fits and parent error does not, drops
+ * 3. `emitRanges`, a workgroup per long run, its 64 lanes writing the run to `workOut` side by side.
+ * 4. `cullClusters`, a thread per work item. Keeps clusters whose own error fits and parent error does not, drops
  *    frustum- and cone-culled clusters, and either writes occluded clusters into `retestOut` (two-phase Phase 1) or
  *    drops them, emitting survivors into `visible` and `drawArgs`.
  */
@@ -22,8 +25,15 @@ export const CULL_BYTES = 384;
 export const WORK_ARGS_BYTES = 16;
 /** Bytes of what a cull counts: triangles, hidden, dropped and drawn clusters */
 export const STATS_BYTES = 16;
+/** Bytes of a long run of a mesh's clusters: its mesh, its first cluster, how many, and where they go in the work */
+export const RANGE_BYTES = 16;
 /** Workgroups a dispatch can take along one axis; a longer list wraps onto the second */
-const MAX_WORKGROUPS = 65535;
+export const MAX_WORKGROUPS = 65535;
+/**
+ * The longest run of clusters the thread that picked it writes itself; a longer one gets a workgroup. Measured on a
+ * city of 52,300 meshes: 4, 16, 64 and 256 read within 4% of each other, the longer the better, and 0 read worst
+ */
+const SHORT_RUN = 256;
 
 /**
  * `cull.eye` is the eye or orthographic look direction. `cull.detailEye` is the detail eye and pixels-per-metre over
@@ -50,6 +60,7 @@ struct Cull {
 export const CULL_WGSL = /* wgsl */ `
 const WORKGROUP_SIZE: u32 = ${WORKGROUP_SIZE}u;
 const MAX_WORKGROUPS: u32 = ${MAX_WORKGROUPS}u;
+const SHORT_RUN: u32 = ${SHORT_RUN}u;
 const ROOT_ERROR: f32 = ${ROOT_ERROR};
 const HIDDEN_MESH: u32 = 0x80000000u;
 
@@ -59,6 +70,9 @@ struct MeshGeometry { sphere: vec4<f32>, detailSphere: vec4<f32>, clusters: vec4
 struct Cluster { sphere: vec4<f32>, cone: vec4<f32>, own: vec4<f32>, parent: vec4<f32>, errors: vec4<f32> };
 struct WorkCounter { size: vec3<u32>, count: atomic<u32> };
 struct WorkDone { size: vec3<u32>, count: u32 };
+// The count comes first with two ones after it, so the list's head is the indirect dispatch that reads it.
+struct RangesOut { count: atomic<u32>, high: u32, deep: u32, unused: u32, items: array<vec4<u32>> };
+struct RangesDone { count: u32, high: u32, deep: u32, unused: u32, items: array<vec4<u32>> };
 struct RetestOut { size: vec3<u32>, count: atomic<u32>, items: array<vec2<u32>> };
 struct RetestDone { size: vec3<u32>, count: u32, items: array<vec2<u32>> };
 struct Stats { triangles: atomic<u32>, hidden: atomic<u32>, dropped: atomic<u32>, drawn: atomic<u32> };
@@ -79,8 +93,8 @@ struct DrawArgs { vertexCount: u32, instanceCount: atomic<u32>, firstVertex: u32
 @group(1) @binding(7) var<storage, read> meshGeometry: array<MeshGeometry>;
 @group(1) @binding(8) var<storage, read_write> retestOut: RetestOut;
 @group(1) @binding(9) var<storage, read> retestDone: RetestDone;
-
-var<workgroup> claimed: vec4<u32>;
+@group(1) @binding(10) var<storage, read_write> rangesOut: RangesOut;
+@group(1) @binding(11) var<storage, read> rangesDone: RangesDone;
 
 fn outside(centre: vec3<f32>, radius: f32) -> bool {
   for (var p = 0u; p < 6u; p = p + 1u) {
@@ -124,22 +138,35 @@ fn pickClusters(mesh: u32) -> vec3<u32> {
 }
 
 @compute @workgroup_size(${WORKGROUP_SIZE})
-fn selectClusters(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
-  let mesh = group.x + group.y * MAX_WORKGROUPS;
+fn selectClusters(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+  let mesh = id.x + id.y * groups.x * WORKGROUP_SIZE;
+  let range = pickClusters(mesh);
+  if (range.y == 0u) { return; }
+
   let room = arrayLength(&workOut);
-  if (lane == 0u) {
-    let range = pickClusters(mesh);
-    var start = 0u;
-    if (range.y > 0u) {
-      start = atomicAdd(&workCounter.count, range.y);
-      if (start + range.y > room) { atomicAdd(&stats.dropped, start + range.y - max(start, room)); }
+  let start = atomicAdd(&workCounter.count, range.y);
+  if (start + range.y > room) { atomicAdd(&stats.dropped, start + range.y - max(start, room)); }
+  if (range.y > SHORT_RUN) {
+    // One dispatch axis holds the long runs; past it, or past the list's room, a run is written here after all.
+    let slot = atomicAdd(&rangesOut.count, 1u);
+    if (slot < min(arrayLength(&rangesOut.items), MAX_WORKGROUPS)) {
+      rangesOut.items[slot] = vec4<u32>(mesh | range.z, range.x, range.y, start);
+      return;
     }
-    claimed = vec4<u32>(start, range);
+    atomicSub(&rangesOut.count, 1u);
   }
-  let claim = workgroupUniformLoad(&claimed);
-  let end = min(claim.x + claim.z, room);
-  for (var at = claim.x + lane; at < end; at = at + WORKGROUP_SIZE) {
-    workOut[at] = vec2<u32>(mesh | claim.w, claim.y + at - claim.x);
+  let end = min(start + range.y, room);
+  for (var at = start; at < end; at = at + 1u) {
+    workOut[at] = vec2<u32>(mesh | range.z, range.x + at - start);
+  }
+}
+
+@compute @workgroup_size(${WORKGROUP_SIZE})
+fn emitRanges(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
+  let range = rangesDone.items[group.x];
+  let end = min(range.w + range.z, arrayLength(&workOut));
+  for (var at = range.w + lane; at < end; at = at + WORKGROUP_SIZE) {
+    workOut[at] = vec2<u32>(range.x, range.y + at - range.w);
   }
 }
 

@@ -14,7 +14,7 @@ import type { WebGPURenderer } from 'pixi.js';
 import { CullFlag, CullInputs } from './CullInputs';
 import { createCullPipelines } from './cullPipelines';
 import type { CullPipelines } from './cullPipelines';
-import { STATS_BYTES } from './cullShader';
+import { MAX_WORKGROUPS, STATS_BYTES, WORKGROUP_SIZE } from './cullShader';
 import { createIndexPipelines } from './indexPipelines';
 import type { IndexPipelines } from './indexPipelines';
 import type { MeshletCullState } from './MeshletCullState';
@@ -23,7 +23,6 @@ import type { MeshletStore } from './MeshletStore';
 /** The work/retest list's counter as each cull starts it: no workgroups yet, one deep and one high, no items */
 const WORK_ZERO = new Uint32Array([0, 1, 1, 0]);
 const STATS_ZERO = new Uint32Array(STATS_BYTES / 4);
-const MAX_WORKGROUPS = 65535;
 const READ_BACK_EVERY = 10;
 
 export class MeshletCull {
@@ -83,10 +82,12 @@ export class MeshletCull {
     const drawArgs = renderer.buffer.getGPUBuffer(state.drawArgs);
     const workArgs = renderer.buffer.getGPUBuffer(state.workArgs);
     const stats = renderer.buffer.getGPUBuffer(state.stats);
+    const ranges = renderer.buffer.getGPUBuffer(state.ranges);
 
     queue.writeBuffer(renderer.buffer.getGPUBuffer(state.cullInputs), 0, inputs.bytes);
     queue.writeBuffer(drawArgs, 0, store.zeroArgs);
     queue.writeBuffer(workArgs, 0, WORK_ZERO);
+    queue.writeBuffer(ranges, 0, WORK_ZERO);
     queue.writeBuffer(stats, 0, STATS_ZERO);
     if (twoPhase) queue.writeBuffer(renderer.buffer.getGPUBuffer(state.retest), 0, WORK_ZERO);
     if (indexPipelines) {
@@ -100,13 +101,17 @@ export class MeshletCull {
     const pass = encoder.beginComputePass({ label: 'meshlet_cull' });
 
     const groups = state.groups!;
+    const selectGroups = Math.ceil(meshCount / WORKGROUP_SIZE);
 
     pass.setBindGroup(0, state.sharedGroup);
     pass.setBindGroup(1, groups.select);
     pass.setPipeline(pipelines.selectClusters);
-    pass.dispatchWorkgroups(Math.min(meshCount, MAX_WORKGROUPS), Math.ceil(meshCount / MAX_WORKGROUPS));
+    pass.dispatchWorkgroups(Math.min(selectGroups, MAX_WORKGROUPS), Math.ceil(selectGroups / MAX_WORKGROUPS));
     pass.setPipeline(pipelines.sizeWork);
     pass.dispatchWorkgroups(1);
+    pass.setPipeline(pipelines.emitRanges);
+    pass.setBindGroup(1, groups.emit);
+    pass.dispatchWorkgroupsIndirect(ranges, 0);
     pass.setPipeline(pipelines.cullClusters);
     pass.setBindGroup(1, groups.cull);
     pass.dispatchWorkgroupsIndirect(workArgs, 0);

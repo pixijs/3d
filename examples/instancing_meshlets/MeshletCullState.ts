@@ -13,7 +13,7 @@ import { CullCounts } from './CullCounts';
 import { LAST_INPUT_WORDS } from './CullInputs';
 import { createCullGroups, createSharedCullGroup } from './cullPipelines';
 import type { CullGroups, CullPipelines } from './cullPipelines';
-import { CULL_BYTES, STATS_BYTES, WORK_ARGS_BYTES } from './cullShader';
+import { CULL_BYTES, MAX_WORKGROUPS, RANGE_BYTES, STATS_BYTES, WORK_ARGS_BYTES } from './cullShader';
 import { createIndexGroups } from './indexPipelines';
 import type { IndexPipelines } from './indexPipelines';
 import { EXPAND_ARGS_BYTES, SPLIT_TAIL_WORDS, SPLIT_WORDS } from './indexShader';
@@ -46,6 +46,8 @@ export class MeshletCullState {
   public lateReading = false;
   public lateProbe = false;
   public readonly workArgs: Buffer;
+  /** The meshes' long runs of clusters, which `emitRanges` writes to the work: an indirect dispatch, then the runs */
+  public readonly ranges: Buffer;
   public readonly stats: Buffer;
   public readonly drawArgs: Buffer;
   public readonly visible: Buffer;
@@ -85,6 +87,11 @@ export class MeshletCullState {
     this.work = make(room(store.workRoom), lists, 'meshlet_work');
     this.retest = make(WORK_ARGS_BYTES + retestItems, lists | BufferUsage.INDIRECT, 'meshlet_retest');
     this.workArgs = make(WORK_ARGS_BYTES, lists | BufferUsage.INDIRECT, 'meshlet_work_args');
+    this.ranges = make(
+      WORK_ARGS_BYTES + Math.min(store.meshes.length, MAX_WORKGROUPS) * RANGE_BYTES,
+      lists | BufferUsage.INDIRECT,
+      'meshlet_ranges',
+    );
     this.stats = make(STATS_BYTES, lists | BufferUsage.COPY_SRC, 'meshlet_stats');
     this.drawArgs = make(store.materials.length * 16, lists | BufferUsage.INDIRECT, 'meshlet_draw_args');
     this.visible = make(room(store.visibleRoom), lists, 'meshlet_visible');
@@ -143,12 +150,13 @@ export class MeshletCullState {
     c[9] = buffers.getGPUBuffer(this.retest);
     c[10] = buffers.getGPUBuffer(this.lateInputs);
     c[11] = buffers.getGPUBuffer(store.zeroArgsBuffer!);
+    c[12] = buffers.getGPUBuffer(this.ranges);
     if (indexPipelines) {
-      c[12] = buffers.getGPUBuffer(this.splits!);
-      c[13] = buffers.getGPUBuffer(store.geometries.clusterData!);
-      c[14] = buffers.getGPUBuffer(this.indexGeometry!.indexBuffer);
-      c[15] = buffers.getGPUBuffer(this.expandArgs!);
-      c[16] = buffers.getGPUBuffer(store.geometries.vertices!);
+      c[13] = buffers.getGPUBuffer(this.splits!);
+      c[14] = buffers.getGPUBuffer(store.geometries.clusterData!);
+      c[15] = buffers.getGPUBuffer(this.indexGeometry!.indexBuffer);
+      c[16] = buffers.getGPUBuffer(this.expandArgs!);
+      c[17] = buffers.getGPUBuffer(store.geometries.vertices!);
     }
 
     let buffersChanged = !this.groups;
@@ -174,6 +182,7 @@ export class MeshletCullState {
       meshGeometry: c[3],
       work: c[4],
       workArgs: c[5],
+      ranges: c[12],
       drawArgs: c[6],
       visible: c[7],
       stats: c[8],
@@ -186,11 +195,11 @@ export class MeshletCullState {
       drawArgs: c[6],
       visible: c[7],
       meshRows: c[1],
-      clusterData: c[13],
-      vertices: c[16],
-      indices: c[14],
-      splits: c[12],
-      expandArgs: c[15],
+      clusterData: c[14],
+      vertices: c[17],
+      indices: c[15],
+      splits: c[13],
+      expandArgs: c[16],
     };
 
     [this.sizeGroup, this.expandGroup] = createIndexGroups(
@@ -224,6 +233,7 @@ export class MeshletCullState {
       this.work,
       this.retest,
       this.workArgs,
+      this.ranges,
       this.stats,
       this.drawArgs,
       this.visible,
