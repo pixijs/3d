@@ -57,9 +57,9 @@ export class MeshletGeometries {
    * geometry another mesh uses costs nothing here. A new one goes after the last, and while the buffers have room
    * only its part is uploaded; when they don't, they are made again with room for half as much again. A geometry no
    * mesh uses any more keeps its place until a new one arrives and over half of what the buffers hold is unused:
-   * then they are made again with the used ones alone
+   * then they are made again with the used ones alone. Returns whether that moved the geometries they held
    */
-  public build(renderer: WebGPURenderer, geometries: Iterable<Geometry3D>): void {
+  public build(renderer: WebGPURenderer, geometries: Iterable<Geometry3D>): boolean {
     const used = new Set(geometries);
     let fresh: Geometry3D[] = [];
     let kept = 0;
@@ -70,8 +70,11 @@ export class MeshletGeometries {
       if (placed) kept += placed.dag.count;
       else fresh.push(geometry);
     }
-    if (this.vertices && fresh.length === 0) return;
-    if (kept * 2 < this._clusterCount) {
+    if (this.vertices && fresh.length === 0) return false;
+
+    const relaid = kept * 2 < this._clusterCount;
+
+    if (relaid) {
       this.free();
       fresh = [...used];
     }
@@ -126,7 +129,7 @@ export class MeshletGeometries {
       }
     }
     // A buffer just made uploads all it holds when it is first asked for; one with room takes the new part alone.
-    if (!roomy) return;
+    if (!roomy) return relaid;
 
     const queue = renderer.gpu.device.queue;
     const vertexCount = this._vertexCount - firstVertex;
@@ -138,6 +141,8 @@ export class MeshletGeometries {
     write(this.uvs!, uvs, firstVertex * 2, vertexCount * 2);
     write(this.clusterData!, clusterData, firstCluster * MESHLET_STRIDE, clusterCount * MESHLET_STRIDE);
     write(this.clusters!, clusters, firstCluster * CLUSTER_FLOATS, clusterCount * CLUSTER_FLOATS);
+
+    return false;
   }
 
   /**
