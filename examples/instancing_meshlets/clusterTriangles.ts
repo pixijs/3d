@@ -123,7 +123,7 @@ export function clusterTriangles(
       cz += triC[cur * 3 + 2];
       if (tCount === MESHLET_TRIANGLES || usedTotal >= tc) break;
 
-      const al = Math.hypot(ax, ay, az) || 1;
+      const al = Math.sqrt(ax * ax + ay * ay + az * az) || 1;
       const nax = ax / al;
       const nay = ay / al;
       const naz = az / al;
@@ -149,7 +149,11 @@ export function clusterTriangles(
 
         if (vCount + 3 - sh <= MESHLET_VERTICES) {
           const ndot = nax * triN[t * 3] + nay * triN[t * 3 + 1] + naz * triN[t * 3 + 2];
-          const dist = Math.hypot(triC[t * 3] - mcx, triC[t * 3 + 1] - mcy, triC[t * 3 + 2] - mcz);
+          const dx = triC[t * 3] - mcx;
+          const dy = triC[t * 3 + 1] - mcy;
+          const dz = triC[t * 3 + 2] - mcz;
+          // Not `Math.hypot`, which is several times slower: this runs for every candidate of every triangle.
+          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
           const score = sh + CONE_WEIGHT * ndot - dist * DIST_WEIGHT * invDiag;
 
           if (score > bestScore) {

@@ -48,7 +48,11 @@ export function writeMeshletBounds(
   for (let v = 0; v < vertexCount; v++) {
     const p = data[base + v] * 3;
 
-    radius = Math.max(radius, Math.hypot(positions[p] - cx, positions[p + 1] - cy, positions[p + 2] - cz));
+    const dx = positions[p] - cx;
+    const dy = positions[p + 1] - cy;
+    const dz = positions[p + 2] - cz;
+
+    radius = Math.max(radius, Math.sqrt(dx * dx + dy * dy + dz * dz));
   }
   const axisLen = Math.hypot(ax, ay, az) || 1;
   const nax = ax / axisLen;
@@ -140,7 +144,7 @@ export function measureTriangles(pos: Float32Array, idx: ArrayLike<number>, tc: 
     const nX = abY * acZ - abZ * acY;
     const nY = abZ * acX - abX * acZ;
     const nZ = abX * acY - abY * acX;
-    const len = Math.hypot(nX, nY, nZ);
+    const len = Math.sqrt(nX * nX + nY * nY + nZ * nZ);
 
     if (len >= 1e-12) {
       triN[t * 3] = nX / len;
