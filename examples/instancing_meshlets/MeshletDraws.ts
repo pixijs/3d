@@ -176,12 +176,7 @@ export class MeshletDraws {
 
       if (same && seen.group) {
         renderer.material3d.bindMaterial(seen.shader, material);
-        same =
-          renderer.bindGroup.getBindGroup(
-            seen.shader.groups[MATERIAL_GROUP],
-            seen.shader.gpuProgram,
-            MATERIAL_GROUP,
-          ) === seen.group;
+        same = boundGroup(renderer, seen.shader) === seen.group;
       }
       if (same) continue;
       this.forgetRecorded();
@@ -343,15 +338,22 @@ export class MeshletDraws {
 
 /** What the forward pass just drew the material with */
 function watchedMaterial(renderer: WebGPURenderer, shader: Shader, material: BaseMaterial3D): WatchedMaterial {
-  const group = shader.groups[MATERIAL_GROUP];
-
   return {
     shader,
-    group: group ? renderer.bindGroup.getBindGroup(group, shader.gpuProgram, MATERIAL_GROUP) : null,
+    group: boundGroup(renderer, shader),
     state: material.state.data,
     blendMode: material.state.blendMode,
   };
 }
+
+/* unused-internal-disable -- no public API names the group a material binds at, or tells a pipe that it changed */
+/** The GPU bind group `bindMaterial` last gave the shader, or null for a shader that reads no material */
+function boundGroup(renderer: WebGPURenderer, shader: Shader): GPUBindGroup | null {
+  const group = shader.groups[MATERIAL_GROUP];
+
+  return group ? renderer.bindGroup.getBindGroup(group, shader.gpuProgram, MATERIAL_GROUP) : null;
+}
+/* unused-internal-enable */
 
 function leaveMaterial(user: MaterialUser, material: BaseMaterial3D): void {
   material.users.remove(user);
