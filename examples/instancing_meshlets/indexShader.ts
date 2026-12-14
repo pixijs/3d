@@ -67,6 +67,8 @@ var<workgroup> claimedTotal: u32;
 var<workgroup> meshlet: vec3<u32>;
 /** The meshlet's world to clip matrix, then each of its vertices in clip space */
 var<workgroup> sharedMvp: mat4x4<f32>;
+/** 1 when the meshlet's mesh shows both faces, so the expand keeps its triangles that face away */
+var<workgroup> sharedBothFaces: u32;
 var<workgroup> sharedClip: array<vec4<f32>, ${MESHLET_VERTICES}>;
 /** A bit per triangle kept, then the two masks, the count kept and where the meshlet's indices start */
 var<workgroup> maskLo: atomic<u32>;

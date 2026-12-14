@@ -16,7 +16,7 @@ import type {
   ShaderBit,
 } from '@pixi/3d';
 import { Geometry } from 'pixi.js';
-import type { GpuEncoderSystem, Shader, State, WebGPURenderer } from 'pixi.js';
+import type { GpuEncoderSystem, Shader, WebGPURenderer } from 'pixi.js';
 
 import { OVERFLOW_OFFSET, SPLIT_WORDS } from './indexShader';
 import { compileMeshletDepthShader, meshletBits } from './meshletBits';
@@ -146,16 +146,6 @@ export class MeshletDraws {
     return this._shadowDraws;
   }
 
-  /** Whether every draw of the pass shows counter-clockwise front faces only, so the expand may drop the rest first */
-  public frontOnly(passBit: number, session: RenderSession, materials: readonly BaseMaterial3D[]): boolean {
-    const passState = session.view3d.passByBit[passBit].descriptor?.state;
-
-    if (passState) return frontOnly(passState);
-    for (let m = 0; m < materials.length; m++) if (!frontOnly(materials[m].state)) return false;
-
-    return true;
-  }
-
   /** Forgets every shader, so the next draw compiles them again */
   public clearShaders(): void {
     this._shaders[RenderPassBit.OPAQUE].clear();
@@ -225,10 +215,6 @@ export class MeshletDraws {
 
     return shader;
   }
-}
-
-function frontOnly(state: State): boolean {
-  return state.culling && !state.clockwiseFrontFace;
 }
 
 function leaveMaterial(user: MaterialUser, material: BaseMaterial3D): void {

@@ -16,7 +16,7 @@ import { MeshletCull } from './MeshletCull';
 import { MeshletCullState } from './MeshletCullState';
 import { MeshletDraws } from './MeshletDraws';
 import type { PassDraws } from './MeshletDraws';
-import { MeshletStore } from './MeshletStore';
+import { frontOnly, MeshletStore } from './MeshletStore';
 
 /** Clusters a pass's index buffer has room for at first and at least; it follows what the pass turns out to draw */
 const FIRST_INDEX_ROOM = 16384;
@@ -34,11 +34,17 @@ export class MeshletPipe implements DrawPipe {
   public pixelError = 1;
   /** Same for a shadow map in its own texels */
   public shadowError = 1;
-  /** Drops clusters whose every triangle faces away from the eye; shadow maps take it only with `shadowCone` */
+  /**
+   * Drops clusters whose every triangle faces away from the eye; shadow maps take it only with `shadowCone`. A mesh
+   * whose material shows both faces keeps them
+   */
   public coneCull = true;
   /** Runs the facing test in shadow maps too, along the light's direction for orthographic maps */
   public shadowCone = true;
-  /** Leaves out of the index buffer each triangle the rasterizer would drop on front-face-only passes */
+  /**
+   * Leaves out of the index buffer each triangle the rasterizer would drop: off screen, between samples, or facing
+   * away on a mesh whose material shows front faces only
+   */
   public triangleCull = true;
   /**
    * With `indexed`, opts into the opaque pass's two-phase `DepthPyramid` occlusion culling. Phase 1 tests against
@@ -154,6 +160,9 @@ export class MeshletPipe implements DrawPipe {
     }
 
     const shadow = options.passBit === RenderPassBit.SHADOW;
+    // A pass with a state of its own draws every mesh with it; with none, each mesh shows its own material's faces.
+    const passState = session.view3d.passByBit[options.passBit].descriptor?.state;
+    const fronts = !passState || frontOnly(passState);
     const shadowDraws = shadow ? this._draws.shadowDrawCount(session, this.store.materials) : 0;
     const counts = state.counts;
 
@@ -173,12 +182,11 @@ export class MeshletPipe implements DrawPipe {
       this.store,
       options,
       session,
-      (this.coneCull && (!shadow || this.shadowCone) ? CullFlag.FACING : 0) |
+      (this.coneCull && fronts && (!shadow || this.shadowCone) ? CullFlag.FACING : 0) |
+        (passState ? 0 : CullFlag.OWN_FACES) |
         (shadowDraws === 1 ? CullFlag.ONE_DRAW : 0) |
         (this.occlusion && !shadow ? CullFlag.OCCLUSION : 0) |
-        (this.triangleCull && this._draws.frontOnly(options.passBit, session, this.store.materials)
-          ? CullFlag.TRIANGLES
-          : 0),
+        (this.triangleCull && fronts ? CullFlag.TRIANGLES : 0),
       shadow ? this.shadowError : this.pixelError,
       this._frame,
     );

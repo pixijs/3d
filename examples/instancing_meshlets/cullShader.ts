@@ -28,7 +28,8 @@ const MAX_WORKGROUPS = 65535;
 /**
  * `cull.eye` is the eye or orthographic look direction. `cull.detailEye` is the detail eye and pixels-per-metre over
  * allowed error (`0` for finest). `cull.flags` holds facing (`0/1/2`), single-draw (`0/1`), pass bits (`1` shadow,
- * `2` counting, `4` occlusion, `8` two-phase Phase 1), and triangle-cull mode (`0/1/2`). `cull.viewProj` and
+ * `2` counting, `4` occlusion, `8` two-phase Phase 1, `16` meshes show their own material's faces), and triangle-cull
+ * mode (`0/1/2`). `cull.viewProj` and
  * `cull.viewport` are this pass's camera; `cull.detail` holds `[near, isOrtho, occNear, occOrtho]`, and `cull.view`,
  * `cull.projection` and `cull.occViewProj` belong to the bound `DepthPyramid`
  */
@@ -180,7 +181,9 @@ fn cullClusters(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workg
     dot(cull.eye.xyz, axis) >= cluster.cone.w,
     cull.flags.x == 2u
   );
-  if (cull.flags.x != 0u && facesAway) { return; }
+  // A mesh whose material shows both faces is seen from behind too.
+  let bothFaces = row.info.z == 2.0 && (cull.flags.z & 16u) != 0u;
+  if (cull.flags.x != 0u && !bothFaces && facesAway) { return; }
 
   let counting = (cull.flags.z & 2u) != 0u;
   let twoPhase = (cull.flags.z & 8u) != 0u;

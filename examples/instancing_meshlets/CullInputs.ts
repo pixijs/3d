@@ -30,6 +30,8 @@ export const CullFlag = {
   FACING: 1,
   /** Puts every survivor in draw 0, for a shadow map whose shader doesn't read the material */
   ONE_DRAW: 2,
+  /** The pass draws each mesh with its own material's state, so a mesh whose material shows both faces keeps both */
+  OWN_FACES: 4,
   /** Leaves out of the index buffer each triangle the rasterizer would drop */
   TRIANGLES: 8,
   /** Drops what the scene depth pyramid hides */
@@ -101,7 +103,7 @@ export class CullInputs {
 
     this._flags[0] = flags & CullFlag.FACING ? (orthographic ? 2 : 1) : 0;
     this._flags[1] = flags & CullFlag.ONE_DRAW ? 1 : 0;
-    this._flags[2] = shadow ? 1 : 0;
+    this._flags[2] = (shadow ? 1 : 0) | (flags & CullFlag.OWN_FACES ? 16 : 0);
     this._flags[3] = flags & CullFlag.TRIANGLES ? (shadow && orthographic ? 2 : 1) : 0;
     floats.set(camera.subarray(VIEW_PROJECTION, VIEW_PROJECTION + 16), 36);
     floats[52] = this.width;

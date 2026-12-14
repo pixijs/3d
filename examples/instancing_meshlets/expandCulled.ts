@@ -13,12 +13,14 @@ import { MESHLET_TRIANGLES } from './meshletLayout';
 
 export const EXPAND_CULLED_WGSL = /* wgsl */ `
 /**
- * Whether the rasterizer would draw any of the triangle, from its corners in clip space: not if it faces away, lies
- * past the far plane or off screen, or falls between sample centres. One that crosses the eye's plane is kept
+ * Whether the rasterizer would draw any of the triangle, from its corners in clip space: not if it faces away while
+ * its mesh shows front faces only, has no area, lies past the far plane or off screen, or falls between sample
+ * centres. One that crosses the eye's plane is kept
  */
-fn keepTriangle(c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>) -> bool {
+fn keepTriangle(c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, bothFaces: bool) -> bool {
   if (c0.w <= 0.0 && c1.w <= 0.0 && c2.w <= 0.0) { return false; }
-  if (dot(cross(c0.xyw, c1.xyw), c2.xyw) * cull.viewport.w <= 0.0) { return false; }
+  let facing = dot(cross(c0.xyw, c1.xyw), c2.xyw) * cull.viewport.w;
+  if (facing == 0.0 || (facing < 0.0 && !bothFaces)) { return false; }
   if (c0.w <= 0.0 || c1.w <= 0.0 || c2.w <= 0.0) { return true; }
   let n0 = c0.xyz / c0.w;
   let n1 = c1.xyz / c1.w;
@@ -48,8 +50,10 @@ fn expandCulled(@builtin(workgroup_id) group: vec3<u32>, @builtin(num_workgroups
     workgroupBarrier();
     if (lane == 0u) {
       let f = findMeshlet(k, materials);
+      let row = meshes[visible[f.z].x];
       meshlet = f;
-      sharedMvp = cull.viewProj * meshes[visible[f.z].x].world;
+      sharedMvp = cull.viewProj * row.world;
+      sharedBothFaces = u32(row.info.z == 2.0 && (cull.flags.z & 16u) != 0u);
       atomicStore(&maskLo, 0u);
       atomicStore(&maskHi, 0u);
     }
@@ -62,7 +66,7 @@ fn expandCulled(@builtin(workgroup_id) group: vec3<u32>, @builtin(num_workgroups
     let la = tri & 0xffu;
     let lb = (tri >> 8u) & 0xffu;
     let lc = (tri >> 16u) & 0xffu;
-    let keep = (tri >> 24u) != 0u && keepTriangle(sharedClip[la], sharedClip[lb], sharedClip[lc]);
+    let keep = (tri >> 24u) != 0u && keepTriangle(sharedClip[la], sharedClip[lb], sharedClip[lc], sharedBothFaces != 0u);
     if (keep) {
       if (lane < 32u) { atomicOr(&maskLo, 1u << lane); } else { atomicOr(&maskHi, 1u << (lane - 32u)); }
     }

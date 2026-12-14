@@ -9,11 +9,15 @@
 import { Box } from '@pixi/3d';
 import type { BaseMaterial3D, Geometry3D, Mesh3D } from '@pixi/3d';
 import { Buffer, BufferUsage } from 'pixi.js';
+import type { State } from 'pixi.js';
 
 import { MeshletGeometries } from './MeshletGeometries';
 import { MESHLET_CORNERS } from './meshletLayout';
 
-/** Floats a mesh's row takes: its world matrix, then its largest scale, its draw, 1 while it shows, 1 if it casts */
+/**
+ * Floats a mesh's row takes: its world matrix, then its largest scale, its draw, how it shows (0 hidden, 1 its front
+ * faces, 2 both faces) and 1 if it casts
+ */
 export const MESH_ROW_FLOATS = 20;
 
 /**
@@ -65,6 +69,8 @@ export class MeshletStore {
   private _rowGeometries: Geometry3D[] = [];
   private _rowMaterials: BaseMaterial3D[] = [];
   private readonly _added: Mesh3D[] = [];
+  /** What each material's meshes show: 1 for front faces only, 2 for both */
+  private readonly _faces: number[] = [];
   private _dirty = false;
 
   public add(mesh: Mesh3D): void {
@@ -109,12 +115,15 @@ export class MeshletStore {
     if (!this.meshRows) return;
 
     const rows = this.meshRows.data as Float32Array;
+    const faces = this._faces;
     let changed = false;
+
+    for (let d = 0; d < this.materials.length; d++) faces[d] = frontOnly(this.materials[d].state) ? 1 : 2;
 
     for (let m = 0; m < meshes.length; m++) {
       const world = meshes[m].worldTransform.elements;
       const row = m * MESH_ROW_FLOATS;
-      const shown = meshes[m].worldVisible ? 1 : 0;
+      const shown = meshes[m].worldVisible ? faces[rows[row + 17]] : 0;
       const casts = meshes[m].castShadow ? 1 : 0;
       let moved = false;
 
@@ -233,6 +242,11 @@ export class MeshletStore {
     this.meshGeometry = null;
     this.zeroArgsBuffer = null;
   }
+}
+
+/** Whether a draw with this state shows counter-clockwise front faces only, so what faces away can be left out */
+export function frontOnly(state: State): boolean {
+  return state.culling && !state.clockwiseFrontFace;
 }
 
 /** How much the matrix stretches the longest way, so a meshlet's sphere grows with its mesh */
