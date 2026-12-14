@@ -1587,18 +1587,14 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       return;
     }
 
+    node._pipe = pipe;
     pipe.attach?.(node);
   }
 
-  /**
-   * Takes the node back from the pipe its id names, the one `_attachToPipe` handed it to, since `renderPipeId` is
-   * readonly and the view's pipes are fixed when it's made. Call it once per attach
-   */
+  /** Takes the node back from the pipe `_attachToPipe` handed it to */
   private _detachFromPipe(node: Container3D): void {
-    const pipeId = node.renderPipeId;
-    if (pipeId === null) return;
-
-    this._pipeById[pipeId]?.detach?.(node);
+    node._pipe?.detach?.(node);
+    node._pipe = null;
   }
 
   /** @internal */

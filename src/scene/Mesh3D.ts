@@ -462,12 +462,18 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
   }
 
   /**
-   * Puts the mesh in the mesh pipe's update queue for the next render, once
+   * Puts the mesh in the mesh pipe's update queue for the next render, once; a mesh another pipe holds tells that
+   * pipe instead
    * @internal
    */
   public _queueMeshUpdate(): void {
+    if (this.didRenderableUpdate) return;
     const queue = this._updateQueue;
-    if (this.didRenderableUpdate || !queue) return;
+    if (!queue) {
+      this._pipe?.onNodeChanged?.(this);
+
+      return;
+    }
     this.didRenderableUpdate = true;
     queue.list[queue.index++] = this;
   }
@@ -695,7 +701,11 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
   /** @internal */
   public override _storeWorldTransform(): void {
     const batch = this._sceneBatch;
-    if (!batch) return;
+    if (!batch) {
+      super._storeWorldTransform();
+
+      return;
+    }
     const index = this._storeIndex;
 
     if (index < 0) {
@@ -722,7 +732,12 @@ export class Mesh3D extends Container3D implements Mesh3DData, MaterialUser, Geo
   /** @internal */
   public override _storeWorldVisible(): void {
     const batch = this._sceneBatch;
-    if (!batch || this._worldVisible === this._lastWorldVisible) return;
+    if (!batch) {
+      super._storeWorldVisible();
+
+      return;
+    }
+    if (this._worldVisible === this._lastWorldVisible) return;
     this._lastWorldVisible = this._worldVisible;
     if (this._storeIndex < 0) this._markStoreDirty();
     else batch.storeBuffer.writeVisibility(this._storeIndex, this._worldVisible);

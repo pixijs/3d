@@ -1,5 +1,6 @@
 import { assignWithIgnore, DEG_TO_RAD, EventEmitter } from 'pixi.js';
 
+import type { DrawPipe } from '../core/DrawPipe';
 import { Matrix4 } from '../math/matrix/Matrix4';
 import { ObservableQuaternion } from '../math/rotation/ObservableQuaternion';
 import { Quaternion } from '../math/rotation/Quaternion';
@@ -466,6 +467,12 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
 
   /** @internal */
   public _view3d: View3D | null = null;
+
+  /**
+   * The pipe of its view that took the node, which `View3D._attachToPipe` sets; `null` while none holds it
+   * @internal
+   */
+  public _pipe: DrawPipe | null = null;
 
   /**
    * The {@link DrawPipe#id | id} of the view's pipe that draws this node, or `null` when the node draws nothing itself
@@ -1759,10 +1766,14 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   }
 
   /** Called by the transform pass right after {@link Container3D.worldTransform} is recomputed @internal */
-  public _storeWorldTransform(): void {}
+  public _storeWorldTransform(): void {
+    this._pipe?.onNodeChanged?.(this);
+  }
 
   /** Called by the transform pass right after {@link Container3D.worldVisible} is recomputed @internal */
-  public _storeWorldVisible(): void {}
+  public _storeWorldVisible(): void {
+    this._pipe?.onNodeChanged?.(this);
+  }
 
   /**
    * Destroys this container: it removes its children, leaves its parent and its view, emits

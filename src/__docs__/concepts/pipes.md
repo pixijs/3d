@@ -202,6 +202,10 @@ class MarkerPipe implements DrawPipe {
     this._markers.splice(this._markers.indexOf(node), 1);
   }
 
+  public onNodeChanged(node: Container3D): void {
+    // write node.worldTransform into the marker's row of the instance buffer
+  }
+
   public hasDraws(passBit: number): boolean {
     return passBit === RenderPassBit.OPAQUE && this._markers.length > 0;
   }
@@ -217,6 +221,8 @@ view3d.root.addChild(new Mesh3D({ geometry, material, renderPipeId: 'markers' })
 ```
 
 The mesh pipe's id is `'mesh'`, which every `Mesh3D` and `BatchedMesh3D` has unless you name another. A node keeps the id it was made with. A node whose id names no pipe of its view stays in the scene and draws nothing, and the view warns once.
+
+A pipe that keeps a copy of what its nodes hold, as the marker pipe above keeps their world matrices in an instance buffer, adds {@link DrawPipe#onNodeChanged | onNodeChanged}. Each node the pipe took calls it when the node moves, is shown or hidden or, for a mesh, gets a new geometry or material, so the pipe rewrites that node's row and never walks the nodes that stood still. Only the pipe that holds the node hears of it.
 
 ## A compute pass of your own
 

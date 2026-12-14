@@ -209,6 +209,71 @@ describe('View3D pipe ids', () => {
 
     view3d.destroy({ children: true });
   });
+
+  it('tells only the pipe that holds a node when the node changes, and nothing for a still one', async () => {
+    class ChangePipe extends NodePipe {
+      public readonly calls: (Container3D | 'update')[] = [];
+
+      public onNodeChanged(node: Container3D): void {
+        this.calls.push(node);
+      }
+
+      public update(): void {
+        this.calls.push('update');
+      }
+    }
+
+    const app = await getApp<Renderer>({ id: 'view3d-pipes-node-changed', appOptions: { width: SIZE, height: SIZE } });
+
+    try {
+      const pipe = new ChangePipe();
+      const view3d = new View3D({ width: SIZE, height: SIZE, pipes: [pipe] });
+      const mesh = greenBall('nodes');
+      const group = new Container3D({ children: [mesh] });
+      const other = greenBall();
+      const frame = async (): Promise<(Container3D | 'update')[]> => {
+        pipe.calls.length = 0;
+        await renderFrame(app);
+
+        return pipe.calls;
+      };
+
+      view3d.root.addChild(group, other);
+      app.stage.addChild(view3d);
+
+      const first = await frame();
+
+      expect(first.at(-1), 'a node that joined is told before the update').toBe('update');
+      expect(first).toContain(mesh);
+      expect(await frame(), 'a still node brings no call').toEqual(['update']);
+
+      group.position.x = 1;
+      other.position.x = 1;
+      expect(await frame(), 'a move under a parent, and none for a mesh of the mesh pipe').toEqual([mesh, 'update']);
+
+      mesh.visible = false;
+      expect(await frame(), 'hidden').toEqual([mesh, 'update']);
+
+      pipe.calls.length = 0;
+      mesh.material = new FlatMaterial();
+      expect(pipe.calls, 'a material swap, as it is set').toContain(mesh);
+
+      pipe.calls.length = 0;
+      mesh.geometry = new SphereGeometry();
+      expect(pipe.calls, 'a geometry swap, as it is set').toContain(mesh);
+
+      view3d.root.removeChild(group);
+      pipe.calls.length = 0;
+      mesh.visible = true;
+      mesh.material = new FlatMaterial();
+      expect(pipe.calls, 'a node that left tells nobody').toEqual([]);
+
+      group.destroy({ children: true });
+      view3d.destroy({ children: true });
+    } finally {
+      app.destroy();
+    }
+  });
 });
 
 describe('View3D root teardown', () => {

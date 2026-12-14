@@ -183,6 +183,19 @@ export interface DrawPipe {
   detach?(node: Container3D): void;
 
   /**
+   * Called when a node this pipe took moves, is shown or hidden or, for a {@link Mesh3D}, changes what it draws,
+   * such as its geometry, material or passes
+   *
+   * A move or a visibility change comes during the frame, before {@link DrawPipe#update | update}, once the node's
+   * {@link Container3D#worldTransform | worldTransform} and {@link Container3D#worldVisible | worldVisible} are
+   * settled, and a mesh's own change comes as it is set. A node that joins brings a call on its next frame and a
+   * still one brings none, so the pipe needs no walk over its nodes each frame. One change can bring more than one
+   * call, so read the node again rather than count them.
+   * @param {Container3D} node - The node that changed.
+   */
+  onNodeChanged?(node: Container3D): void;
+
+  /**
    * Makes what needs the renderer. The view calls it on its first render, before
    * {@link DrawPipe#update | update}, and again on the first render after its
    * {@link View3D#unload | unload}, which may be another renderer's.
