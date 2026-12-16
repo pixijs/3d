@@ -19,7 +19,7 @@ export class MeshPassCache {
   public topology: Topology;
   public batchKey = 0;
   /**
-   * The geometry uid the entry was resolved from, or -1 to compile it again, past the shader the material kept; a uid,
+   * The geometry uid the entry was resolved from, or -1 to compile again even when the material kept a shader; a uid,
    * so the entry never pins a destroyed geometry
    */
   public lastGeometryUid = -1;
@@ -29,7 +29,7 @@ export class MeshPassCache {
   public lastBillboardMode: BillboardMode = 'none';
   public lastReceiveShadow = true;
 
-  /** The mesh's key for the pass from `MeshPipe._computeShaderKey`, which `keepsShaderKeyFor` says still holds */
+  /** The mesh's key for the pass from `MeshPipe._computeShaderKey`, valid while `keepsShaderKeyFor` returns true */
   public shaderKey = -1;
 
   /** Per mesh, since one pass's list can hold draws that bind a material and draws that don't */

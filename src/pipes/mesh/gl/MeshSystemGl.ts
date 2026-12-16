@@ -30,7 +30,7 @@ export class MeshSystemGl {
     this._renderer = renderer;
   }
 
-  /** Makes the half of a view's mesh pipe that draws, the first time that pipe has a mesh or a batch */
+  /** Makes the adaptor of a view's mesh pipe, the first time that pipe has a mesh or a batch */
   public createMeshAdaptor(meshPipe: MeshPipe): MeshAdaptorGl {
     return new MeshAdaptorGl(meshPipe, this._renderer);
   }

@@ -249,7 +249,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
           held.map(resultResidency),
           'a pooled result holds no GPU memory, or a warm pool would keep buffers no unload reaches',
         ).toEqual(held.map(() => 0));
-        expect(view3d._meshPipe.adaptor, 'the mesh pipe let go of the half that kept them').toBeNull();
+        expect(view3d._meshPipe.adaptor, 'the mesh pipe let go of the adaptor that kept them').toBeNull();
         expect(light._gpuShadowData, 'and the light drops its shadow data').toBeNull();
 
         app.render();

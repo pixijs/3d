@@ -20,9 +20,9 @@ import { skinningBitGpu } from './skinningBitGpu';
 const meshBits: ShaderBit[] = [];
 
 /**
- * `meshShaderBitsGpu` lists it first, so these `'vertex'` tags are the ones `compileWgslSource` keeps, which fits
- * WebGPU's default of 8 storage buffers per stage. Every binding needs a resource of its name in
- * `createMeshPipeBindGroupGpu`
+ * `meshShaderBitsGpu` lists this bit first, and `compileWgslSource` gives a binding the stage of the first bit that
+ * declares it, so these stores count only against the vertex stage's limit, 8 storage buffers by default in WebGPU.
+ * Every binding needs a resource of its name in `createMeshPipeBindGroupGpu`
  * @internal
  */
 const meshPipeBitGpu: ShaderBit = {
@@ -48,7 +48,8 @@ const meshPipeBitGpu: ShaderBit = {
  * The shader bits one mesh draws with, which the mesh pipe passes to `material3d.compilePassShader`, listed first: the
  * pipe's stores, its fetch, then the mesh's position, morph and skinning bits. Morph and skinning fill the template's
  * `deform` slot, which runs after every bit's `input` and before `beforeTransform`, so a material's vertex code sees
- * the morphed, skinned vertex
+ * the morphed, skinned vertex. A mesh or geometry field read here joins `MeshPipe._computeShaderKey`, since meshes with
+ * the same key take the shader their material kept
  * @returns A scratch array, which the next call overwrites
  * @internal
  */

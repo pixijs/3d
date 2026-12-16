@@ -1,11 +1,11 @@
 import { getApp, renderFrame } from '@test-utils';
+import { RenderTexture } from 'pixi.js';
 import type { Renderer, WebGLRenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import type { PassBuilder } from '~/core/render-graph/PassBuilder';
 import type { RenderGraph } from '~/core/render-graph/RenderGraph';
 import type { ColorHandle, DepthHandle } from '~/core/render-graph/ResourceHandle';
-import type { RenderSession } from '~/core/render-passes/RenderSession';
 import { ShadedRenderPass } from '~/core/render-passes/ShadedRenderPass';
 import type { ShadedRenderPassOptions } from '~/core/render-passes/ShadedRenderPass';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
@@ -23,6 +23,10 @@ function readPixel(gl: WebGL2RenderingContext, x: number, y: number): number[] {
   return [pixel[0], pixel[1], pixel[2]];
 }
 
+function centreRed(pixels: Uint8ClampedArray, width: number): number {
+  return pixels[((width / 2) * width + width / 2) * 4];
+}
+
 function wallView(size: number): View3D {
   const view3d = new View3D({ width: size, height: size });
   view3d.camera.position.set(0, 0, 5);
@@ -38,13 +42,10 @@ function wallView(size: number): View3D {
 }
 
 class TargetShadedPass extends ShadedRenderPass {
-  public center: number[] = [];
-
   constructor(
     options: ShadedRenderPassOptions,
     private readonly _color: ColorHandle,
     private readonly _depth: DepthHandle,
-    private readonly _size: number,
   ) {
     super(options);
   }
@@ -53,43 +54,27 @@ class TargetShadedPass extends ShadedRenderPass {
     builder.writeColor(this._color);
     builder.writeDepth(this._depth);
   }
-
-  public override render(session: RenderSession): void {
-    super.render(session);
-    this.center = readPixel((session.renderer as WebGLRenderer).gl, this._size / 2, this._size / 2);
-  }
 }
 
 class SmallTargetPass extends Pass3D {
   public readonly stage = 'beforeOpaque';
-  public shaded: TargetShadedPass | null = null;
 
   constructor(
     private readonly _camera: Camera3D,
-    private readonly _size: number,
+    private readonly _target: RenderTexture,
   ) {
     super();
   }
 
   public build(graph: RenderGraph, ctx: PassContext): void {
-    const color = graph.createColor({ width: this._size, height: this._size, resolution: 1 });
-    const depth = graph.createDepth({ width: this._size, height: this._size, resolution: 1 });
-    this.shaded = new TargetShadedPass(
-      { renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera },
-      color,
-      depth,
-      this._size,
+    const { width, height } = this._target;
+    graph.addPass(
+      new TargetShadedPass(
+        { renderer: ctx.renderer, name: 'opaque', sort: 'key', camera: this._camera },
+        graph.importColor(() => this._target),
+        graph.createDepth({ width, height, resolution: 1 }),
+      ),
     );
-    graph.addPass(this.shaded);
-    graph.addPass({
-      name: 'readLightTileTarget',
-      setup(builder) {
-        builder.read(color);
-        builder.writeColor(builder.defaultColor);
-        builder.writeDepth(builder.defaultDepth);
-      },
-      render() {},
-    });
   }
 }
 
@@ -133,44 +118,46 @@ describe('light tile rendering (WebGL)', () => {
       app.destroy();
     }
   });
-
-  it('uses the live viewport when a shaded pass writes a smaller custom target', async () => {
-    const size = 512;
-    const app = await getApp<WebGLRenderer>({
-      id: 'light-tiles-custom-target',
-      appOptions: { preference: 'webgl', width: size, height: size, backgroundColor: 0, autoStart: false },
-    });
-    const view3d = wallView(size);
-    app.stage.addChild(view3d);
-
-    try {
-      const camera = new Camera3D();
-      camera.position.copyFrom(view3d.camera.position);
-      view3d.root.addChild(camera);
-      const pass = new SmallTargetPass(camera, 128);
-      view3d.passes = [pass];
-
-      const light = new PointLight({ range: 1.25, intensity: 50, castShadow: false });
-      light.position.set(0, 0, 1);
-      view3d.root.addChild(light);
-
-      app.render();
-
-      expect(
-        pass.shaded?.center[0],
-        'the light reaches the 128px target centre, which the 512px viewport would map to a lower-left tile',
-      ).toBeGreaterThan(30);
-      expect(readPixel(app.renderer.gl, size / 2, size / 2)[0], 'the light reaches the canvas centre').toBeGreaterThan(
-        30,
-      );
-    } finally {
-      view3d.destroy(true);
-      app.destroy();
-    }
-  });
 });
 
 for (const preference of ['webgpu', 'webgl'] as const) {
+  describe(`light tile rendering into a smaller target (${preference})`, () => {
+    it('uses the live viewport when a shaded pass writes a smaller custom target', async () => {
+      const size = 512;
+      const app = await getApp<Renderer>({
+        id: `light-tiles-custom-target-${preference}`,
+        appOptions: { preference, width: size, height: size, backgroundColor: 0, autoStart: false },
+      });
+      const view3d = wallView(size);
+      const target = RenderTexture.create({ width: 128, height: 128 });
+      app.stage.addChild(view3d);
+
+      try {
+        const camera = new Camera3D();
+        camera.position.copyFrom(view3d.camera.position);
+        view3d.root.addChild(camera);
+        view3d.passes = [new SmallTargetPass(camera, target)];
+
+        const light = new PointLight({ range: 1.25, intensity: 50, castShadow: false });
+        light.position.set(0, 0, 1);
+        view3d.root.addChild(light);
+
+        const canvas = await renderFrame(app);
+        const small = app.renderer.extract.pixels({ target });
+
+        expect(
+          centreRed(small.pixels, small.width),
+          'the light reaches the 128px target centre, which the 512px viewport would map to a tile near a corner',
+        ).toBeGreaterThan(30);
+        expect(centreRed(canvas, size), 'the light reaches the canvas centre').toBeGreaterThan(30);
+      } finally {
+        view3d.destroy(true);
+        target.destroy(true);
+        app.destroy();
+      }
+    });
+  });
+
   describe(`light tile rendering after a resize (${preference})`, () => {
     it('lights a resized view on its first frame at the new size, as on the frame after', async () => {
       const app = await getApp<Renderer>({

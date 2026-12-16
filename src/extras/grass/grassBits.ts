@@ -28,22 +28,22 @@ export const GRASS_GUST = 0.5;
 export const GRASS_FADE_END = 1.5;
 
 /**
- * How much more of the ground far blades cover than a field drawn whole, before they widen: the blades past their
- * cutoff but not yet gone add half their band's share. Blades widen by the distance over this times the thin distance
+ * At a camera distance d past the thin distance T, the blades left cover this times T / d of the ground before they
+ * widen: whole blades give T / d, and fading ones half their band's share. `grassThin` widens them by d / (this * T)
  * @internal
  */
 export const GRASS_COVERAGE = (1 + GRASS_FADE_END) / 2;
 
 /**
- * How far a blade's normal tips up. Each vertex tips it towards the side of the bent blade the camera sees there, which
- * is the side the rasteriser calls the back when it's negative, so a double-sided material's flip turns it up. A side
+ * How far a blade's normal tips up. Each vertex tips it up where the camera sees the bent blade's front, and down where
+ * the camera sees the back; a double-sided material flips a back face's normal, so it ends up pointing up too. A side
  * picked once per blade would miss where a bent blade shows its front at the root and its back at the tip
  */
 const NORMAL_RISE = 1.5;
 
 /**
- * A blade's rank is its place in its patch, 0 to 1; it draws whole out to the thin distance over its rank, so a far
- * patch keeps its low ranks. `grassThin` returns how much to scale its width and its height
+ * A blade's rank is its place in its patch, 0 to 1. It draws whole out to `thinDistance / rank`, so a far patch keeps
+ * its low ranks. `grassThin` returns how much to scale its width and its height
  */
 const SWAY_WGSL = /* wgsl */ `
 const GRASS_LEAN: f32 = ${GRASS_LEAN.toFixed(3)};

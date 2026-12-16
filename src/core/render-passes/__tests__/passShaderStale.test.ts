@@ -1,5 +1,5 @@
 import { getApp } from '@test-utils';
-import type { WebGLRenderer, WebGPURenderer } from 'pixi.js';
+import type { Shader, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OutlinePass } from '~/extras/post-processing/passes/OutlinePass';
@@ -71,7 +71,7 @@ const RESOLVES: Record<string, (scene: Scene) => void> = {
   'takes a geometry with other attributes': ({ mesh }) => {
     mesh.geometry = coloredTriangle();
   },
-  'takes another material': ({ mesh }) => {
+  'takes a new material': ({ mesh }) => {
     mesh.material = new Material3D({ baseColor: 0x3377ff });
   },
   "has its material's alpha mode changed": ({ mesh }) => {
@@ -118,7 +118,10 @@ const RESOLVES: Record<string, (scene: Scene) => void> = {
   },
 };
 
-const UNNOTIFIED_FIELDS: Record<string, { make: () => BaseMaterial3D; change: (material: BaseMaterial3D) => void }> = {
+const FIELDS_WITHOUT_DIRTY_ID: Record<
+  string,
+  { make: () => BaseMaterial3D; change: (material: BaseMaterial3D) => void }
+> = {
   lit: { make: () => new FlatMaterial(), change: (material) => (material.lit = true) },
   vertexColors: { make: () => new Material3D(), change: (material) => (material.vertexColors = true) },
   colorSpace: { make: () => new FlatMaterial(), change: (material) => (material.colorSpace = 'linear') },
@@ -130,6 +133,17 @@ function coloredTriangle(): Geometry3D {
     normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
     colors: new Float32Array([1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1]),
     indices: new Uint16Array([0, 1, 2]),
+  });
+}
+
+function quad(morph?: 'positions' | 'normals'): Geometry3D {
+  return new Geometry3D({
+    positions: new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]),
+    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+    morphTargets: morph
+      ? [{ positions: new Float32Array(12), normals: morph === 'normals' ? new Float32Array(12) : undefined }]
+      : undefined,
   });
 }
 
@@ -212,7 +226,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       }
     });
 
-    it('compiles nothing for a mesh taking a material that it, or a mesh of the same kind, drew before', async () => {
+    it('compiles nothing when meshes with the same attributes trade materials and trade back', async () => {
       const scene = await drawnMesh(preference, 'swap-back');
 
       try {
@@ -239,23 +253,52 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       }
     });
 
-    for (const field in UNNOTIFIED_FIELDS) {
+    it('keeps morphed and unmorphed meshes on their own shaders when they share a material', async () => {
+      const scene = await drawnMesh(preference, 'morph');
+
+      try {
+        const { app, view3d, mesh } = scene;
+        const material = mesh.material;
+        const add = (geometry: Geometry3D, on = material): Mesh3D =>
+          view3d.root.addChild(new Mesh3D({ geometry, material: on }));
+        const opaque = (item: Mesh3D): Shader => item._passCache[RenderPassBit.OPAQUE].shader;
+        const shadow = (item: Mesh3D): Shader => item._passCache[RenderPassBit.SHADOW].shader;
+        const unmorphed = add(quad());
+        const morphed = add(quad('positions'));
+        const morphedNormals = add(quad('normals'));
+        const swapped = add(quad('positions'), new Material3D({ baseColor: 0x3377ff }));
+        app.render();
+
+        const opaqueShaders = new Set([opaque(unmorphed), opaque(morphed), opaque(morphedNormals)]);
+        expect(opaqueShaders.size, 'a morph target picks a bit, and so do its normals').toBe(3);
+        expect(shadow(morphed), 'the shadow pass applies the morph too').not.toBe(shadow(unmorphed));
+
+        swapped.material = material;
+        app.render();
+        expect(opaque(swapped)).toBe(opaque(morphed));
+        expect(shadow(swapped)).toBe(shadow(morphed));
+      } finally {
+        scene.app.destroy();
+      }
+    });
+
+    for (const field in FIELDS_WITHOUT_DIRTY_ID) {
       it(`gives a mesh the shader of a material whose ${field} changed while the mesh drew another`, async () => {
-        const scene = await drawnMesh(preference, `unnotified-${field}`);
+        const scene = await drawnMesh(preference, `set-${field}`);
 
         try {
           const { app, view3d, mesh } = scene;
           view3d.toneMapping = 'none';
           mesh.geometry = coloredTriangle();
           const own = mesh.material;
-          const other = UNNOTIFIED_FIELDS[field].make();
+          const other = FIELDS_WITHOUT_DIRTY_ID[field].make();
           mesh.material = other;
           app.render();
           const before = mesh._passCache[RenderPassBit.OPAQUE].shader;
 
           mesh.material = own;
           app.render();
-          UNNOTIFIED_FIELDS[field].change(other);
+          FIELDS_WITHOUT_DIRTY_ID[field].change(other);
           mesh.material = other;
           app.render();
 
@@ -273,13 +316,13 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const { app, mesh } = scene;
         const material = mesh.material;
 
-        expect(material._meshShaders.size, 'rendered passes are cached on the material').toBeGreaterThan(0);
+        expect(material._meshShaders.size, 'the render kept its shaders on the material').toBeGreaterThan(0);
 
         material.unload();
-        expect(material._meshShaders.size, 'unload drops cached shader references').toBe(0);
+        expect(material._meshShaders.size, 'unload clears the kept shaders').toBe(0);
 
         app.render();
-        expect(material._meshShaders.size, 'the next render fills the cache again').toBeGreaterThan(0);
+        expect(material._meshShaders.size, 'the next render keeps them again').toBeGreaterThan(0);
 
         mesh.material = new Material3D();
         material.destroy();

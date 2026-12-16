@@ -40,7 +40,8 @@ const scratchInputs: MaterialShaderInputs = {
 
 /**
  * What a mesh gives its material's shader: the attributes its geometry has, and how it draws, with the billboard bit
- * for its mode and its material's `lit`
+ * for its mode and its material's `lit`. A mesh or geometry field read here joins `MeshPipe._computeShaderKey`, since
+ * meshes with the same key take the shader their material kept
  * @returns A scratch object, which the next call overwrites
  * @internal
  */
@@ -61,8 +62,8 @@ export function meshShaderInputs(mesh: Mesh3DData): MaterialShaderInputs {
 }
 
 /**
- * The half of the mesh pipe that draws, `MeshAdaptorGpu` or `MeshAdaptorGl`: made by the renderer's `mesh3d` system at the
- * first `MeshPipe.update` with something to draw, and freed by `MeshPipe.unload`
+ * The mesh pipe's adaptor, `MeshAdaptorGpu` or `MeshAdaptorGl`: made by the renderer's `mesh3d` system at the first
+ * `MeshPipe.update` with something to draw, and freed by `MeshPipe.unload`
  * @internal
  */
 export interface MeshAdaptor {
@@ -74,7 +75,8 @@ export interface MeshAdaptor {
 
   /**
    * Compiles the mesh's shader for a pass through `renderer.material3d.compilePassShader`, with this adaptor's mesh
-   * bits. `MeshPipe` decides when, and writes the result into the mesh's entry for the pass
+   * bits. `MeshPipe` decides when, writes the result into the mesh's entry for the pass and keeps it on the material
+   * for other meshes. So this reads nothing from the mesh or its batch that `MeshPipe._computeShaderKey` leaves out
    */
   compilePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass): { shader: Shader; bindsMaterial: boolean };
 
@@ -94,14 +96,14 @@ export interface MeshAdaptor {
 }
 
 /**
- * One shader `MeshPipe` kept on a material, with the unnotified fields `MeshPipe._ensurePassShader` compares;
- * `BaseMaterial3D._markDescriptorDirty` clears the map on every other material change
+ * A shader the mesh pipe keeps in `BaseMaterial3D._meshShaders`, which `_markDescriptorDirty` clears. Setting `lit`,
+ * `vertexColors` or `colorSpace` bumps no dirty id, so the entry records them and `_ensurePassShader` compares them
  * @internal
  */
 export interface KeptMeshShader {
   shader: Shader;
   bindsMaterial: boolean;
-  version: number;
+  lastViewShaderVersion: number;
   lit: boolean;
   vertexColors: boolean;
   colorSpace: ColorSpace;
@@ -115,8 +117,7 @@ let shaderVersionCount = 0;
 /**
  * A view's meshes, and the pipe that draws them
  *
- * This half is made with the view and needs no renderer: the batches, the mesh lists, the bone pit, what attaches to
- * them and the mesh half of the frame's update. Its mesh adaptor, made by the first update with something to draw, draws.
+ * Made with the view, so it needs no renderer; its `adaptor` does the drawing.
  * @internal
  */
 export class MeshPipe implements DrawPipe {
@@ -160,7 +161,7 @@ export class MeshPipe implements DrawPipe {
   /** Bumped whenever `batches` gains or loses a batch, so holders of per-batch state rescan only then */
   public batchesDirtyId = 0;
 
-  /** The half that draws, from the first update with a mesh or a batch until `unload` */
+  /** The adaptor, from the first update with a mesh or a batch until `unload` */
   public adaptor: MeshAdaptor | null = null;
 
   /**
@@ -247,7 +248,7 @@ export class MeshPipe implements DrawPipe {
   }
 
   /**
-   * The mesh half of the frame's update, then the mesh adaptor's. Bones and morphs settle before the batch walks, since
+   * The mesh part of the frame's update, then the adaptor's. Bones and morphs settle before the batch walks, since
    * store rows copy their offsets, and `Mesh3DBatch.applyEdits` runs last, once every joining item has its keys.
    *
    * The first update with a mesh or a batch makes the mesh adaptor, so a view with none makes neither it nor the renderer's
@@ -588,7 +589,8 @@ export class MeshPipe implements DrawPipe {
   /**
    * Writes the mesh's shader, state and topology for `pass` into its pass entry, in place, since other code holds the
    * entry. A fresh entry only takes the state and topology. A stale or missing one takes the shader its material kept
-   * for the mesh's key, or has the mesh adaptor compile it (always, after `markStale`), and drops the merged shader
+   * for the mesh's key, or has the mesh adaptor compile one, and drops the merged shader. After `markStale` it always
+   * compiles
    */
   private _ensurePassShader(mesh: Mesh3DData, batch: Mesh3DBatch, pass: RenderPass, adaptor: MeshAdaptor): void {
     const bit = pass.bit;
@@ -625,7 +627,7 @@ export class MeshPipe implements DrawPipe {
 
     if (
       kept &&
-      kept.version === viewShaderVersion &&
+      kept.lastViewShaderVersion === viewShaderVersion &&
       kept.lit === material.lit &&
       kept.vertexColors === material.vertexColors &&
       kept.colorSpace === material.colorSpace &&
@@ -638,7 +640,7 @@ export class MeshPipe implements DrawPipe {
       material._meshShaders.set(shaderKey, {
         shader,
         bindsMaterial,
-        version: viewShaderVersion,
+        lastViewShaderVersion: viewShaderVersion,
         lit: material.lit,
         vertexColors: material.vertexColors,
         colorSpace: material.colorSpace,
@@ -662,8 +664,9 @@ export class MeshPipe implements DrawPipe {
   }
 
   /**
-   * The mesh's key for the pass, from every input but the material and the view that picks its bits, as
-   * `meshShaderInputs` and `meshShaderBitsGpu` read them; a new input joins it and `MeshPassCache.keepsShaderKeyFor`
+   * The mesh's key for the pass, from every input that picks a bit except the material and the view, as
+   * `meshShaderInputs`, `meshShaderBitsGpu` and `meshShaderBitsGl` read them. A new input joins this key and
+   * `MeshPassCache.keepsShaderKeyFor`
    */
   private _computeShaderKey(mesh: Mesh3DData, batch: Mesh3DBatch, bit: number): number {
     const geometry = mesh.geometry;
@@ -706,7 +709,10 @@ export class MeshPipe implements DrawPipe {
     if (pass._updatesViewKey) list.view.updateKey(item.uid, item._sortKey);
   }
 
-  /** Covers the pipe's own stores; the mesh adaptor's `update` covers the renderer's, and the view pipe the material store */
+  /**
+   * Invalidates the draw caches over the pipe's own stores when one grows; the adaptor's `update` does it for the
+   * renderer's stores, and the view pipe for the material store
+   */
   private _invalidateGrownStores(): void {
     for (let b = 0; b < this.batches.length; b++) {
       const batch = this.batches[b];

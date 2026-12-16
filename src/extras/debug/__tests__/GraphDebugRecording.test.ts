@@ -59,7 +59,7 @@ describe('GraphDebugRecording', () => {
 
 function makeSnapshot(captureId: number, drawStatus: GraphDebugDrawBuildSnapshot['status']): GraphDebugSnapshot {
   return {
-    version: 4,
+    version: 5,
     captureId,
     graph: { passes: [], resources: [] },
     summary: {

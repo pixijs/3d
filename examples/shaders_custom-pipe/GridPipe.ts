@@ -9,8 +9,8 @@
  * `camera` bind groups, so the code at the bottom of this file reads the camera's matrix and declares no camera. Every `draw` call brings its
  * pass's camera, and binding that camera's group is what lets one pipe draw from any camera in the frame.
  *
- * One thing keeps it this small: it writes its colour as the screen shows it, which holds until the view has a
- * `'beforeToneMapping'` effect.
+ * It writes its colour as the screen shows it, with no exposure or tone curve, which keeps the pipe small. That colour
+ * is right only until the view has a `'beforeToneMapping'` effect.
  */
 
 import { DrawModeBit, RenderPassBit } from '@pixi/3d';
