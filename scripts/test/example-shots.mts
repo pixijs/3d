@@ -11,8 +11,10 @@
  * `.temp/example-shots.json`.
  *
  * Both renderers compare against the one reference, taken on WebGPU: the examples render the same on each, and the
- * tolerance absorbs the few pixels they don't. `--update` writes the WebGPU shot as the reference of each example
- * whose reference is missing or fails, and leaves passing references alone so a full update doesn't churn every PNG.
+ * tolerance absorbs the few pixels they don't. An example in `WEBGL_DIFFERS` draws something else on WebGL on
+ * purpose, so its WebGL shot isn't compared and fails only on the page problems listed above. `--update` writes the
+ * WebGPU shot as the reference of each example whose reference is missing or fails, and leaves passing references
+ * alone so a full update doesn't churn every PNG.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -49,6 +51,11 @@ const EXAMPLE_TOLERANCE: Record<string, number> = {
   // The video decodes in real time, so the frame it shows drifts by a few.
   materials_video: 0.02,
 };
+/** Examples that draw something else on WebGL on purpose */
+const WEBGL_DIFFERS: ReadonlySet<string> = new Set([
+  // WebGL has no fragment fetch, so the balls stay the flat discs the fetch turns into spheres.
+  'shaders_impostor-pipe',
+]);
 /** How far pixelmatch lets one pixel's colour drift before it counts as different */
 const PIXEL_THRESHOLD = 0.1;
 
@@ -135,6 +142,12 @@ async function check(browser: Browser, id: string, renderer: Renderer): Promise<
     fs.writeFileSync(path.join(SHOTS, `${id}-${renderer}.png`), png);
   } catch (error) {
     result.problems.push(error instanceof Error ? error.message : String(error));
+
+    return result;
+  }
+
+  if (renderer === 'webgl' && WEBGL_DIFFERS.has(id)) {
+    result.passed = !result.problems.length;
 
     return result;
   }
