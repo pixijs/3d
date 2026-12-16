@@ -444,6 +444,7 @@ export class MeshPipe implements DrawPipe {
     const sceneBatch = this.sceneBatch;
     const mesh3d = renderer.mesh3d;
     const geomStore = mesh3d.geometryDataStoreBuffer;
+    const store = sceneBatch.storeBuffer;
     const queue = this.renderablesToUpdate;
     const queued = queue.list;
     const queuedCount = queue.index;
@@ -481,6 +482,15 @@ export class MeshPipe implements DrawPipe {
         }
         geomStore.set(geometry);
 
+        if (!renderable._storeDirty && renderable._storeIndex >= 0) {
+          const row = renderable._storeIndex;
+          const matLane = row * MESH3D_STORE_STRIDE + MESH3D_LANE_MATERIAL;
+          if (store.u32Data[matLane] !== material.materialIndex) {
+            store.u32Data[matLane] = material.materialIndex;
+            store.markDirty(row);
+          }
+        }
+
         let bits = renderable.renderPassMask;
         while (bits) {
           const bit = bits & -bits;
@@ -494,7 +504,7 @@ export class MeshPipe implements DrawPipe {
 
       if (renderable._storeDirty) {
         renderable._storeDirty = false;
-        sceneBatch.storeBuffer.set(renderable);
+        store.set(renderable);
       }
     }
 
@@ -503,7 +513,7 @@ export class MeshPipe implements DrawPipe {
     clearList(queued, requeued);
     queue.index = requeued;
 
-    sceneBatch.storeBuffer.update();
+    store.update();
   }
 
   /**

@@ -625,5 +625,33 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         app.destroy();
       }
     });
+
+    it('shows a material swap inside a merged run on the next frame', async () => {
+      const app = await getApp<Renderer>({
+        id: `merged-run-swap-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE, backgroundColor: 0x000000 },
+      });
+
+      try {
+        const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE, cull: 'off' });
+        app.stage.addChild(view3d);
+
+        const count = MERGE_THRESHOLD + 1;
+        const meshes = cubeRow(view3d, count);
+        frameRow(view3d, count);
+        await renderFrame(app);
+
+        const middle = count >> 1;
+        meshes[middle].material = new FlatMaterial({ baseColor: 0xffffff });
+        const drawn = centreRowColors(await renderFrame(app));
+
+        expect(view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList.count, 'still merged').toBe(1);
+        expect(drawn.length).toBe(count);
+        expect(closeColors(drawn[middle], 0xffffff, 8), 'the swapped mesh drew its new material').toBe(true);
+        expect(closeColors(drawn[middle - 1], hueColor(middle - 1, count), 8), 'its neighbour kept its own').toBe(true);
+      } finally {
+        app.destroy();
+      }
+    });
   });
 }

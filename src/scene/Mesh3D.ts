@@ -450,7 +450,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     }
     this._material = value;
     this._markBatchDirty();
-    this._markStoreDirty();
+    if (this._storeIndex < 0) this._markStoreDirty();
     this._lastDescriptorDirtyId = -1;
     this._updatePlaceholderMask();
   }
