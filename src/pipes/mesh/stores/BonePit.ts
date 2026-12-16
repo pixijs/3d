@@ -5,8 +5,8 @@ import { alignToDataTextureRows, dataTextureSize, uploadFloatRange } from '../..
 import type { Skeleton } from '../../../scene/Skeleton';
 
 /**
- * Floats per bone matrix: the three rows {@link Matrix4.multiplyAffineTo3x4} writes, since the fourth
- * is always `(0, 0, 0, 1)`
+ * Floats per bone matrix: the three rows of four in {@link Skeleton#worldMatrix}, since the fourth is always
+ * `(0, 0, 0, 1)`
  * @internal
  */
 export const BONE_MATRIX_FLOATS = 12;

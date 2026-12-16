@@ -12,7 +12,7 @@ import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
 import { Pass3D } from '~/post-processing/Pass3D';
 import type { PassContext } from '~/post-processing/Pass3D';
-import { Camera3D } from '~/scene/cameras/Camera3D';
+import type { Camera3D } from '~/scene/cameras/Camera3D';
 import { PointLight } from '~/scene/lights/PointLight';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
@@ -122,7 +122,7 @@ describe('light tile rendering (WebGL)', () => {
 
 for (const preference of ['webgpu', 'webgl'] as const) {
   describe(`light tile rendering into a smaller target (${preference})`, () => {
-    it('uses the live viewport when a shaded pass writes a smaller custom target', async () => {
+    it('lights a shaded pass that writes a smaller target of its own', async () => {
       const size = 512;
       const app = await getApp<Renderer>({
         id: `light-tiles-custom-target-${preference}`,
@@ -133,10 +133,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       app.stage.addChild(view3d);
 
       try {
-        const camera = new Camera3D();
-        camera.position.copyFrom(view3d.camera.position);
-        view3d.root.addChild(camera);
-        view3d.passes = [new SmallTargetPass(camera, target)];
+        view3d.passes = [new SmallTargetPass(view3d.camera, target)];
 
         const light = new PointLight({ range: 1.25, intensity: 50, castShadow: false });
         light.position.set(0, 0, 1);
@@ -145,10 +142,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const canvas = await renderFrame(app);
         const small = app.renderer.extract.pixels({ target });
 
-        expect(
-          centreRed(small.pixels, small.width),
-          'the light reaches the 128px target centre, which the 512px viewport would map to a tile near a corner',
-        ).toBeGreaterThan(30);
+        expect(centreRed(small.pixels, small.width), 'the light reaches the 128px target centre').toBeGreaterThan(30);
         expect(centreRed(canvas, size), 'the light reaches the canvas centre').toBeGreaterThan(30);
       } finally {
         view3d.destroy(true);

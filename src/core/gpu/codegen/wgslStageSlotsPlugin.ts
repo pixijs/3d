@@ -32,7 +32,13 @@ function warnUnusedSlots(templateSource: string, result: Record<string, string>)
   }
 }
 
-/** @internal */
+/**
+ * Only a shader with a fragment `fetch` copies the entry's parameter into a writable `input`, so no other pays for it
+ *
+ * Sets `fragmentInputParam` after `warnUnusedSlots`, since it's never empty and would warn for every template without
+ * its marker.
+ * @internal
+ */
 export const wgslStageSlotsPlugin: ShaderCompilerPlugin = {
   collectData(context) {
     context.data.vertexSlots = collectSlotCode(context.bits, 'gpu', 'vertex');
@@ -51,6 +57,10 @@ export const wgslStageSlotsPlugin: ShaderCompilerPlugin = {
     }
 
     warnUnusedSlots(context.templateString, result);
+
+    const fetch = result.fragmentFetch;
+    result.fragmentInputParam = fetch ? 'stageInput: FragmentInput' : 'input: FragmentInput';
+    if (fetch) result.fragmentFetch = `var input = stageInput;\n${fetch}`;
 
     return result;
   },

@@ -131,7 +131,7 @@ app.ticker.add(() => {
 
 ## Spawning and despawning: `setVisibleAt`
 
-Hiding a slot rebuilds nothing, so a pool is how to spawn and despawn: fill every slot (geometry, material, passes) at setup, then `setVisibleAt(i, false)` the spares. Keep `setPassesAt` for setup: it moves the slot in its passes' draw commands and rebuilds its shader when it joins one. The exception is blended slots that stay spare for a long time: the transparent pass still sorts hidden slots every frame, so take those out with `setPassesAt(i, 0)`.
+Hiding a slot rebuilds nothing, so a pool is how to spawn and despawn: fill every slot (geometry, material, passes) at setup, then `setVisibleAt(i, false)` the spares. Keep `setPassesAt` for setup: it moves the slot in its passes' draw commands. The exception is blended slots that stay spare for a long time: the transparent pass still sorts hidden slots every frame, so take those out with `setPassesAt(i, 0)`.
 
 ```ts
 function spawn(x: number, y: number, z: number): number {
@@ -153,7 +153,7 @@ Plain `Mesh3D` nodes that share one geometry, the same kind of material and the 
 
 ## Level of detail
 
-There is no LOD component: build each level's geometry once and set `mesh.geometry` by camera distance. A swap rebuilds the mesh's shader, so change level only once the distance is a band past a threshold, or a mesh hovering at one flips every frame.
+There is no LOD component: build each level's geometry once and set `mesh.geometry` by camera distance. A swap to a geometry with the same attributes keeps the mesh's shader, but it moves the mesh to another instanced draw. So change level only once the distance is a band past a threshold, or a mesh hovering at one flips every frame.
 
 ```ts
 const THRESHOLDS = [16, 24];

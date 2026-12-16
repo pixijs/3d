@@ -10,8 +10,9 @@ holds. It's a policy built from `Mesh3D.geometry`, not an engine LOD component.
 
 ## API
 
-- `Mesh3D` `geometry`: set each frame to the level the distance picks. A swap rebuilds the mesh's shader and its
-  store row, which is the cost the band saves near a threshold.
+- `Mesh3D` `geometry`: set each frame to the level the distance picks. The levels have the same attributes, so a swap
+  keeps the mesh's shader. A swap still rewrites the mesh's store row and moves the mesh to another instanced draw,
+  which is the cost the band saves near a threshold.
 - `SphereGeometry` (`radius`, `widthSegments`, `heightSegments`): three levels, 32 × 20, 12 × 8 and 6 × 4, built once
   and shared by both meshes, so a level change never builds or destroys geometry. `indices.length / 3` gives each
   level's triangles.

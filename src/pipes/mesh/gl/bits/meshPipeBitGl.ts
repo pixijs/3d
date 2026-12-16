@@ -37,7 +37,9 @@ const meshPipeBitGl: ShaderBit = {
 
 /**
  * The shader bits one mesh draws with, which the mesh pipe passes to `material3d.compilePassShader`, listed first: the
- * pipe's stores, its fetch, then the mesh's position, morph and skinning bits, as `meshShaderBitsGpu` says
+ * pipe's stores, its fetch, then the mesh's position, morph and skinning bits, as `meshShaderBitsGpu` says. A mesh or
+ * geometry field read here joins `MeshPipe._computeShaderKey`, since meshes with the same key take the shader their
+ * material kept
  * @returns A scratch array, which the next call overwrites
  * @internal
  */
