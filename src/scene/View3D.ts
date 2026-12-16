@@ -714,7 +714,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public _envBit: ShaderBit = envSourceDefaultBit;
 
   /**
-   * The view's own pipe for its meshes and batches, made with the view; its first update with a mesh makes the half that draws
+   * The view's own pipe for its meshes and batches, made with the view; its first update with a mesh makes its adaptor
    *
    * `destroy` destroys it after pixi's own `destroy`, which calls `unload` again.
    * @internal
@@ -1435,9 +1435,9 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   }
 
   /**
-   * Needs the view's bind group, so `unload` runs it before pixi's own, and before the pipes unload, since a pass
-   * that goes calls their `releasePass`; the passes unload before the graph is destroyed, and every light redraws its
-   * shadow, since the new shadow map starts empty
+   * Needs the view's bind group, so `unload` runs it before pixi's own. `unload` also runs it before the pipes unload,
+   * since each pass that goes calls their `releasePass`. The passes unload before the graph is destroyed, and every
+   * light redraws its shadow, since the new shadow map starts empty
    */
   private _teardownGraph(): void {
     this._graph.unload();
@@ -1663,8 +1663,8 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   }
 
   /**
-   * Unregisters `child` and its subtree. The root has no parent to detach it, so its own `destroy` does, or the
-   * view's `destroy` hands it to its pipe's `detach`
+   * Unregisters `child` and its subtree. No parent detaches the root: the root's own `destroy` calls this, or the
+   * view's `destroy` hands the root to its pipe's `detach`
    * @internal
    */
   public _detach(child: Container3D) {

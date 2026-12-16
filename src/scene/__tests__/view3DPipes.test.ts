@@ -493,7 +493,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       }
     });
 
-    it('lets one view at a time draw a pipe that has init, and any number one that has none', async () => {
+    it('lets one view at a time draw a pipe that has init, and any number of views draw a pipe without one', async () => {
       const app = await getApp<Renderer>({
         id: `view3d-pipes-owner-${preference}`,
         appOptions: { preference, width: SIZE, height: SIZE, autoStart: false },

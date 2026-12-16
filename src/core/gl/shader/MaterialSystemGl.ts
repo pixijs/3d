@@ -184,8 +184,8 @@ export class MaterialSystemGl {
 
   /**
    * Every material's data, which each view uploads and binds as `uMaterialStorage` in its global group before it draws;
-   * see {@link MaterialDataStoreBuffer}. Made the first time it is read, which needs the limits it aligns to, and kept
-   * across a context restore, since materials hold rows in it
+   * see {@link MaterialDataStoreBuffer}. Made on first read, since it needs the renderer's limits, and kept across a
+   * context restore, since materials hold rows in it
    * @advanced
    */
   public get materialStoreBuffer(): MaterialDataStoreBuffer {
@@ -260,8 +260,8 @@ export class MaterialSystemGl {
   }
 
   /**
-   * Binds the material a direct shader from {@link MaterialSystemGl#compilePassShader | compilePassShader}
-   * draws, as {@link MaterialSystemGpu#bindMaterial} describes
+   * Sets the material's bind group on a direct-form shader from
+   * {@link MaterialSystemGl#compilePassShader | compilePassShader}, as {@link MaterialSystemGpu#bindMaterial} describes
    * @param shader - The shader `compilePassShader` returned
    * @param material - The material to draw
    */
@@ -280,11 +280,9 @@ export class MaterialSystemGl {
   }
 
   /**
-   * Lists the pipe's bits first, which bring its stores, its fetch and, for a mesh, its position, morph and skinning,
-   * then the descriptor's. Every bit added here joins the cache key. A shader whose bits read the material gets its
-   * layout bit. The bit's name and the form join the key, so the material is checked only when the shader compiles.
-   * The pipe's plugins run after the material's and before the defaults, and don't join the key, as
-   * `MaterialSystemGpu.compileShader` says. Names the program by the key, so pixi's compile error log lists the bits
+   * Every bit added here, the layout bit's name and the form join the key, so a material is checked only at
+   * compile. Plugins don't, as `MaterialSystemGpu.compileShader` says.
+   * Names the program by the key, so pixi's compile error log lists the bits
    * @internal
    */
   public compileShader(
@@ -364,15 +362,9 @@ export class MaterialSystemGl {
   }
 
   /**
-   * The material's descriptor for the pass, as `MaterialSystemGpu._buildPassDescriptor` describes. Bits writing one
-   * slot run in list order: normal changes (flat shading, then the normal map), tint, billboard, the geometry's bits,
-   * the material's bits, `alphaOpaqueBit`, fog, tone mapping, then the pass's output bits. A pass's `level` then drops
-   * the bits above it, apart from the template's own. The pass's shader bits and the entry's `extraBits` go after, and
-   * are never dropped. `materialRowBitGl` is the mesh pipe's, and sets `vMaterialIndex` from its fetch. It goes here
-   * rather than in the pipe's bits, since a pass's own template, drawn as written, declares no `vMaterialIndex`;
-   * another pipe sets the row in its own fetch and leaves it out. `inputs` picks
-   * the bits that read the pipe's attributes; an attribute it leaves out gets no bit, since the pipe's own fetch sets
-   * that local. Throws for an own shader with no template at no `level`, as the WebGPU twin does
+   * Bits writing one slot run in list order, as `MaterialSystemGpu._buildPassDescriptor` says. `materialRowBitGl` goes
+   * in this list, not in the pipe's bits, because a pass's own template is drawn as written and declares no
+   * `vMaterialIndex`
    * @returns The own shader, or `scratchDescriptor`, which the next call overwrites
    */
   private _buildPassDescriptor(

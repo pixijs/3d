@@ -329,12 +329,12 @@ export type ShaderBit<
    * Fields in the `instance` group are the per-slot values of a {@link BatchedMesh3D}, read as
    * `instance.<name>` in the same slots. Each must match a field of the batch's `instanceData`
    * option by name and type. A custom template adds `{{vertexStoreAccess}}` and
-   * `{{fragmentStoreAccess}}` to its WGSL, the vertex one after it declares `inst`, as the mesh
-   * pipe's fetch does, and `{{storeAccess}}` to each GLSL stage, after the vertex `{{input}}`.
+   * `{{fragmentStoreAccess}}` to its WGSL, the vertex one after `{{vertexFetch}}`, whose code declares `inst`, and
+   * `{{storeAccess}}` to each GLSL stage, after the vertex `{{input}}`.
    *
    * Don't add bindings of your own to `global` or `camera`, which the engine fills from fixed
-   * buffers, or the draw can fail. `pipe` belongs to the pipe that draws: a pipe of your own puts
-   * its own values there, as grass does, and binds the group itself. A material's shader always
+   * buffers, or the draw can fail. The `pipe` group belongs to the {@link DrawPipe} that draws: a pipe of your own
+   * puts its own values there, as grass does, and binds the group itself. A material's shader always
    * has the engine's fields in `global` and `camera`, so a bit reads them without declaring them,
    * as `camera.uCameraPosition` in WGSL or `uCameraPosition` in GLSL.
    */

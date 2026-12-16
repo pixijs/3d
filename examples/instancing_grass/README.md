@@ -12,19 +12,20 @@ never a single blade.
 ## API
 
 - `GrassPipe` from `@pixi/3d/extras`: the field, built from `size`, `density`, `bladeHeight` and `bladeWidth`, and its
-  `material`. `castShadow` is fixed at construction, since every shadow cascade draws the field again. `wind` holds a
-  `direction` and a `strength` the pipe reads every frame, `time` is the seconds of wind the app advances, and
-  `drawDistance` is how far from the camera a patch still draws. Past `thinDistance`, 10 metres unless set, blades
-  fade out one by one and the rest widen to cover the same ground, so far grass costs less without bare patches.
-  `bladeCount` is the field's size in blades. On
-  WebGPU a compute pass culls the patches for each camera and the blades draw with one indirect draw; on WebGL the
-  CPU culls and the blades draw instanced.
-- `View3D` with its `pipes` option: the view draws each pipe after its meshes, in every pass whose mode it has, and
-  never in the transparent pass for grass.
+  `material`. `castShadow` is fixed at construction, since the view reads which passes a pipe draws in only once.
+  Every shadow cascade draws the field again. `wind` holds a `direction` and a `strength` the pipe reads every frame,
+  `time` is the seconds of wind the app advances, and `drawDistance` is how far from the camera a patch still draws.
+  Past `thinDistance`, 10 metres unless set, blades fade out one by one and the rest widen to cover the same ground,
+  so far grass costs less without bare patches. `bladeCount` is the field's size in blades. On WebGPU a compute pass
+  culls the patches for each camera and the blades draw with one indirect draw; on WebGL the CPU culls and the blades
+  draw instanced.
+- `View3D` with its `pipes` option: the view calls each pipe after its meshes, in every pass whose mode the pipe has.
+  Grass draws nothing in the transparent pass, where its `hasDraws` answers no.
 - `Material3D` with `baseColorTexture`, `alphaMode: 'mask'` and `doubleSided`: the mask cuts each blade's outline from
   the texture's alpha in the colour pass and the shadow map alike. A `'blend'` material throws, since the blades
   aren't sorted back to front.
-- `BufferImageSource` and `Texture` from `pixi.js`: the blade texture, written as premultiplied pixels.
+- `BufferImageSource` and `Texture` from `pixi.js`: the blade texture, written as premultiplied pixels. `Color` turns
+  the palette's root and tip colours into bytes.
 - `OrbitCamera` from `@pixi/3d/extras`: drag to orbit, kept above the blades' tips.
 - `Application` from `pixi.js`.
 

@@ -41,33 +41,135 @@ export interface ResolvedBindGroup {
  * a pipe's `fragment.fetch`, a WGSL template writes its fragment entry as
  * `fn mainFragment({{fragmentInputParam}})` and opens it with `{{fragmentFetch}}`.
  *
+ * A template that draws meshes needs the vertex `deform` slot, where the engine skins and morphs them, and on WebGPU
+ * the vertex `fetch` slot, where it reads each mesh;
+ * [Toon and custom materials](../../extras/__docs__/custom-materials.md#adding-your-own-shader-code) lists what to
+ * declare around them.
+ *
  * Shaders are cached by template identity, so build a template once and don't change it.
  * @example
  * ```ts
- * const pbrTemplate: ShaderBitTemplate = {
- *   bindGroups: [{ name: "global", ubo: true }, "camera", "pipe", "batch"],
+ * const myMeshTemplate: ShaderBitTemplate = {
+ *   bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe', 'batch'],
  *   gpu: `
  *     {{header}}
- *     @vertex fn mainVertex(input: VertexInput) -> VertexOutput {
+ *     {{textureGetters}}
+ *     {{vertexHeader}}
+ *
+ *     @vertex
+ *     fn mainVertex(
+ *       input: VertexInput,
+ *       @builtin(instance_index) instanceIndex: u32,
+ *       @builtin(vertex_index) vertexIndex: u32
+ *     ) -> VertexOutput {
  *       var output: VertexOutput;
- *       {{vertexBody}}
+ *       var position: vec4<f32>;
+ *       var normal = vec3<f32>(0.0, 0.0, 1.0);
+ *       var tangent: vec3<f32>;
+ *       var uv: vec2<f32>;
+ *       var modelMatrix: mat4x4<f32>;
+ *       var vMaterialIndex: u32;
+ *
+ *       {{vertexFetch}}
+ *       {{vertexInput}}
+ *       {{vertexStoreAccess}}
+ *       {{vertexDeform}}
+ *       {{vertexBeforeTransform}}
+ *
+ *       var worldPosition = modelMatrix * position;
+ *       let modelMatrix3 = mat3x3<f32>(modelMatrix[0].xyz, modelMatrix[1].xyz, modelMatrix[2].xyz);
+ *       let normalScale = 1.0 / vec3<f32>(
+ *         dot(modelMatrix3[0], modelMatrix3[0]),
+ *         dot(modelMatrix3[1], modelMatrix3[1]),
+ *         dot(modelMatrix3[2], modelMatrix3[2])
+ *       );
+ *       var worldNormal = modelMatrix3 * (normal * normalScale);
+ *       var clipPosition = camera.uViewProjectionMatrix * worldPosition;
+ *
+ *       {{vertexAfterTransform}}
+ *       {{vertexEnd}}
+ *
+ *       output.position = clipPosition;
+ *       output.vPosition = worldPosition.xyz;
+ *       output.vNormal = worldNormal;
+ *       output.vUV = uv;
+ *       output.vMaterialIndex = vMaterialIndex;
  *       return output;
  *     }
- *     @fragment fn mainFragment(input: FragmentInput) -> @location(0) vec4<f32> {
- *       {{fragmentBody}}
+ *
+ *     @fragment
+ *     fn mainFragment({{fragmentInputParam}}) -> @location(0) vec4<f32> {
+ *       {{fragmentFetch}}
+ *       var normal = normalize(input.vNormal);
+ *       var albedo = vec3<f32>(1.0);
+ *       var finalColor: vec3<f32>;
+ *       var alpha = 1.0;
+ *       let vMaterialIndex = input.vMaterialIndex;
+ *
+ *       {{fragmentStoreAccess}}
+ *       {{fragmentMaterial}}
+ *       finalColor = albedo;
+ *       {{fragmentLighting}}
+ *       finalColor *= inputExposure(global.uExposure, global.uDisplayExposure);
+ *       {{fragmentEnd}}
+ *
+ *       return vec4<f32>(finalColor * alpha, alpha);
  *     }
  *   `,
  *   gl: {
  *     vertex: `#version 300 es
  *       {{header}}
+ *       {{textureGetters}}
+ *
  *       void main() {
- *         {{body}}
+ *         vec4 position;
+ *         vec3 normal = vec3(0.0, 0.0, 1.0);
+ *         vec3 tangent = vec3(0.0);
+ *         vec2 uv = vec2(0.0);
+ *         mat4 modelMatrix;
+ *
+ *         {{input}}
+ *         {{storeAccess}}
+ *         {{deform}}
+ *         {{beforeTransform}}
+ *
+ *         vec4 worldPosition = modelMatrix * position;
+ *         mat3 modelMatrix3 = mat3(modelMatrix);
+ *         vec3 normalScale = 1.0 / vec3(
+ *           dot(modelMatrix3[0], modelMatrix3[0]),
+ *           dot(modelMatrix3[1], modelMatrix3[1]),
+ *           dot(modelMatrix3[2], modelMatrix3[2])
+ *         );
+ *         vec3 worldNormal = modelMatrix3 * (normal * normalScale);
+ *         gl_Position = uViewProjectionMatrix * worldPosition;
+ *
+ *         {{afterTransform}}
+ *         {{end}}
+ *
+ *         vPosition = worldPosition.xyz;
+ *         vNormal = worldNormal;
+ *         vUV = uv;
  *       }
  *     `,
  *     fragment: `#version 300 es
  *       {{header}}
+ *       {{textureGetters}}
+ *       out vec4 fragColor;
+ *
  *       void main() {
- *         {{body}}
+ *         vec3 normal = normalize(vNormal);
+ *         vec3 albedo = vec3(1.0);
+ *         vec3 finalColor;
+ *         float alpha = 1.0;
+ *
+ *         {{storeAccess}}
+ *         {{material}}
+ *         finalColor = albedo;
+ *         {{lighting}}
+ *         finalColor *= inputExposure(uExposure, uDisplayExposure);
+ *         {{end}}
+ *
+ *         fragColor = vec4(finalColor * alpha, alpha);
  *       }
  *     `,
  *   },
@@ -82,10 +184,9 @@ export interface ShaderBitTemplate {
    *
    * A template that draws meshes lists `global`, `camera` and `pipe` in that order, since the
    * engine binds them by index, and a material's template adds `batch` after them for the
-   * material's data. `pipe` holds what the drawing pipe's vertex stage reads: the mesh pipe's
-   * stores, or a pipe's own values, as grass keeps there. A mesh template that leaves it out
-   * throws at compile. List `global` as `{ name: 'global', ubo: true }` wherever it
-   * appears, or the compile throws.
+   * material's data. The `pipe` group holds what the drawing pipe's vertex stage reads, such as the mesh pipe's
+   * stores or grass's own values, and a template that draws meshes without it throws at compile. List `global` as
+   * `{ name: 'global', ubo: true }` wherever it appears, or the compile throws.
    */
   readonly bindGroups: readonly TemplateBindGroup[];
 

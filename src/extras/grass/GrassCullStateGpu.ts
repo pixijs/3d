@@ -9,8 +9,8 @@ import type { UniformGroup, WebGPURenderer } from 'pixi.js';
 export const GRASS_CULL_BYTES = 160;
 
 /**
- * One pass's cull of a grass field on WebGPU: the visible chunks, the indirect draw args and the bind group that
- * draws them. Each pass has its own, since every draw of a WebGPU frame reads its buffers after the frame's last write
+ * One pass's grass cull on WebGPU: the visible chunks, the indirect draw args and the draw's bind group. Each pass has
+ * its own, since every draw of a WebGPU frame reads its buffers after the frame's last write
  * @internal
  */
 export class GrassCullStateGpu {

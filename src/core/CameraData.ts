@@ -81,11 +81,15 @@ export class CameraData {
    * - `uViewMatrix`, a `mat4x4<f32>`: {@link CameraData#view | view}
    * - `uProjectionMatrix`, a `mat4x4<f32>`: {@link CameraData#projection | projection}
    * - `uViewProjectionMatrix`, a `mat4x4<f32>`: {@link CameraData#viewProjection | viewProjection}
+   * - `uPreviousViewProjectionMatrix`, a `mat4x4<f32>`:
+   *   {@link CameraData#previousViewProjection | previousViewProjection}
+   * - `uViewportUVScale`, a `vec2<f32>`: {@link CameraData#viewportUvScale | viewportUvScale}
+   * - `uFrameSize`, a `vec2<f32>`: {@link CameraData#frameSize | frameSize}
    *
    * A shader from `renderer.material3d`'s `compileViewShader` reads them with no
-   * declaration. In a shader you write whole, a WGSL struct declares them in that order, as far as
-   * the last one it reads, and GLSL declares only the uniforms it reads, by name. The fields after
-   * these four are for the engine's own shaders.
+   * declaration. In a raw shader, any pixi `Shader` you build yourself, a WGSL struct declares them in that order, up
+   * to the last one it reads, and GLSL declares only the uniforms it reads, by name. The fields after these seven are
+   * the engine's.
    * @example
    * ```ts
    * const source = `
@@ -141,7 +145,9 @@ export class CameraData {
   /**
    * The volume this render sees, in world space: the camera's {@link Camera3D#frustum}, or the shadow cascade's
    *
-   * Test bounds against it to skip what this render can't see. Read it, but don't write it.
+   * Read it, but don't write it. To skip what this render can't see, test bounds against
+   * {@link PipeDrawOptions#cullFrustum | cullFrustum} instead, which follows {@link Camera3D#cullFrustum} when an app
+   * points it elsewhere.
    */
   public readonly frustum: Frustum;
 

@@ -96,7 +96,7 @@ describe('CullResult', () => {
 });
 
 describe('cull results of a view (webgpu)', () => {
-  it('a pass frees its result for a batch that left the view, and keeps the results of the batches that stayed', async () => {
+  it("frees a pass's result for a batch that left the view, and keeps the results of the batches that stayed", async () => {
     const app = await getApp<WebGPURenderer>({
       id: 'cull-results-detached-batch',
       appOptions: { preference: 'webgpu', width: 64, height: 64 },
