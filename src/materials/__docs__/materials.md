@@ -55,7 +55,7 @@ const ghost = new Material3D({ baseColor: 0x99ccff, alpha: 0.4, alphaMode: 'blen
 
 A masked material draws with the opaque meshes, so it hides what's behind it and needs no sorting. A masked mesh's shadow has the same holes. The shadow pass draws only the faces that front the light, even on a `doubleSided` material, so a flat card casts from one side: turn off `castShadow` on one whose missing shadow would look wrong.
 
-Blended meshes draw after the opaque ones. Every frame the renderer sorts them from back to front by the distance from the camera to each mesh's origin, not by child order. It sorts each mesh as a whole, so a large blended mesh, or two that pass through each other, can draw in the wrong order where they overlap. A blended `Mesh3D` casts no shadow, as [Shadows](../../scene/__docs__/shadows.md#which-meshes-cast-and-receive) explains.
+Blended meshes draw after the opaque ones. Every frame the renderer sorts them from back to front by the distance from the camera to each mesh's origin, not by child order. It sorts each mesh as a whole, so a large blended mesh, or two that pass through each other, can draw in the wrong order where they overlap. Where one must stay on top, such as a marker on a blended zone, give it a higher {@link Mesh3D#renderOrder | renderOrder}: a higher order draws later whatever the distance. A blended `Mesh3D` casts no shadow, as [Shadows](../../scene/__docs__/shadows.md#which-meshes-cast-and-receive) explains.
 
 [Transparency](/3d/examples?example=materials_alpha) switches two wordmark cards between the three modes, in front of a blended glass logo. With the cards on `'blend'`, walk round behind them and the draw order flips, so the logo draws over the cards.
 

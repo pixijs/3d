@@ -78,11 +78,10 @@ export interface Mesh3DData {
   /** The item's id, unique within its batch; sorted views key items by it */
   uid: number;
 
-  /**
-   * The draw-order key `updateMesh3DKeys` writes; the transparent pass overwrites it each frame with
-   * the negated squared distance to the camera
-   */
+  /** The draw-order key `updateMesh3DKeys` writes */
   _sortKey: number;
+
+  renderOrder: number;
 
   geometry: Geometry3D;
   material: BaseMaterial3D;

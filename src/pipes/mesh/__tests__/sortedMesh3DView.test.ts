@@ -8,18 +8,49 @@ const item = (uid: number): Mesh3DData => ({ uid }) as unknown as Mesh3DData;
 const fullSorts = (view: SortedMesh3DView<Mesh3DData>) =>
   vi.spyOn(view as unknown as { _sortFull(): void }, '_sortFull');
 
+const forcedFullSorts = (view: SortedMesh3DView<Mesh3DData>) =>
+  vi.spyOn(view as unknown as { _sortForcedFull(): void }, '_sortForcedFull');
+
 function forcedView(count: number) {
   const items = Array.from({ length: count }, (_, i) => item(i));
   const view = new SortedMesh3DView<Mesh3DData>(items, count);
   for (let i = 0; i < count; i++) view.add(i, i, 0);
-  const keys = new Float64Array(count);
-  const getKey = (m: Mesh3DData) => keys[m.uid];
+  const distByUid = new Float32Array(count);
+  const orderByUid = new Int32Array(count);
+  const distBuf = new ArrayBuffer(count * 4);
+  const distF32 = new Float32Array(distBuf);
+  const distU32 = new Uint32Array(distBuf);
+  const orders = new Int32Array(count);
+
+  const sortByDistance = () => {
+    const order = view.beginForcedSort();
+    if (!order) return;
+    let minOrder = Infinity;
+    let maxOrder = -Infinity;
+    for (let i = 0; i < view.count; i++) {
+      const uid = items[order[i]].uid;
+      distF32[i] = distByUid[uid];
+      const ro = orderByUid[uid];
+      orders[i] = ro;
+      if (ro < minOrder) minOrder = ro;
+      if (ro > maxOrder) maxOrder = ro;
+    }
+    view.finishForcedSort(distF32, distU32, orders, minOrder, maxOrder);
+  };
+
   const order = () => Array.from(view.indices.subarray(0, view.count));
   const expectSorted = () => {
     const o = order();
-    for (let i = 1; i < o.length; i++) expect(keys[o[i - 1]]).toBeLessThanOrEqual(keys[o[i]]);
+    for (let i = 1; i < o.length; i++) {
+      const prev = items[o[i - 1]].uid;
+      const cur = items[o[i]].uid;
+      expect(
+        orderByUid[prev] < orderByUid[cur] ||
+          (orderByUid[prev] === orderByUid[cur] && distByUid[prev] >= distByUid[cur]),
+      ).toBe(true);
+    }
   };
-  return { view, keys, getKey, order, expectSorted };
+  return { view, distByUid, orderByUid, sortByDistance, order, expectSorted };
 }
 
 function lcg(seed: number) {
@@ -101,15 +132,23 @@ describe('SortedMesh3DView', () => {
     view.sort();
     expect(full).toHaveBeenCalledTimes(1);
 
-    view.sortForced((m) => m.uid);
-    expect(full).toHaveBeenCalledTimes(2);
+    const buf = new ArrayBuffer(30 * 4);
+    const distF32 = new Float32Array(buf);
+    const distU32 = new Uint32Array(buf);
+    const ro = new Int32Array(30);
+    const forced = forcedFullSorts(view);
+    const order = view.beginForcedSort()!;
+    for (let i = 0; i < view.count; i++) distF32[i] = items[order[i]].uid;
+    view.finishForcedSort(distF32, distU32, ro, 0, 0);
+    expect(forced).toHaveBeenCalledTimes(1);
+
     view.add(30, 30, 0);
     view.sort();
-    expect(full).toHaveBeenCalledTimes(3);
+    expect(full).toHaveBeenCalledTimes(2);
 
     for (let i = 31; i < 40; i++) view.add(i, i, i);
     view.sort();
-    expect(full).toHaveBeenCalledTimes(4);
+    expect(full).toHaveBeenCalledTimes(3);
   });
 
   it('stops tracking a view that churns without ever sorting', () => {
@@ -129,56 +168,56 @@ describe('SortedMesh3DView', () => {
     expect(Array.from(view.indices.subarray(0, view.count))).toEqual([0]);
   });
 
-  describe('sortForced', () => {
+  describe('forced distance sort', () => {
     it('re-sorts its last order while the items stay the same and the camera orbits a degree a frame', () => {
-      const { view, keys, getKey, expectSorted } = forcedView(500);
+      const { view, distByUid, sortByDistance, expectSorted } = forcedView(500);
       const next = lcg(11);
       const x = Array.from({ length: 500 }, () => next(1000) - 500);
       const z = Array.from({ length: 500 }, () => next(1000) - 500);
-      const full = fullSorts(view);
+      const full = forcedFullSorts(view);
 
       for (let frame = 0; frame < 60; frame++) {
         const a = (frame * Math.PI) / 180;
         const cx = Math.cos(a) * 800;
         const cz = Math.sin(a) * 800;
-        for (let i = 0; i < 500; i++) keys[i] = -((x[i] - cx) ** 2 + (z[i] - cz) ** 2);
-        view.sortForced(getKey);
+        for (let i = 0; i < 500; i++) distByUid[i] = (x[i] - cx) ** 2 + (z[i] - cz) ** 2;
+        sortByDistance();
         expectSorted();
       }
       expect(full).toHaveBeenCalledTimes(1);
     });
 
     it('sorts in full after an add or a remove', () => {
-      const { view, keys, getKey, expectSorted } = forcedView(20);
-      for (let i = 0; i < 20; i++) keys[i] = i;
+      const { view, distByUid, sortByDistance, expectSorted } = forcedView(20);
+      for (let i = 0; i < 20; i++) distByUid[i] = 20 - i;
       view.remove(19);
-      view.sortForced(getKey);
-      const full = fullSorts(view);
+      sortByDistance();
+      const full = forcedFullSorts(view);
 
       view.add(19, 19, 0);
-      view.sortForced(getKey);
+      sortByDistance();
       expect(full).toHaveBeenCalledTimes(1);
 
       view.remove(3);
-      view.sortForced(getKey);
+      sortByDistance();
       expect(full).toHaveBeenCalledTimes(2);
       expect(view.count).toBe(19);
       expectSorted();
 
-      view.sortForced(getKey);
+      sortByDistance();
       expect(full).toHaveBeenCalledTimes(2);
     });
 
     it('sorts in full when one item leaves and another joins, keeping the count', () => {
-      const { view, keys, getKey, order, expectSorted } = forcedView(20);
-      for (let i = 0; i < 20; i++) keys[i] = i;
+      const { view, distByUid, sortByDistance, order, expectSorted } = forcedView(20);
+      for (let i = 0; i < 20; i++) distByUid[i] = 20 - i;
       view.remove(19);
-      view.sortForced(getKey);
-      const full = fullSorts(view);
+      sortByDistance();
+      const full = forcedFullSorts(view);
 
       view.remove(3);
       view.add(19, 19, 0);
-      view.sortForced(getKey);
+      sortByDistance();
       expect(full).toHaveBeenCalledTimes(1);
       expect(order()).toContain(19);
       expect(order()).not.toContain(3);
@@ -186,65 +225,83 @@ describe('SortedMesh3DView', () => {
     });
 
     it('keeps equal keys in their last order', () => {
-      const { view, keys, getKey, order } = forcedView(6);
-      [4, 2, 5, 0, 3, 1].forEach((k, i) => (keys[i] = k));
-      view.sortForced(getKey);
+      const { distByUid, sortByDistance, order } = forcedView(6);
+      [4, 2, 5, 0, 3, 1].forEach((d, i) => (distByUid[i] = d));
+      sortByDistance();
       const before = order();
 
-      keys.fill(7);
-      view.sortForced(getKey);
+      distByUid.fill(7);
+      sortByDistance();
       expect(order()).toEqual(before);
     });
 
     it('falls back to the full sort when the order reverses, and still sorts', () => {
-      const { view, keys, getKey, expectSorted } = forcedView(300);
-      for (let i = 0; i < 300; i++) keys[i] = i;
-      view.sortForced(getKey);
-      const full = fullSorts(view);
+      const { view, distByUid, sortByDistance, expectSorted } = forcedView(300);
+      for (let i = 0; i < 300; i++) distByUid[i] = 300 - i;
+      sortByDistance();
+      const full = forcedFullSorts(view);
 
-      for (let i = 0; i < 300; i++) keys[i] = -i;
-      view.sortForced(getKey);
+      for (let i = 0; i < 300; i++) distByUid[i] = i + 1;
+      sortByDistance();
       expect(full).toHaveBeenCalledTimes(1);
       expectSorted();
     });
 
     it('moves orderDirtyId only when a sort changes the order', () => {
-      const { view, keys, getKey } = forcedView(50);
-      for (let i = 0; i < 50; i++) keys[i] = i;
-      view.sortForced(getKey);
+      const { view, distByUid, sortByDistance } = forcedView(50);
+      for (let i = 0; i < 50; i++) distByUid[i] = 100 - i;
+      sortByDistance();
       const first = view.orderDirtyId;
 
-      for (let i = 0; i < 50; i++) keys[i] = i * 2 + 7;
-      view.sortForced(getKey);
+      for (let i = 0; i < 50; i++) distByUid[i] = (100 - i) * 2 + 7;
+      sortByDistance();
       expect(view.orderDirtyId, 'new keys in the same order').toBe(first);
 
-      keys[10] = 23;
-      keys[11] = 21;
-      view.sortForced(getKey);
+      distByUid[10] = 180;
+      distByUid[11] = 190;
+      sortByDistance();
       expect(view.orderDirtyId, 'two neighbours swapped').toBe(first + 1);
 
-      view.sortForced(getKey);
+      sortByDistance();
       expect(view.orderDirtyId, 'sorted again, nothing moved').toBe(first + 1);
 
-      for (let i = 0; i < 50; i++) keys[i] = -i;
-      view.sortForced(getKey);
+      for (let i = 0; i < 50; i++) distByUid[i] = i + 1;
+      sortByDistance();
       expect(view.orderDirtyId, 'reversed: the insertion sort gives up and the full sort takes over').toBeGreaterThan(
         first + 1,
       );
     });
 
     it('moves orderDirtyId on every full sort', () => {
-      const { view, keys, getKey } = forcedView(4);
-      for (let i = 0; i < 4; i++) keys[i] = i;
-      view.sortForced(getKey);
-      const sorts = fullSorts(view);
+      const { view, distByUid, sortByDistance } = forcedView(4);
+      for (let i = 0; i < 4; i++) distByUid[i] = 4 - i;
+      sortByDistance();
+      const sorts = forcedFullSorts(view);
       const before = view.orderDirtyId;
 
       view.remove(3);
       view.add(3, 3, 0);
-      view.sortForced(getKey);
+      sortByDistance();
       expect(sorts, 'a remove and an add force the full sort').toHaveBeenCalledTimes(1);
       expect(view.orderDirtyId, 'which bumps it, whatever order it writes').toBe(before + 1);
+    });
+
+    it('orders by renderOrder then farthest first across small, radix, and wide-range sorts', () => {
+      for (const count of [64, 700]) {
+        const next = lcg(count + 17);
+        const { distByUid, orderByUid, sortByDistance, expectSorted } = forcedView(count);
+        const wideOrders = [-1000000, -100, -1, 0, 1, 5000, 1000000];
+        for (let i = 0; i < count; i++) {
+          distByUid[i] = next(10000) / 10;
+          orderByUid[i] = wideOrders[next(wideOrders.length)];
+        }
+        sortByDistance();
+        expectSorted();
+
+        for (let i = 0; i < count; i++) distByUid[i] = next(10000) / 10;
+        sortByDistance();
+        expectSorted();
+      }
     });
   });
 });
