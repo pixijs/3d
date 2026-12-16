@@ -20,9 +20,9 @@ import { skinningBitGpu } from './skinningBitGpu';
 const meshBits: ShaderBit[] = [];
 
 /**
- * `meshShaderBitsGpu` lists it first, so these `'vertex'` tags are the ones `compileWgslSource` keeps, which fits
- * WebGPU's default of 8 storage buffers per stage. Every binding needs a resource of its name in
- * `createMeshPipeBindGroupGpu`
+ * `meshShaderBitsGpu` lists this bit first, and `compileWgslSource` gives a binding the stage of the first bit that
+ * declares it, so these stores count only against the vertex stage's limit, 8 storage buffers by default in WebGPU.
+ * Every binding needs a resource of its name in `createMeshPipeBindGroupGpu`
  * @internal
  */
 const meshPipeBitGpu: ShaderBit = {

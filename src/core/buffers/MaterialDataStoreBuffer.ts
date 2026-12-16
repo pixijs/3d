@@ -23,15 +23,8 @@ function leastCommonMultiple(a: number, b: number): number {
   return (a / x) * b;
 }
 
-/**
- * How a {@link MaterialDataStoreBuffer} lays out its rows
- * @category rendering
- * @advanced
- */
-export interface MaterialDataStoreBufferOptions {
-  /** The renderer's `limits.minUniformBufferOffsetAlignment`, which each row starts on */
+interface MaterialDataStoreBufferOptions {
   alignment: number;
-  /** The renderer's `type`; WebGL uploads each update as one span */
   rendererType: RendererType;
 }
 
@@ -42,17 +35,19 @@ export interface MaterialDataStoreBufferOptions {
  * The renderer keeps one as `renderer.material3d.materialStoreBuffer`, and each view uploads it and binds its texture
  * as `uMaterialStorage` in the global group before it draws. A pipe that draws many materials at once registers each
  * one in its `update`, before that upload, and gives its shader each material's
- * {@link BaseMaterial3D#materialIndex | materialIndex}. Rows start on the device's uniform offset alignment rather
- * than the next texel, so a draw of one material can bind its row as a uniform range.
+ * {@link BaseMaterial3D#materialIndex | materialIndex}.
  * @category rendering
  * @advanced
  */
 export class MaterialDataStoreBuffer implements MaterialUploadQueue {
-  /** The rows, four floats a texel; growth replaces it */
+  /** @internal */
   public data: Float32Array;
   private readonly _retiredTextures: Texture[] = [];
 
-  /** The rows as a texture, four floats a texel; growth replaces it, so read it each frame rather than hold it */
+  /**
+   * Growth replaces it, so read it each frame rather than holding it
+   * @internal
+   */
   public texture: Texture<BufferImageSource>;
 
   /** The uniform view, `null` until a {@link uniformResource} call and again after growth retires it */
@@ -69,13 +64,16 @@ export class MaterialDataStoreBuffer implements MaterialUploadQueue {
   private _dirtyCount = 0;
   private _ranges = new Uint32Array(64);
 
-  /** Bumped when growth replaces the GPU views, so whatever bound the old ones must bind again */
+  /**
+   * Bumped when growth replaces the GPU views, so whatever bound the old ones must bind again
+   * @internal
+   */
   public bufferVersion = 0;
 
   /** Per-call fee for uniform writes; `Infinity` makes WebGL upload one span */
   private readonly _bufferCallBytes: number = 0;
 
-  /** @param options - The alignment and renderer type, from the renderer that draws the rows. */
+  /** @internal */
   constructor(options: MaterialDataStoreBufferOptions) {
     const { alignment, rendererType } = options;
     if (!(alignment > 0)) {
@@ -93,9 +91,9 @@ export class MaterialDataStoreBuffer implements MaterialUploadQueue {
   }
 
   /**
-   * Queues the material's row for the next `update`; `material.update()` calls it. Does nothing once the store is
-   * destroyed, so a late `material.update()` can't leave the material flagged as queued on a store that never drains
-   * @param material - A material this store holds.
+   * Does nothing once the store is destroyed, so a late `material.update()` can't leave the material
+   * flagged as queued on a store that never drains
+   * @internal
    */
   public enqueueDirty(material: BaseMaterial3D): void {
     if (!this.data || material._storeQueued) return;
@@ -104,9 +102,11 @@ export class MaterialDataStoreBuffer implements MaterialUploadQueue {
   }
 
   /**
-   * Gives the material a row, which it keeps as {@link BaseMaterial3D#materialIndex | materialIndex}, and queues its
-   * data for the next `update`; does nothing for a material that has one here. Places it at once, since callers write
-   * its row into mesh rows in the same walk; another store's place is handed back, as in `GeometryDataStoreBuffer.set`
+   * Gives the material a row in the store and queues its data for the next upload
+   *
+   * The row's index is in {@link BaseMaterial3D#materialIndex | materialIndex} when the call returns, so your `update`
+   * can write it into its own data straight away. Calling it again for a material that has a row here does nothing. A
+   * material has a row in one store at a time, so this takes it out of another renderer's store.
    * @param material - The material to hold.
    */
   public register(material: BaseMaterial3D): void {
@@ -121,10 +121,9 @@ export class MaterialDataStoreBuffer implements MaterialUploadQueue {
   }
 
   /**
-   * Frees the material's row and takes the material out of this store, so `update` skips one that waits in its queue;
-   * reads the material's data for the row's length, so call it before the data is dropped, and once the store is
-   * destroyed it only resets the row
-   * @param material - The material to let go.
+   * Reads the material's data for the row's length, so call it before the data is dropped; once the store is
+   * destroyed it only resets the row. Clears `_uploadQueue`, so `update` skips the material if it's still queued
+   * @internal
    */
   public remove(material: BaseMaterial3D): void {
     const index = material.materialIndex;
@@ -143,10 +142,8 @@ export class MaterialDataStoreBuffer implements MaterialUploadQueue {
   }
 
   /**
-   * The material's row as a uniform range, which a draw of that one material binds. Cached on the material, and
-   * replaced once growth or a re-registration moves its row
-   * @param material - A material this store holds.
-   * @returns The row's range of the store's uniform buffer.
+   * Cached on the material, and replaced once growth or a re-registration moves its row
+   * @internal
    */
   public uniformResource(material: BaseMaterial3D): BufferResource {
     const buffer = (this._buffer ??= new Buffer3D({
@@ -170,9 +167,9 @@ export class MaterialDataStoreBuffer implements MaterialUploadQueue {
   }
 
   /**
-   * Copies the queued rows into `data` and uploads them; each view calls it before it draws. Resets the count before
-   * the drain, so a throw can't leave it counting nulled entries; skips a material whose `_uploadQueue` is no longer
-   * this store
+   * Resets the count before the drain, so a throw can't leave it counting nulled entries; skips a
+   * material whose `_uploadQueue` is no longer this store
+   * @internal
    */
   public update(): void {
     const queue = this._dirtyQueue;
@@ -239,7 +236,7 @@ export class MaterialDataStoreBuffer implements MaterialUploadQueue {
     }
   }
 
-  /** Frees the texture and the buffer, and the ones growth retired */
+  /** @internal */
   public destroy(): void {
     if (!this.data) return;
 

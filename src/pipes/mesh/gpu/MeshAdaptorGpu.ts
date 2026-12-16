@@ -22,7 +22,7 @@ import { EMPTY_BUFFER_RESOURCE } from './emptyBufferResource';
 const NO_OVERRIDES = new ShaderOverrides({});
 
 /**
- * The WebGPU half of a view's mesh pipe, which draws its batches; `MeshPipe.update` makes it
+ * The WebGPU adaptor of a view's mesh pipe, which draws its batches; `MeshPipe.update` makes it
  * @internal
  */
 export class MeshAdaptorGpu implements MeshAdaptor {

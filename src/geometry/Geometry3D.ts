@@ -485,11 +485,10 @@ export class Geometry3D extends Geometry {
   public readonly users = new Set<GeometryUser>();
 
   /**
-   * The mesh pipe's shortcut: the meshes drawing this geometry, which hear its GPU data go as `users` do
-   *
-   * It is apart from `users` only for speed. A mesh keeps its place here in `_geometryMeshIndex`, so it joins and
-   * leaves without a search, which one field allows because a mesh has one geometry. Other pipes join `users`.
-   * Batch slots aren't listed.
+   * The meshes drawing this geometry, which hear its GPU data go as `users` do; the mesh pipe keeps them apart from
+   * `users` only for speed. A mesh keeps its place here in `_geometryMeshIndex`, so it joins and leaves without a
+   * search. One index field is enough because a mesh has one geometry. Other pipes join `users`, and batch slots
+   * aren't listed.
    * @internal
    */
   public readonly _meshUsers = new UnstableList<Mesh3D>('_geometryMeshIndex');
@@ -793,7 +792,7 @@ export class Geometry3D extends Geometry {
     this._bvh = null;
     // oxlint-disable-next-line pixijs-3d/destroy-release -- a mesh still using the destroyed geometry removes itself from this list when it detaches or swaps geometry, and clear() resets its index so that remove is a no-op
     this._meshUsers.clear();
-    // oxlint-disable-next-line pixijs-3d/destroy-release -- a pipe still drawing the destroyed geometry leaves this set in its own unload, so the set stays and that delete is a no-op
+    // oxlint-disable-next-line pixijs-3d/destroy-release -- clear() keeps the set: a pipe still drawing the destroyed geometry calls users.delete in its own unload, which then does nothing
     this.users.clear();
     this._destroyed = true;
 

@@ -51,8 +51,8 @@ export interface ShadedRenderPassOptions extends RenderPassOptions {
  */
 export class ShadedRenderPass extends RenderPass {
   /**
-   * Unique among passes and shadow cascades, assigned at construction; pipes receive it as
-   * {@link PipeDrawOptions#passUid | passUid}
+   * Shares its counter with `CascadeSlot.uid`, so no pass and cascade get the same `passUid`
+   * @internal
    */
   public readonly uid: number = uid('passUid');
 
@@ -92,7 +92,7 @@ export class ShadedRenderPass extends RenderPass {
    * Skips the frame when no pipe of the view has draws in this pass, as each one's
    * {@link DrawPipe#hasDraws | hasDraws} answers
    *
-   * For the view's meshes membership decides, not visibility: a pass whose meshes are all hidden
+   * For the view's meshes, membership decides, not visibility: a pass whose meshes are all hidden
    * still runs and draws nothing.
    * @param session - The current frame's render session
    * @returns Whether the pass should run this frame
@@ -117,7 +117,7 @@ export class ShadedRenderPass extends RenderPass {
   }
 
   /**
-   * Draws this pass's meshes from its camera
+   * Calls {@link DrawPipe#draw | draw} on every pipe whose modes include `SHADED`, with this pass's camera
    *
    * Points the camera's light tiles at the viewport this pass draws, which can be a target of a
    * subclass's own rather than the camera's. On WebGPU every draw of a frame reads the camera's
@@ -141,7 +141,10 @@ export class ShadedRenderPass extends RenderPass {
     for (let i = 0; i < pipes.length; i++) pipes[i].draw(options, session);
   }
 
-  /** Tells the pipes it prepared to drop what they keep for this pass, such as the mesh pipe's culls */
+  /**
+   * Calls {@link DrawPipe#releasePass | releasePass} on each pipe this pass prepared, so the pipe drops what it keeps
+   * for this pass, such as the mesh pipe's culls
+   */
   public override destroy(): void {
     this._shadedPipes?.forEach((pipe) => pipe.releasePass?.(this.uid));
     this._shadedPipes = null;

@@ -59,8 +59,9 @@ const bladeMaterial = new Material3D({
   roughness: 0.8,
 });
 
-// The field is a square centred on the origin. castShadow is fixed at construction, since every shadow cascade draws
-// the whole field again; the grass also takes the shadows of the meshes over it, as its material does.
+// The field is a square centred on the origin. castShadow is fixed at construction, since the view reads which passes
+// a pipe draws in only once. Every shadow cascade draws the whole field again. The grass also takes the shadows of the
+// meshes over it, as its material does.
 const grass = new GrassPipe({
   material: bladeMaterial,
   size: FIELD_SIZE,

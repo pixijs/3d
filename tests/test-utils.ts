@@ -246,7 +246,7 @@ export function defineSceneTests(name: string, scene: TestScene): void {
 
 /**
  * The WebGPU cull result the view's mesh pipe keeps for `pass` and `batch`, by the pass's `uid`. The pass is a
- * forward pass, or a shadow cascade: `light._gpuShadowData.cascades[c]`. `undefined` on WebGL, which keeps none
+ * `ShadedRenderPass` or a shadow cascade: `light._gpuShadowData.cascades[c]`. `undefined` on WebGL, which keeps none
  */
 export function cullResultFor(view3d: View3D, pass: object | undefined, batch: Mesh3DBatch): CullResult | undefined {
   const passUid = (pass as ShadedRenderPass | CascadeSlot | undefined)?.uid;

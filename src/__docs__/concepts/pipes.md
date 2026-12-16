@@ -18,11 +18,11 @@ const view3d = new View3D({ pipes: [grass] });
 
 A view takes its pipes only when you make it.
 
-## Three steps
+## Three ways to write the shader
 
-A pipe brings its own geometry and its own shader, and draws with pixi's `renderer.encoder`. How much of that shader the engine writes for you is a choice of three steps:
+A pipe brings its own geometry and its own shader, and draws with pixi's `renderer.encoder`. How much of that shader the engine writes for you is your choice, one of three ways:
 
-| Step            | What you call              | What the engine adds                                                                                                                     | Use it for                                                                                                      |
+| Way             | What you call              | What the engine adds                                                                                                                     | Use it for                                                                                                      |
 | --------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Raw             | Nothing: any pixi `Shader` | Nothing. Your shader declares everything it reads, the camera included                                                                   | A shader you already have                                                                                       |
 | View shader     | `compileViewShader`        | The view's `global` and `camera` bind groups, which your code reads without declaring                                                    | Unlit drawing in the scene, such as a ground grid or helper lines                                               |
@@ -32,7 +32,7 @@ Both calls are on `renderer.material3d`, on WebGPU and on WebGL, and their refer
 
 ### Raw
 
-Bind the pass's camera rather than copying its matrix into uniforms of your own. On WebGPU a frame's draws all run after its last uniform write, so a copied matrix draws every camera from the last one written.
+Bind the pass's camera rather than copying its matrix into uniforms of your own. On WebGPU a frame's draws all run after its last uniform write, so a matrix you copy holds only the last camera written, and every pass draws from that camera.
 
 ```ts
 class MyPipe implements DrawPipe {
@@ -71,7 +71,7 @@ function drawGrid(options: PipeDrawOptions, session: RenderSession): void {
 
 ### Material shader
 
-Your bit's `vertex.fetch` code sets where each vertex is, and {@link MaterialShaderInputs} names the attributes your geometry carries; the engine's vertex stage does the rest. Calls that compile the same bits get the same shader, and each call works those bits out again, so keep the shader per pass. Drop it in your pipe's {@link DrawPipe#onShaderSettingsChanged | onShaderSettingsChanged}, which the view calls when its fog, lights or shadows change, and when the material's shader changes, which the material tells you as a {@link MaterialUser}. Materials of one kind share a shader, so before each draw `bindMaterial` binds yours and you set the other groups again.
+Your bit's `vertex.fetch` code sets where each vertex is, and {@link MaterialShaderInputs} names the attributes your geometry carries; the engine's vertex stage does the rest. Calls that compile the same bits get the same shader, and each call works those bits out again, so keep the shader per pass. Drop it in your pipe's {@link DrawPipe#onShaderSettingsChanged | onShaderSettingsChanged}, which the view calls when its fog, lights or shadows change. Drop it too when the material's shader changes; the material tells you through {@link MaterialUser}. Materials of one kind share a shader, so before each draw `bindMaterial` binds yours and you set the other groups again.
 
 ```ts
 import type { Shader } from 'pixi.js';
@@ -146,7 +146,7 @@ A caster seen from both sides, as a grass blade is, needs culling off in the sha
 
 ## Passes of your own
 
-A pipe that needs a pass the view doesn't have, such as one that samples scene outputs or draws into a target of its own, lists it in {@link DrawPipe#passes | passes}. The view reads the list once, when it is made, and adds each {@link Pass3D} to its graph before its own {@link View3D#passes | passes}, once even if two pipes share it. They stay out of `view.passes`, so replacing that list keeps them, and the graph builds them as it builds the view's own. A {@link ShadedRenderPass} with a name of its own draws the pipes whose `hasDraws` answers for its bit, and any material that joins that name.
+A pipe that needs a pass the view doesn't have, such as one that samples scene outputs or draws into a target of its own, lists it in {@link DrawPipe#passes | passes}. The view reads the list once, when it is made, and adds each {@link Pass3D} to its graph before its own {@link View3D#passes | passes}, once even if two pipes share it. They stay out of `view.passes`, so replacing that list keeps them, and the graph builds them as it builds the view's own. A {@link ShadedRenderPass} with a name of its own draws the pipes whose `hasDraws` returns true for its bit, and every mesh whose material joins that name.
 
 ```ts
 class LightingPass extends Pass3D {
@@ -225,18 +225,38 @@ On WebGPU a pipe can run its own compute pass each frame, on the device pixi alr
 - Work done once a frame, such as moving particles, goes in {@link DrawPipe#update | update}, which runs before any pass.
 - Work that depends on the camera, such as culling, goes in {@link DrawPipe#prepare | prepare}, which runs before each pass binds its target. It runs once per shaded pass and once per shadow cascade, each with its own {@link PipeDrawOptions#passUid | passUid}, so keep what you work out per pass by that id.
 - Encode the pass on a command encoder of your own and submit it straight away. Pixi records the frame's draws on one encoder and submits it at the end of the frame. WebGPU runs submitted work in order, so your compute pass finishes before every draw of the frame, even draws pixi recorded before it.
-- So each pass writes buffers of its own. If two passes share one output buffer, every draw reads the last pass's result.
+- Give each pass buffers of its own to write. If two passes share one output buffer, every draw reads the last pass's result.
 - Free a pass's buffers in {@link DrawPipe#releasePass | releasePass}, which a pass calls with its `passUid` when it goes: when the view rebuilds its graph or unloads, or when a light that casts shadows leaves the view or asks for fewer cascades.
 - Call a changed pixi `Buffer`'s `update()` before you submit. It uploads at once if the buffer has a GPU copy, so the pass reads the new data. `renderer.buffer.getGPUBuffer` makes that copy, which is also how your bind group gets the buffer.
+- [The renderer's garbage collector](./resources.md#the-renderers-garbage-collector) frees a `Buffer`'s GPU copy once nothing has used it for a minute, such as while the view is hidden, and `getGPUBuffer` then makes a new one. A bind group you made once would bind the freed copy, so get each buffer from `getGPUBuffer` every frame and make the bind group again when one differs, as {@link GrassPipe} does.
 
 ```ts
 import { RendererType } from 'pixi.js';
 import type { WebGPURenderer } from 'pixi.js';
 
+let moveBindGroup: GPUBindGroup | null = null;
+let boundParams: GPUBuffer | null = null;
+let boundParticles: GPUBuffer | null = null;
+
 function moveSwarm(session: RenderSession): void {
   if (session.renderer.type !== RendererType.WEBGPU) return;
 
-  const device = (session.renderer as WebGPURenderer).gpu.device;
+  const renderer = session.renderer as WebGPURenderer;
+  const device = renderer.gpu.device;
+  const params = renderer.buffer.getGPUBuffer(swarmParams);
+  const particles = renderer.buffer.getGPUBuffer(swarmParticles);
+
+  if (params !== boundParams || particles !== boundParticles) {
+    boundParams = params;
+    boundParticles = particles;
+    moveBindGroup = device.createBindGroup({
+      layout: movePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: params } },
+        { binding: 1, resource: { buffer: particles } },
+      ],
+    });
+  }
 
   swarmParams.update();
 

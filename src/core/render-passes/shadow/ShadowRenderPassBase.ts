@@ -188,8 +188,8 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
   }
 
   /**
-   * Frees the cascades from `first` up: their camera buffers, which pixi's GC skips on WebGPU, and, through
-   * `releasePass` on the view's pipes, what each pipe keeps for them, such as the mesh pipe's cull
+   * Frees the cascades from `first` up, with their camera buffers, which pixi's GC skips on WebGPU. Each pipe of the
+   * view hears `releasePass` for them, so it frees what it keeps, such as the mesh pipe's cull
    */
   private _releaseShadowCascades(data: ShadowData, first: number): void {
     const cascades = data.cascades;

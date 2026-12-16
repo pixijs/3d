@@ -73,12 +73,10 @@ export interface PipeDrawOptions {
  *
  * Every call brings the pass's camera, as {@link PipeDrawOptions#cameraData}. Bind its
  * {@link CameraData#bindGroup | bindGroup} in your shader rather than copying a matrix into
- * uniforms of your own. On WebGPU a frame's draws all run after its last uniform write, so a
- * copied matrix draws every camera, and every shadow cascade, from the last one written.
- * `renderer.material3d`'s `compileViewShader` compiles a
- * shader that reads the camera without declaring it, and its
- * `compilePassShader` draws a material on
- * vertices of your own.
+ * uniforms of your own. On WebGPU a frame's draws all run after its last uniform write, so a copied matrix holds only
+ * the last camera written, and every pass and shadow cascade draws from that camera.
+ * `renderer.material3d.compileViewShader` compiles a shader that reads the camera without declaring it, and
+ * `renderer.material3d.compilePassShader` compiles a shader that draws a material on vertices of your own.
  * @example
  * ```ts
  * class MyPipe implements DrawPipe {
@@ -109,7 +107,7 @@ export interface DrawPipe {
    * Passes the pipe brings, such as one that samples scene outputs or draws into a target of its
    * own, which the view adds to its graph before its {@link View3D#passes | passes}
    *
-   * The view reads the list once, when it is made, and adds an instance two pipes share once. The
+   * The view reads the list once, when it is made, and adds each instance once, even when two pipes share it. The
    * graph builds them as it builds the view's own, and they stay out of `view.passes`, so
    * replacing that list keeps them.
    */
@@ -142,8 +140,8 @@ export interface DrawPipe {
    * {@link DrawPipe#update | update}, and again on the first render after its
    * {@link View3D#unload | unload}, which may be another renderer's.
    *
-   * A pipe with `init` draws in one view: a second view that draws it throws. A pipe without it
-   * may serve several.
+   * A pipe with `init` draws in one view: rendering a second view with it throws until you destroy the first view,
+   * not just unload it. A pipe without `init` may serve several views.
    * @param {WebGLRenderer | WebGPURenderer} renderer - The renderer drawing the view.
    * @param {View3D} view3d - The view the pipe draws in.
    */
@@ -186,8 +184,6 @@ export interface DrawPipe {
    *
    * Only a directional light's shadow fit asks, with {@link RenderPassBit.SHADOW}. A pipe that
    * casts no shadows leaves it out.
-   *
-   * TODO: goes with shadow auto-fit, its one caller, https://github.com/pixijs/3d/issues/90
    * @param {number} passBit - The pass's bit.
    */
   renderableCount?(passBit: number): number;
@@ -197,16 +193,15 @@ export interface DrawPipe {
    *
    * Only a directional light's shadow fit asks, with {@link RenderPassBit.SHADOW}, so its shadow
    * map covers the pipe's casters. A pipe that casts no shadows leaves it out.
-   *
-   * TODO: goes with shadow auto-fit, its one caller, https://github.com/pixijs/3d/issues/90
    * @param {number} passBit - The pass's bit.
    * @param {Box} out - The box to grow.
    */
   renderableBounds?(passBit: number, out: Box): void;
 
   /**
-   * Called when something the engine shares with every draw was re-created, such as a store
-   * that grew; a pipe that bakes engine resources into draw data it keeps rebuilds that data
+   * Called when the engine re-creates something every draw shares, such as a store that grew
+   *
+   * A pipe that keeps draw data built from engine resources rebuilds that data here.
    */
   invalidateDrawCaches?(): void;
 
