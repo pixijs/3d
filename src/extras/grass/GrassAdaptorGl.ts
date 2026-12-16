@@ -16,9 +16,7 @@ const drawOptions: Parameters<GlEncoderSystem['draw']>[0] = {
 };
 
 /**
- * `GrassPipe` on WebGL, which has no compute and no indirect draw: it culls the patches and thins far ones on the CPU
- * before each draw, writes the surviving chunks into one small texture and draws them instanced. WebGL draws at once,
- * so the one texture and the eye uniform, rewritten per draw, serve every camera
+ * WebGL runs each draw as it's issued, so one texture and one eye uniform, rewritten per draw, serve every camera
  * @internal
  */
 export class GrassAdaptorGl {

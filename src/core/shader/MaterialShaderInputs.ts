@@ -3,7 +3,7 @@ import type { VertexFormat } from 'pixi.js';
 import type { ShaderBit } from './ShaderBit';
 
 /**
- * What a pipe's draw gives a material's shader, as a mesh gives its own
+ * What a pipe's draw gives a material's shader, the same things a mesh gives the shader it draws with
  *
  * The first five name the standard attributes the pipe's geometry carries. The engine's own bits
  * then declare and read each one, so the pipe's vertex stage leaves it alone. A pipe that works a

@@ -247,12 +247,11 @@ function assertStageBindingBudget(
 /**
  * The 3D shader compiler of a WebGPU renderer, reached as `renderer.material3d`
  *
- * It builds the shaders the engine draws with. Its methods are yours to call for a
- * {@link DrawPipe}: {@link MaterialSystemGpu#compileViewShader | compileViewShader} compiles a
- * shader of your own that draws in a {@link View3D}, and
- * {@link MaterialSystemGpu#compilePassShader | compilePassShader} draws a material from
- * vertices your own code fetches, bound by {@link MaterialSystemGpu#bindMaterial | bindMaterial}. A
- * WebGL renderer has {@link MaterialSystemGl} under the same name, with the same methods.
+ * It builds the shaders the engine draws with. Its methods are yours to call for a {@link DrawPipe}:
+ * {@link MaterialSystemGpu#compileViewShader | compileViewShader} compiles a shader of your own that draws in a
+ * {@link View3D}, {@link MaterialSystemGpu#compilePassShader | compilePassShader} compiles a shader that draws a
+ * material on vertices your own code fetches, and {@link MaterialSystemGpu#bindMaterial | bindMaterial} binds that
+ * material before each draw. A WebGL renderer has {@link MaterialSystemGl} under the same name, with the same methods.
  * @category rendering
  * @advanced
  */
@@ -280,8 +279,8 @@ export class MaterialSystemGpu {
 
   /**
    * Every material's data, which each view uploads and binds as `uMaterialStorage` in its global group before it draws;
-   * see {@link MaterialDataStoreBuffer}. Made the first time it is read, which needs the limits it aligns to, and kept
-   * across a device restore, since materials hold rows in it
+   * see {@link MaterialDataStoreBuffer}. Made on first read, since it needs the renderer's limits, and kept across a
+   * device restore, since materials hold rows in it
    * @advanced
    */
   public get materialStoreBuffer(): MaterialDataStoreBuffer {
@@ -365,7 +364,7 @@ export class MaterialSystemGpu {
    * pass's outputs. The same bit declares its attributes, and its own values in a bind group
    * named `pipe`.
    *
-   * A material whose bits read instance data throws here, since only the mesh pipe reads it. So
+   * A material whose bits read instance data throws here, since only the mesh pipe supplies instance data. So
    * does a pass that draws the material with a shader of its own that has no template, unless the
    * pass has a `level`.
    *
@@ -376,26 +375,24 @@ export class MaterialSystemGpu {
    * before each draw {@link MaterialSystemGpu#bindMaterial | bindMaterial} binds the material; then
    * set `shader.groups[0]` to {@link RenderSession#globalBindGroup}, `shader.groups[1]` to the
    * camera's {@link CameraData#bindGroup | bindGroup} and `shader.groups[2]` to your `pipe` group,
-   * and draw at once.
+   * and draw straight away.
    *
    * `options.inputs` names the standard attributes your geometry carries, such as `aNormal` and
    * `aUV`. The engine's bits declare and read each one, as they do for a mesh, so your bit lists
    * only the attributes its own code reads. See {@link MaterialShaderInputs}. `options.form` picks
    * whether a draw draws one material or many; see {@link MaterialShaderForm}.
    *
-   * The fetch sets `position`, `normal`, `tangent`, `uv` and `modelMatrix`, which start at the
-   * origin, +Z, zero, zero and identity, and for the merged form `vMaterialIndex`, which starts
-   * at 0. It reads the instance and vertex number as `instanceIndex` and `vertexIndex` in WGSL,
+   * The fetch sets these locals, which start as follows: `position` at the origin, `normal` at +Z, `tangent` and `uv`
+   * at zero, `modelMatrix` at identity and, for the merged form, `vMaterialIndex` at 0. It reads the instance and
+   * vertex number as `instanceIndex` and `vertexIndex` in WGSL,
    * `gl_InstanceID` and `gl_VertexID` in GLSL. Later slots see its locals, and the
    * `afterTransform` slot may overwrite `worldNormal`.
    *
-   * On WebGPU a bit's `fragment.fetch` runs first in the fragment stage and may write `input`: a
-   * varying such as `input.vPosition`, `input.vNormal` or `input.vUV`, or `input.position` and
-   * `input.frontFacing`. A pipe that works those out for each pixel, as one that shades a
-   * full-screen pass from an id texture does, writes them there, and the material's bits read
-   * them as they read a mesh's. A texture still picks its mip from the screen derivatives of the UV
-   * the fetch wrote, and a varying the fetch leaves alone keeps the vertex stage's value. WebGL has
-   * no such slot.
+   * On WebGPU a bit's `fragment.fetch` runs first in the fragment stage and may write any field of
+   * `input`, such as `input.vNormal` or `input.frontFacing`, before the material's bits read it. A
+   * varying the fetch leaves alone keeps the vertex stage's value. A texture's mip follows how fast
+   * the UV the fetch wrote changes between pixels, so pixels along a jump in that UV sample a
+   * blurrier mip. WebGL has no such slot, so there the material shades the vertex stage's values.
    * @example
    * ```ts
    * const groundBit: ShaderBit = {
@@ -482,8 +479,10 @@ export class MaterialSystemGpu {
   }
 
   /**
-   * Binds the material a direct shader from {@link MaterialSystemGpu#compilePassShader | compilePassShader}
-   * draws; call it before each draw, since materials of one kind share a shader
+   * Sets the material's bind group on a direct-form shader from
+   * {@link MaterialSystemGpu#compilePassShader | compilePassShader}
+   *
+   * Call it before each draw, since materials of one kind share a shader.
    * @param shader - The shader `compilePassShader` returned
    * @param material - The material to draw
    */
@@ -501,12 +500,9 @@ export class MaterialSystemGpu {
   }
 
   /**
-   * Lists the pipe's bits first, which bring its stores, its fetch and, for a mesh, its position, morph and skinning,
-   * then the descriptor's. Every bit added here joins the key. A shader whose bits read the material gets its layout
-   * bit. The bit's name and the form join the key, so the material is checked only when the shader compiles. The pipe's
-   * plugins run after the material's and before the defaults, and don't join the key: the mesh pipe's instance reader,
-   * the only one, changes nothing for bits that read no instance data, and a shader whose bits do keys on the layout.
-   * Names the program by the key, so the browser's warning about the failed pipeline lists the bits
+   * Every bit added here, the layout bit's name and the form join the key, so a material is checked only at
+   * compile. Plugins don't: the only one, the mesh pipe's instance reader, changes only shaders keyed on the instance
+   * layout. Names the program by the key, so the browser's warning about the failed pipeline lists the bits
    * @internal
    */
   public compileShader(
@@ -588,13 +584,10 @@ export class MaterialSystemGpu {
   }
 
   /**
-   * The material's descriptor for the pass: the material's or the pass's own shader as it is when it has a template,
-   * else the material's bits around that shader's. Bits share slots and run in list order, so the order is
-   * load-bearing: normals, billboard, the geometry's bits, the material's bits, fog, tone mapping, then the pass's
-   * output bits. A pass's `level` then drops the bits above it, apart from the template's own. The pass's shader
-   * bits and the entry's `extraBits` go after, and are never dropped. `inputs` picks the bits that read
-   * the drawing pipe's attributes; an attribute it leaves out gets no bit, since the pipe's own vertex
-   * stage sets that local. Throws for an own shader with no template at no `level`, the one case it can't build
+   * Bits share slots and run in list order, here and in `MaterialSystemGl`: normals, billboard, the geometry's bits,
+   * the material's bits, fog, tone mapping and the pass's output bits, all of which a `level` filters, then the pass's
+   * shader bits and `extraBits`, which no `level` drops. An attribute `inputs` leaves out gets no bit, since the
+   * drawing pipe's own fetch sets it
    * @returns The own shader, or `scratchDescriptor`, which the next call overwrites
    */
   private _buildPassDescriptor(

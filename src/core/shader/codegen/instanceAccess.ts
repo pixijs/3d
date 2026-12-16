@@ -56,8 +56,8 @@ function collectStageReads(
 }
 
 /**
- * Throws for a bit that reads instance data in a shader compiled for a pipe from outside, which has no instance
- * reader: only the mesh pipe passes one
+ * Throws for a bit that reads instance data in a shader compiled for any pipe but the mesh pipe; only the mesh pipe
+ * passes an instance reader
  * @internal
  */
 export function assertNoInstanceReads(bits: readonly ShaderBit[]): void {
@@ -65,7 +65,7 @@ export function assertNoInstanceReads(bits: readonly ShaderBit[]): void {
   if (!reader) return;
 
   throw new Error(
-    `[instanceData] Bit "${reader.name}" reads instance data, but only the mesh pipe reads it. ` +
+    `[instanceData] Bit "${reader.name}" reads instance data, which only the mesh pipe provides. ` +
       `Draw it as a BatchedMesh3D slot and declare the fields in the batch's instanceData option.`,
   );
 }

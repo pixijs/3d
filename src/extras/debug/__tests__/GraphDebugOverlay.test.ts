@@ -735,7 +735,7 @@ function snapshotWithDrawnInstances(drawnInstanceCount: number): GraphDebugSnaps
 }
 
 const SNAPSHOT: GraphDebugSnapshot = {
-  version: 4,
+  version: 5,
   captureId: 3,
   graph: {
     passes: [

@@ -51,7 +51,7 @@ describe('RenderGraphDebugger', () => {
     const snapshot = debug.capture((geometry) => capturedGeometries.push(geometry))!;
 
     expect(snapshot.captureId).toBe(1);
-    expect(snapshot.version).toBe(4);
+    expect(snapshot.version).toBe(5);
     expect(snapshot.graph.passes[0].sceneWorkload).toBe('shaded');
     expect(snapshot.graph.passes[0].description).toBe('Draws the fixture scene workload.');
 

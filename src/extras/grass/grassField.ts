@@ -3,7 +3,7 @@ import { Geometry } from 'pixi.js';
 /** The side of a patch the field aims for, in metres; the field's size rounds it so patches tile exactly */
 const TARGET_PATCH_SIZE = 4;
 
-/** A patch is cut into at most this many chunks, the steps a far patch thins its blade count in */
+/** A patch is cut into at most this many chunks; a far patch drops its blades a chunk at a time */
 const MAX_CHUNKS_PER_PATCH = 32;
 
 /** Height bands along a blade; each band is two triangles */
