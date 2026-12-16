@@ -2,6 +2,9 @@ import { MAX_LIGHTS } from '../lightLimits';
 import { LIGHT_DEPTH_BINS, LIGHT_TILES_X, LIGHT_TILES_Y } from '../LightTiles';
 import type { ShaderBit } from './ShaderBit';
 
+/** Scale and offset that take a fragment's NDC, -1 to 1, onto the tile grid `binLightTiles` bins lights into */
+const TILE_HALF = `${LIGHT_TILES_X / 2}, ${LIGHT_TILES_Y / 2}`;
+
 /** Unpacks a light in `LightDataList`'s layout; the include guard lets two lighting bits share a shader */
 const GL_GET_LIGHT_HELPER = /*glsl*/ `
 #ifndef PIXIJS_3D_GET_LIGHT_DEFINED
@@ -181,8 +184,9 @@ export function createLightingBit(opts: CreateLightingBitOptions): ShaderBit {
 ${opts.preLighting?.gpu ?? ''}
 {{fragmentLobePreLighting}}
 
+  let lightClip = camera.uViewProjectionMatrix * vec4<f32>(input.vPosition, 1.0);
   let lightTile = clamp(
-    vec2<i32>(input.position.xy * camera.uLightTileTransform.xy + camera.uLightTileTransform.zw),
+    vec2<i32>(lightClip.xy / lightClip.w * vec2<f32>(${TILE_HALF}) + vec2<f32>(${TILE_HALF})),
     vec2<i32>(0),
     vec2<i32>(${LIGHT_TILES_X - 1}, ${LIGHT_TILES_Y - 1})
   );
@@ -258,8 +262,9 @@ ${opts.postLighting?.gpu ?? ''}
 ${opts.preLighting?.gl ?? ''}
 {{lobePreLighting}}
 
+  vec4 lightClip = uViewProjectionMatrix * vec4(vPosition, 1.0);
   ivec2 lightTile = clamp(
-    ivec2(gl_FragCoord.xy * uLightTileTransform.xy + uLightTileTransform.zw),
+    ivec2(lightClip.xy / lightClip.w * vec2(${TILE_HALF}) + vec2(${TILE_HALF})),
     ivec2(0),
     ivec2(${LIGHT_TILES_X - 1}, ${LIGHT_TILES_Y - 1})
   );

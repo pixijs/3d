@@ -183,7 +183,6 @@ export class CameraData {
       uPreviousViewProjectionMatrix: { value: this.previousViewProjection, type: 'mat4x4<f32>' },
       uViewportUVScale: { value: this.viewportUvScale, type: 'vec2<f32>' },
       uFrameSize: { value: this.frameSize, type: 'vec2<f32>' },
-      uLightTileTransform: { value: this.lightTiles.tileTransform, type: 'vec4<f32>' },
       uLightTiles: { value: this.lightTiles.masks, type: 'vec4<i32>', size: LIGHT_TILE_LANES },
       uLightDepthMasks: { value: this.lightTiles.depthMasks, type: 'vec4<i32>', size: LIGHT_DEPTH_LANES },
       uLightDepthPlane: { value: this.lightTiles.depthPlane, type: 'vec4<f32>' },
@@ -229,13 +228,6 @@ export class CameraData {
   public setViewportUvScale(x: number, y: number): this {
     this.viewportUvScale.set(x, y);
     this.uniformGroup.update();
-
-    return this;
-  }
-
-  /** @internal */
-  public setViewport(rect: ReadonlyRect, topDown = false): this {
-    if (this.lightTiles.setViewport(rect, topDown)) this.uniformGroup.update();
 
     return this;
   }

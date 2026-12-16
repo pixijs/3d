@@ -1,7 +1,7 @@
 import type { Matrix4 } from '../math/matrix/Matrix4';
 import type { TypedFixedArray } from '../math/utils/misc';
 import { FLOATS_PER_LIGHT } from './lightLimits';
-import type { ReadonlyRect, RenderSession } from './render-passes/RenderSession';
+import type { RenderSession } from './render-passes/RenderSession';
 
 /** @internal */
 export const LIGHT_TILES_X = 16;
@@ -43,7 +43,8 @@ function writeGridPlanes(e: TypedFixedArray<16>, axis: number, lines: number, of
  * Bins lights into screen tiles and depth intervals; light `i` is bit `i`, so `MAX_LIGHTS` in `lightLimits.ts` stops at 32
  *
  * Tests every grid line, as a sphere crossing the camera plane breaks their order, and pads bins for float32 rounding.
- * @param out - Receives the tile masks, tile `(x, y)` at `y * LIGHT_TILES_X + x`.
+ * @param out - Receives the tile masks, tile `(x, y)` at `y * LIGHT_TILES_X + x`; `createLightingBit` finds a
+ *   fragment's tile on the same grid.
  * @param lightData - The packed lights.
  * @param lightCount - How many lights are packed.
  * @param viewProjection - The view-projection the draws use, with the target's Y flip.
@@ -164,7 +165,6 @@ export class LightTiles {
   public readonly masks = new Int32Array(LIGHT_TILE_LANES * 4).fill(-1);
   public readonly depthMasks = new Int32Array(LIGHT_DEPTH_LANES * 4).fill(-1);
   public readonly depthPlane = new Float32Array(4);
-  public readonly tileTransform = new Float32Array(4);
 
   private _session: RenderSession | null = null;
 
@@ -174,22 +174,6 @@ export class LightTiles {
 
     const lights = session.view3d._lightDataList;
     binLightTiles(this.masks, lights.data, lights.count, viewProjection, view, this.depthMasks, this.depthPlane);
-
-    return true;
-  }
-
-  public setViewport(rect: ReadonlyRect, topDown: boolean): boolean {
-    const t = this.tileTransform;
-    const scaleX = Math.fround(LIGHT_TILES_X / rect.width);
-    const scaleY = Math.fround((topDown ? -LIGHT_TILES_Y : LIGHT_TILES_Y) / rect.height);
-    const offsetX = Math.fround(-rect.x * scaleX);
-    const offsetY = Math.fround((topDown ? LIGHT_TILES_Y : 0) - rect.y * scaleY);
-
-    if (t[0] === scaleX && t[1] === scaleY && t[2] === offsetX && t[3] === offsetY) return false;
-    t[0] = scaleX;
-    t[1] = scaleY;
-    t[2] = offsetX;
-    t[3] = offsetY;
 
     return true;
   }
