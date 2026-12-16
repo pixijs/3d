@@ -119,7 +119,7 @@ ghost.destroy(); // when done; the shared textures stay alive
 ```
 
 - Options merge one level deep: a group you pass keeps the fields you leave out, and a group the material lacks (`clearcoat: {}`) adds the feature. `descriptor` is replaced whole.
-- `extraBits` adds to the material's own `extraBits`. A new bit's `material.data` fields start at 0 and its texture slots hold `Texture.WHITE`: set them on the copy.
+- `extraBits` adds to the material's own `extraBits`. A new bit's `material.data` fields start at 0 and its texture slots start white, so set them on the copy.
 - Textures are shared, not copied. `label`, `colorSpace`, `state` changes and passes joined with `enablePass` come across. Colours read back as 8-bit hex.
 - A copy with the same bits and UV sets compiles no new shader. One copy can serve many meshes; destroy the copies you make.
 - To give one loaded model copies of all its materials, assign `model.materials` ([models-and-animation](models-and-animation.md)).
