@@ -1,11 +1,11 @@
 /**
- * The pipe this example teaches: balls drawn as flat discs, which a fragment fetch shades as spheres
+ * The pipe this example teaches: balls drawn as flat discs, which a material shades as spheres
  *
  * Each ball is one disc turned to face the camera. The pipe draws the discs with a material's own shader, from
  * `renderer.material3d.compilePassShader`, and its bits add two pieces of code to that shader. The vertex `fetch`
- * builds the disc. The fragment `fetch` runs first at every pixel and writes `input.vNormal` and `input.vPosition`,
- * the normal and the world position that the material's code reads, so they are those of the sphere the disc stands
- * for. The material then lights the pixel and looks up its shadow as it does for a mesh.
+ * builds the disc. The fragment `fetch` runs first at every pixel. It writes the point on the ball that shows there
+ * into `input.vPosition`, and the normal at that point into `input.vNormal`. The material then reads both, lights the
+ * pixel and looks up its shadow as it does for a mesh.
  *
  * Only WebGPU has a fragment `fetch`, so on WebGL the discs stay flat. The fetch writes no depth: a pixel keeps the
  * disc's depth, so two balls that overlapped would meet along a straight line. Balls that only touch draw right.
@@ -21,9 +21,9 @@ export interface BallPipeOptions {
   centers: Float32Array;
   /** The radius every ball shares, in world units */
   radius: number;
-  /** The material that shades the balls, as it would a mesh */
+  /** The material that shades the balls. The discs carry no UVs, so a texture on it draws as one flat colour */
   material: BaseMaterial3D;
-  /** Whether the shaders start with the fragment fetch; pass `false` on WebGL, which has none */
+  /** Whether the shaders have the fragment fetch; pass `false` on WebGL, which has none */
   fragmentFetch: boolean;
 }
 
@@ -114,7 +114,7 @@ export class BallPipe implements DrawPipe, MaterialUser {
       this._material,
       pass,
       view3d,
-      this._fragmentFetch ? SPHERE_BITS : DISC_BITS,
+      this._fragmentFetch ? [ballBit, ballFetchBit] : [ballBit],
     ).shader);
 
     // Materials of one kind share a shader, so each draw binds its own material again.
@@ -131,7 +131,7 @@ export class BallPipe implements DrawPipe, MaterialUser {
     });
   }
 
-  /** How many shadow casters the pipe has, for the view's shadow fit */
+  /** One caster for the view's shadow fit, since `renderableBounds` adds all the balls as one box */
   public renderableCount(passBit: number): number {
     return passBit === RenderPassBit.SHADOW ? 1 : 0;
   }
@@ -154,7 +154,7 @@ export class BallPipe implements DrawPipe, MaterialUser {
   /** Empty: `hasDraws` picks the pipe's passes, whatever passes the material is in */
   public onMaterialPassesChanged(): void {}
 
-  /** Leaves the material when the view lets go of the renderer; the next `init` joins it again */
+  /** Leaves the material when the view unloads; the next `init` joins it again */
   public unload(): void {
     this._material.users.delete(this);
     this._shaders = {};
@@ -162,10 +162,14 @@ export class BallPipe implements DrawPipe, MaterialUser {
 }
 
 /**
- * The disc, in both languages. The vertex `fetch` sets `position` and `normal`, two of the locals the engine's vertex
- * stage goes on from, and passes the fragment stage `vBallAcross`: how far across the disc the pixel is, in radii and
- * in world axes. The rows of the view matrix are the camera's right, up and backward axes in the world, so the disc
- * faces whichever camera draws the pass, the view's or a shadow map's. The braces keep the fetch's names to itself.
+ * The disc, in both languages. The vertex `fetch` sets `position` and `normal`, two of the locals that the rest of the
+ * engine's vertex stage reads. It passes the fragment stage `vBallAcross`: how far across the disc the pixel is, in
+ * radii and in world axes. A perspective camera sees each ball from its own direction, so the disc turns to face the
+ * camera's position. An orthographic camera, such as a directional light's shadow map, sees every ball from the same
+ * direction, so every disc faces along the camera's backward axis. `uProjectionMatrix[3][3]` is 0 for a perspective
+ * camera and 1 for an orthographic one. The second and third rows of the view matrix are the camera's up and backward
+ * axes in the world. The braces give the fetch's names a scope of their own, since every bit's vertex code shares one
+ * function.
  */
 const ballBit: ShaderBit = {
   name: 'ball',
@@ -176,12 +180,16 @@ const ballBit: ShaderBit = {
     vertex: {
       fetch: /* wgsl */ `{
         let view = camera.uViewMatrix;
-        let right = vec3<f32>(view[0].x, view[1].x, view[2].x);
-        let up = vec3<f32>(view[0].y, view[1].y, view[2].y);
+        let cameraUp = vec3<f32>(view[0].y, view[1].y, view[2].y);
+        let backward = vec3<f32>(view[0].z, view[1].z, view[2].z);
+        let toCamera = camera.uCameraPosition - input.aBall;
+        let facing = normalize(mix(toCamera, backward, camera.uProjectionMatrix[3][3]));
+        let right = normalize(cross(cameraUp, facing));
+        let up = cross(facing, right);
         let across = right * input.aDisc.x + up * input.aDisc.y;
 
         position = vec4<f32>(input.aBall + across * pipe.uBallRadius, 1.0);
-        normal = vec3<f32>(view[0].z, view[1].z, view[2].z);
+        normal = facing;
         output.vBallAcross = across;
       }`,
     },
@@ -189,12 +197,16 @@ const ballBit: ShaderBit = {
   gl: {
     vertex: {
       fetch: /* glsl */ `{
-        vec3 right = vec3(uViewMatrix[0].x, uViewMatrix[1].x, uViewMatrix[2].x);
-        vec3 up = vec3(uViewMatrix[0].y, uViewMatrix[1].y, uViewMatrix[2].y);
+        vec3 cameraUp = vec3(uViewMatrix[0].y, uViewMatrix[1].y, uViewMatrix[2].y);
+        vec3 backward = vec3(uViewMatrix[0].z, uViewMatrix[1].z, uViewMatrix[2].z);
+        vec3 toCamera = uCameraPosition - aBall;
+        vec3 facing = normalize(mix(toCamera, backward, uProjectionMatrix[3][3]));
+        vec3 right = normalize(cross(cameraUp, facing));
+        vec3 up = cross(facing, right);
         vec3 across = right * aDisc.x + up * aDisc.y;
 
         position = vec4(aBall + across * uBallRadius, 1.0);
-        normal = vec3(uViewMatrix[0].z, uViewMatrix[1].z, uViewMatrix[2].z);
+        normal = facing;
         vBallAcross = across;
       }`,
     },
@@ -204,25 +216,25 @@ const ballBit: ShaderBit = {
 /**
  * The sphere, on WebGPU only. A fragment `fetch` runs before any of the material's code and writes `input`, the
  * varyings that code reads. They arrive as the flat disc's: `vPosition` is the pixel's point on the disc and `vNormal`
- * points at the camera. A sphere bulges towards the camera by `sqrt(1 - across²)` radii at that point, so the fetch
- * moves the position out by the bulge and tilts the normal by how far across the pixel is. That treats the camera as
- * far away, which is close enough at this size.
+ * points at the camera. The fetch finds where the pixel's view ray passes closest to the ball's centre, then steps
+ * back along the ray to the sphere's near side. It writes that point and the sphere's normal there. View rays start at
+ * the camera's position on a perspective camera and run opposite to `vNormal` on an orthographic one.
  */
 const ballFetchBit: ShaderBit = {
   name: 'ballFetch',
   gpu: {
     fragment: {
       fetch: /* wgsl */ `{
-        let across = input.vBallAcross;
-        let bulge = sqrt(max(1.0 - dot(across, across), 0.0));
+        let radius = pipe.uBallRadius;
+        let fromCenter = input.vBallAcross * radius;
+        let fromCamera = input.vPosition - camera.uCameraPosition;
+        let ray = normalize(mix(fromCamera, -input.vNormal, camera.uProjectionMatrix[3][3]));
+        let closest = fromCenter - ray * dot(fromCenter, ray);
+        let surface = closest - ray * sqrt(max(radius * radius - dot(closest, closest), 0.0));
 
-        input.vPosition += input.vNormal * (bulge * pipe.uBallRadius);
-        input.vNormal = across + input.vNormal * bulge;
+        input.vPosition += surface - fromCenter;
+        input.vNormal = surface / radius;
       }`,
     },
   },
 };
-
-/** Built once, so a draw makes no array */
-const DISC_BITS = [ballBit];
-const SPHERE_BITS = [ballBit, ballFetchBit];

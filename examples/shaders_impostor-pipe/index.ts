@@ -2,9 +2,10 @@
  * Sphere impostors in your own pipe: a pyramid of clay balls, each one a flat disc that a material shades as a sphere
  *
  * `BallPipe` implements `DrawPipe` and draws with a material's own shader, so its discs get the scene's lights,
- * shadows and fog. Its fragment `fetch` runs first at every pixel and writes the normal and the world position the
- * material reads, to those of a sphere. The ball on top is a real `Mesh3D` with the same material, to compare. The
- * idea to leave with: a pipe can work out what a material shades per pixel, and the material lights it like a mesh.
+ * shadows and fog. Its fragment `fetch` runs first at every pixel. It writes the point on the ball that shows there,
+ * and the normal at that point, for the material to read. The ball on top is a real `Mesh3D` with the same material,
+ * to compare. The idea to leave with: a pipe can work out what a material shades per pixel, and the material lights
+ * it like a mesh.
  *
  * Controls: drag to orbit; the pane takes the fragment fetch out of the shader, which leaves the flat discs. WebGL has
  * no fragment fetch, so there the box is greyed. URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
@@ -92,7 +93,8 @@ new Mesh3D({
   parent: view3d.root,
 });
 
-// The pipe's balls cast shadows through the pipe, so the stage is told where they are.
+// The shadow box takes in the floor the shadows fall on as well as their casters, so no shadow is cut off where it
+// reaches past them. The stage measures only meshes, and the balls aren't meshes, so it takes their box too.
 stage.shadowOverFloor(balls.bounds);
 
 view3d.camera.fov = 40;

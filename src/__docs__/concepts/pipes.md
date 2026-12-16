@@ -333,4 +333,4 @@ const gridPipe: DrawPipe = {
 - [How a frame renders](./rendering.md): the passes a pipe draws in, and their order.
 - [Grass](/3d/examples?example=instancing_grass): a `GrassPipe` field under a floating logo, casting blade-shaped shadows.
 - [A compute pass in your pipe](/3d/examples?example=shaders_compute-pipe): a swarm of dots that a compute pass moves each frame, with the CPU doing it on WebGL.
-- [Sphere impostors in your pipe](/3d/examples?example=shaders_impostor-pipe): flat discs that a material shades as spheres, through a fragment `fetch`.
+- [Sphere impostors in your pipe](/3d/examples?example=shaders_impostor-pipe): flat discs that a material shades as spheres through a fragment `fetch`, which only WebGPU has.

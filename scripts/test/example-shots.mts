@@ -11,10 +11,10 @@
  * `.temp/example-shots.json`.
  *
  * Both renderers compare against the one reference, taken on WebGPU: the examples render the same on each, and the
- * tolerance absorbs the few pixels they don't. An example in `WEBGPU_PICTURE` draws something else on WebGL on
- * purpose, so its WebGL shot is checked for errors and not compared. `--update` writes the WebGPU shot as the
- * reference of each example whose reference is missing or fails, and leaves passing references alone so a full update
- * doesn't churn every PNG.
+ * tolerance absorbs the few pixels they don't. An example in `WEBGL_DIFFERS` draws something else on WebGL on
+ * purpose, so its WebGL shot isn't compared and fails only on the page problems listed above. `--update` writes the
+ * WebGPU shot as the reference of each example whose reference is missing or fails, and leaves passing references
+ * alone so a full update doesn't churn every PNG.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -51,8 +51,8 @@ const EXAMPLE_TOLERANCE: Record<string, number> = {
   // The video decodes in real time, so the frame it shows drifts by a few.
   materials_video: 0.02,
 };
-/** Examples that draw something else on WebGL on purpose: their WebGL shot is checked for errors and not compared */
-const WEBGPU_PICTURE: ReadonlySet<string> = new Set([
+/** Examples that draw something else on WebGL on purpose */
+const WEBGL_DIFFERS: ReadonlySet<string> = new Set([
   // WebGL has no fragment fetch, so the balls stay the flat discs the fetch turns into spheres.
   'shaders_impostor-pipe',
 ]);
@@ -146,10 +146,15 @@ async function check(browser: Browser, id: string, renderer: Renderer): Promise<
     return result;
   }
 
+  if (renderer === 'webgl' && WEBGL_DIFFERS.has(id)) {
+    result.passed = !result.problems.length;
+
+    return result;
+  }
+
   const actual = PNG.sync.read(png);
   const limit = Math.floor(tolerance * actual.width * actual.height);
-  const compared = renderer === 'webgpu' || !WEBGPU_PICTURE.has(id);
-  const expected = compared && fs.existsSync(referencePath) ? PNG.sync.read(fs.readFileSync(referencePath)) : null;
+  const expected = fs.existsSync(referencePath) ? PNG.sync.read(fs.readFileSync(referencePath)) : null;
   let diffImage: PNG | null = null;
 
   if (expected) {
@@ -167,7 +172,7 @@ async function check(browser: Browser, id: string, renderer: Renderer): Promise<
     );
   }
 
-  const matches = !compared || (result.diff >= 0 && result.diff <= limit);
+  const matches = result.diff >= 0 && result.diff <= limit;
 
   // Only a clean WebGPU shot becomes a reference, so a broken page can't be written over a good one.
   if (update && renderer === 'webgpu' && !matches && !result.problems.length) {
@@ -175,7 +180,7 @@ async function check(browser: Browser, id: string, renderer: Renderer): Promise<
     result.updated = true;
   }
   result.passed = (matches || result.updated) && !result.problems.length;
-  if (compared && !expected && !result.updated) result.problems.push('no reference.png: run with --update to take one');
+  if (!expected && !result.updated) result.problems.push('no reference.png: run with --update to take one');
   if (!result.passed && expected && diffImage) {
     saveFailureArtifact(`${id}-${renderer}.png`, expected, actual, diffImage, 'examples');
   }
