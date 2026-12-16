@@ -444,8 +444,8 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   private readonly _rotation = new ObservableVector3(this, 0, 0, 0);
   private readonly _quaternion = new ObservableQuaternion(this, 0, 0, 0, 1);
   private _angle: EulerDegrees | null = null;
-  /** `null` until {@link Container3D.origin} is first read, so a node without one skips the origin maths */
-  protected _origin: ObservableVector3 | null = null;
+  /** `null` until {@link Container3D.origin} is first read, so a node without one skips the origin maths @internal */
+  public _origin: ObservableVector3 | null = null;
 
   /**
    * Child nodes

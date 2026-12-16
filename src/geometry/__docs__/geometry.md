@@ -235,6 +235,8 @@ Games ask a mesh questions that aren't clicks, such as how high the ground is un
 
 Every query works in the mesh's own space, not world space. Move a world ray or point in with the inverse of {@link Container3D#getGlobalTransform | getGlobalTransform}, and move a hit back out with the transform itself. A distance comes back in the mesh's own units too, so on a scaled mesh, turn the hit into a world point before you measure anything with it. [Local and world space](../../__docs__/concepts/scene-graph.md#local-and-world-space) explains the two.
 
+To cast a world ray at the meshes in a view, use {@link View3D#raycastAll | view3d.raycastAll}, which does these conversions for you. [Picking without events](../../events/__docs__/interaction.md#picking-without-events) shows it.
+
 This keeps a character on the ground by casting a ray straight down at the terrain each frame. The terrain never moves, so the code works out its transforms once:
 
 ```ts

@@ -5,7 +5,7 @@ import { ReflectionKind, RendererEvent } from 'typedoc';
 
 const HEADER = `# PixiJS 3D
 
-> @pixi/3d is a 3D extension for PixiJS. It adds a 3D scene graph, glTF loading, PBR materials, lights, shadows, and post-processing to a PixiJS application, and renders them with WebGL or WebGPU.
+> @pixi/3d is the fastest 3D renderer for the web, built on PixiJS. It batches meshes into instanced draw calls and culls them for you, and draws a 3D scene graph, glTF models, PBR materials, lights, shadows and post-processing with WebGPU or WebGL2, inside a PixiJS application.
 `;
 
 const KEY_KINDS = ReflectionKind.Class | ReflectionKind.Function | ReflectionKind.Variable | ReflectionKind.Document;

@@ -15,7 +15,7 @@ Most of a Three.js port is renaming. The hard part is code that still compiles a
 - **Constructors take one options object**, such as `new CubeGeometry({ width, height, depth })`. The same values are properties on the object afterwards.
 - **The frame loop is `app.ticker`.** Its callback gets the ticker. {@link OrbitCamera}, a model's {@link Model3D#player | player} and {@link ParticleSystem3D} advance on `Ticker.shared` unless you step them yourself.
 - **A loaded glTF is a template.** `Assets.load` returns a {@link Scene3DSource}, and each {@link Model3D} built from it shares its geometry, materials and textures. See [Loading models](../../assets/__docs__/models.md).
-- **Picking replaces the Raycaster.** Listen for pointer events on the meshes, or call {@link View3D#raycast | view3d.raycast}. A mesh is hit-tested against its bounding box until you set its {@link Container3D#hitVolume | hitVolume} to `'geometry'` ([Hit volumes](../../events/__docs__/interaction.md#hit-volumes)). The tree three-mesh-bvh adds is built in as {@link Geometry3D#bvh | geometry.bvh}: per-triangle picking uses it, and you can cast your own rays at it from anywhere ([Querying a mesh's triangles](../../geometry/__docs__/geometry.md#querying-a-meshs-triangles)).
+- **The View replaces the Raycaster.** {@link View3D#raycastAll | view3d.raycastAll} does what `intersectObjects` does on the whole scene, and filters by each mesh's {@link Mesh3D#layers | layers}. It writes the hits into an array you pass, nearest first, and returns how many to read. It never hits {@link BatchedMesh3D} slots, particles or billboards such as a {@link Sprite3D}. For clicks, listen for pointer events or call {@link View3D#raycast | view3d.raycast}. Both test only interactive nodes and the meshes under them, each against its bounding box until you set its {@link Container3D#hitVolume | hitVolume} to `'geometry'` ([Hit volumes](../../events/__docs__/interaction.md#hit-volumes)). The tree three-mesh-bvh adds is built in as {@link Geometry3D#bvh | geometry.bvh}. Per-triangle tests use it, and you can cast your own rays at it ([Querying a mesh's triangles](../../geometry/__docs__/geometry.md#querying-a-meshs-triangles)).
 
 ## Behaviour differences
 
@@ -49,7 +49,7 @@ Each line compiles after a plain rename and still changes what you see. The firs
 
 **Scene graph**
 
-- `rotation` and `quaternion` don't stay in sync. Nodes from a glTF file, and nodes you've called `lookAt` on, store their orientation in the quaternion, so `rotation.y += a` throws it away ([Rotation and quaternion](../concepts/scene-graph.md#rotation-and-quaternion)).
+- `rotation` and `quaternion` don't stay in sync. Nodes from a glTF file, nodes you've called `lookAt` on and nodes turned with a {@link TransformGizmo} store their orientation in the quaternion, so `rotation.y += a` throws it away ([Rotation and quaternion](../concepts/scene-graph.md#rotation-and-quaternion)). Three.js updates `rotation` after a TransformControls turn; here it keeps its old value.
 - {@link Container3D#getLocalBounds | getLocalBounds} measures in the node's own space, without its own transform, where Box3.setFromObject measures in world space.
 - A Three.js crossFadeTo becomes two playing states whose {@link AnimationState#weight | weights} you ramp, and `play()` doesn't stop any other state ([Blending and crossfades](../../animation/__docs__/animation.md#blending-and-crossfades)).
 
