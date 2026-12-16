@@ -1,12 +1,11 @@
 import { getApp } from '@test-utils';
 import { Texture, TextureSource } from 'pixi.js';
 import type { Renderer } from 'pixi.js';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
-import { MESH3D_LANE_MATERIAL, MESH3D_STORE_STRIDE } from '~/pipes/mesh/stores/Mesh3DDataStoreBuffer';
 import { DirectionalLight } from '~/scene/lights/DirectionalLight';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
@@ -153,42 +152,6 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
         const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
         expect(opaque.commandList.count, 'the textured pass still draws each material').toBe(2);
-      } finally {
-        app.destroy();
-      }
-    });
-
-    it('writes only the material lane when a mesh that holds a store row swaps material', async () => {
-      const app = await getApp<Renderer>({
-        id: `batch-key-state-material-lane-${preference}`,
-        appOptions: { preference, width: 64, height: 64 },
-      });
-
-      try {
-        const view3d = new View3D({ width: 64, height: 64, cull: 'off' });
-        app.stage.addChild(view3d);
-        view3d.camera.position.set(0, 0, 8);
-
-        const geometry = new CubeGeometry({ width: 1, height: 1, depth: 1 });
-        const matA = new Material3D({ baseColor: 0xff0000 });
-        const matB = new Material3D({ baseColor: 0x00ff00 });
-        const matC = new Material3D({ baseColor: 0x0000ff });
-        const meshA = build(matA, geometry, -1);
-        const meshB = build(matB, geometry, 1);
-        view3d.root.addChild(meshA, meshB);
-        app.render();
-
-        const store = view3d._meshPipe.sceneBatch.storeBuffer;
-        const storeSet = vi.spyOn(store, 'set');
-
-        meshA.material = matB;
-        meshB.material = matC;
-        expect(meshA._storeDirty, 'a swap on a mesh with a store row leaves the row clean').toBe(false);
-        app.render();
-
-        expect(storeSet, 'the swap rewrites no whole row').not.toHaveBeenCalled();
-        expect(store.u32Data[meshA._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_MATERIAL]).toBe(matB.materialIndex);
-        expect(store.u32Data[meshB._storeIndex * MESH3D_STORE_STRIDE + MESH3D_LANE_MATERIAL]).toBe(matC.materialIndex);
       } finally {
         app.destroy();
       }

@@ -49,11 +49,10 @@ export class GeometryDataStoreBuffer extends DataStoreBuffer<Geometry3D> {
 
   /**
    * Never adopts another store's row, whose index may name a row here, but frees it there and takes a
-   * new one, so two live renderers drawing one geometry swap its row every frame. A non-morphed geometry
-   * already in this store skips the rewrite, since its bounds never change
+   * new one, so two live renderers drawing one geometry swap its row every frame. Doesn't rewrite the row of a geometry
+   * without morph targets, since that row depends only on `boundsSphere` and `dynamic`, both set at construction
    */
   public override set(geometry: Geometry3D): number {
-    if (!this.data) return -1;
     const old = geometry._geometryDataStore;
     if (old === this) {
       if (geometry._geometryDataIndex >= 0 && geometry.morphTargetCount === 0) return geometry._geometryDataIndex;

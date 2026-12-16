@@ -2,8 +2,12 @@ import { captureWarnings, expectCleanRender, getApp } from '@test-utils';
 import type { Application, Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
+import { RenderPassBit } from '~/core/render-passes/RenderPass';
+import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
+import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Material3D } from '~/materials/pbr/Material3D';
+import { MERGE_THRESHOLD } from '~/pipes/mesh/batch/batchConstants';
 import { AmbientLight } from '~/scene/lights/AmbientLight';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
@@ -91,6 +95,36 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         await expectCleanRender(app2);
         await expectCleanRender(app2);
         expect(differingPixels(before, pixels(app2, view3d)), 'the new renderer draws the same picture').toBe(0);
+      } finally {
+        view3d.destroy({ children: true });
+        app2.destroy(true);
+      }
+    });
+
+    it('draws a merged run in the same colours on a new renderer after a mesh was re-added', async () => {
+      const app1 = await makeApp('one-renderer-merged');
+      const view3d = new View3D({ width: SIZE, height: SIZE });
+      view3d.camera.position.set(0, 0, 14);
+      const geometry = new CubeGeometry({ width: 0.6, height: 0.6, depth: 0.6 });
+      const meshes = Array.from({ length: MERGE_THRESHOLD + 1 }, (_, i) => {
+        const material = new FlatMaterial({ baseColor: (i + 1) * 0x0e0e0e });
+        const position = { x: (i - MERGE_THRESHOLD / 2) * 0.8, y: 0, z: 0 };
+        return view3d.root.addChild(new Mesh3D({ geometry, material, position }));
+      });
+      app1.stage.addChild(view3d);
+      await expectCleanRender(app1);
+      meshes[0].removeFromParent();
+      view3d.root.addChild(meshes[0]);
+      await expectCleanRender(app1);
+      const before = pixels(app1, view3d);
+      app1.destroy(true);
+
+      const app2 = await makeApp('one-renderer-merged-b');
+      try {
+        app2.stage.addChild(view3d);
+        await expectCleanRender(app2);
+        expect(view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList.count, 'the run merges').toBe(1);
+        expect(differingPixels(before, pixels(app2, view3d)), 'each mesh keeps its colour').toBe(0);
       } finally {
         view3d.destroy({ children: true });
         app2.destroy(true);
