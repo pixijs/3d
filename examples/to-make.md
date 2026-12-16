@@ -267,6 +267,13 @@ buffer its `draw` then reads. WebGL has no compute, so the CPU writes the same b
 pipe reads on its own. Scene: a swarm of dots circling a clay cube, which hides the dots behind it. Pane: the swarm
 paused, and which side moved it.
 
+### shaders_impostor-pipe: Sphere impostors in your pipe
+
+A `DrawPipe` that draws with a material's own shader, from `renderer.material3d.compilePassShader`, and whose fragment
+`fetch` writes the normal and the world position the material shades at each pixel. WebGL has no fragment `fetch`, so
+the balls stay flat discs there. A folder example, so the pipe reads on its own. Scene: a pyramid of clay balls, each
+one a flat disc shaded as a sphere, under one real sphere mesh. Pane: the fragment fetch on or off.
+
 ## Lighting and environment
 
 ### lighting_light-types: The light types

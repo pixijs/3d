@@ -292,14 +292,17 @@ image is the picture the example should draw. `materials_clearcoat/README.md` is
 WebGL, at 1280 × 720 in the theme it opens on, and compares the page with its `reference.png` 30 frames after it comes
 up. It runs on Playwright's fake clock, so the motion lands on the same frame every run. A shot fails when more than
 0.5% of its pixels differ (a few examples that drift more get a wider margin), or when the page logs an error or a
-warning. Name examples to shoot only those, as in `npm run test:example-shots -- materials_clearcoat`, and add
-`--update` to retake a reference after an intended change. A failure leaves the expected, actual and diff images side
-by side in `.pr_uploads/examples/`. To look at an example without comparing it, as on its other theme, run
-`npm run shot -- 'example/<id>?theme=dark'` (`playground/README.md`).
+warning. An example that draws something else on WebGL because only WebGPU has its feature goes in `WEBGL_DIFFERS` in
+`scripts/test/example-shots.mts`, and its WebGL shot fails only on an error or a warning. Name examples to shoot only
+those, as in `npm run test:example-shots -- materials_clearcoat`, and add `--update` to retake a reference after an
+intended change. A failure leaves the expected, actual and diff images side by side in `.pr_uploads/examples/`. To look
+at an example without comparing it, as on its other theme, run `npm run shot -- 'example/<id>?theme=dark'`
+(`playground/README.md`).
 
 ## Done means
 
-- It renders the same on WebGPU and WebGL, on both themes, with no console errors or warnings.
+- It renders the same on WebGPU and WebGL, on both themes, with no console errors or warnings. Where it teaches
+  something only WebGPU has, it still runs clean on WebGL, and its README says what WebGL draws instead.
 - Its README describes it as it is, and `npm run test:example-shots -- <id>` passes.
 - The frame shows the core of every concept the example names, and every pane control visibly changes it. Nothing on
   screen is code, a chart or a diagram, and nothing changes state unless the reader changes it.
