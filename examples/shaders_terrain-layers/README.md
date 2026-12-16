@@ -2,10 +2,10 @@
 
 A heightmap raised into hills and painted from one 2D array texture. Grass, dirt, rock and snow sit in the four
 layers of a single texture with one sampler, and the shader picks a layer for every pixel from its height and slope:
-grass climbs through dirt to rock, snow caps whatever rises above the snow line, and steep faces turn to rock at any
-height. The idea to leave with: declaring a bit's slot as `texture_2d_array<f32>` gives its sampler a layer argument,
-so a shader can choose among many images with a number it computes, at the cost of two samples a pixel however many
-layers there are.
+grass low down, then dirt, then rock, snow above the snow line, and rock on steep faces at any height. Declaring a bit's
+slot as `texture_2d_array<f32>` gives its sample functions a layer argument, so a shader picks among many images by a
+number it computes. This one blends the two layers either side of that number, so each pixel costs two samples however
+many layers the array holds.
 
 ![A square of green hills over the light checker floor, with a tall ridge on the left whose steep sides are grey-lilac rock and whose crest is streaked with snow, a smaller snowy peak on the right, and brown dirt where grass meets rock; the pane in the top right shows terrainHeight 2.20, snowLine 0.50 and rockSlope 0.50](reference.png)
 
@@ -14,10 +14,11 @@ layers there are.
 - `ShaderBit` with `textures: [{ name: 'layers', type: 'texture_2d_array<f32>' }]`: the slot is declared as an
   array, so the bit's `sampleLayers(uv, layer)` takes the layer as an `i32` (`int` in GLSL) after the uv. A plain
   name, like the height bit's `textures: ['height']`, declares an ordinary 2D slot.
-  - `heightBit` reads the heightmap in `vertex.beforeTransform` with `sampleHeightDirect`, since a vertex can't pick
-    a mip, raises `position.z` by `material.terrainHeight`, turns `normal` to the slope, and hands the height to the
-    fragment stage through the `vTerrainHeight` varying (`interStage`). Its `level: 'shape'` keeps it in the shadow
-    pass, so the hills cast the shadow of their raised shape.
+  - `heightBit` reads the heightmap in `vertex.beforeTransform` with `sampleHeightDirect`, at mip 0, since
+    `sampleHeight` works only in the fragment stage. It adds the height times `material.terrainHeight` to `position.z`,
+    turns `normal` to the slope, and hands the height to the fragment stage through the `vTerrainHeight` varying
+    (`interStage`). Its `level: 'shape'` keeps it in the shadow pass, so the hills cast the shadow of their raised
+    shape.
   - `layersBit` in the `fragment.material` slot turns height and slope into a layer number from 0 to 3, reads the
     two layers either side of it and blends them, then multiplies `albedo` by the `decodeColor` of the result.
 - `BufferImageSource` with `arrayLayerCount: 4`: one source holding all four layers, their RGBA bytes one after
@@ -58,8 +59,8 @@ and the palette.
 - [Extra bits](../shaders_extra-bits/README.md): your own shader code added to a built-in material.
 - [Your own material](../shaders_custom-material/README.md): a whole material built from your own bit on
   `BaseMaterial3D`.
-- [Custom geometry](../geometry_custom/README.md): building a mesh's vertices yourself instead of moving them in the
-  shader.
+- [Geometry from arrays](../geometry_custom/README.md): building a mesh's vertices yourself instead of moving them in
+  the shader.
 
 ## Reference image
 

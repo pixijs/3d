@@ -3,8 +3,8 @@
  *
  * A heightmap raises a flat plane in the vertex stage, and a bit that declares its slot as
  * `{ name: 'layers', type: 'texture_2d_array<f32>' }` paints it. Grass, dirt, rock and snow sit in one texture with
- * one sampler, and `sampleLayers(uv, layer)` reads whichever layer each pixel's height and slope pick, blending the
- * two nearest.
+ * one sampler. Each pixel's height and slope give a layer number, and the bit reads the two layers either side of it
+ * with `sampleLayers(uv, layer)` and blends them.
  *
  * Controls: drag to orbit; the pane sets the peaks' height, the snow line and the slope where the ground turns to
  * rock. URL flags: `?theme=light|dark`, `?renderer=webgl|webgpu`.
