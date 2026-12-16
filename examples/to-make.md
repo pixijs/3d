@@ -247,6 +247,13 @@ colour, wobble.
 A material class of your own with uniforms and textures, built on `BaseMaterial3D`. A folder example, so the material
 reads on its own. Scene: a clay shape in a stylised material. Pane: its uniforms.
 
+### shaders_terrain-layers: Terrain layers
+
+A texture slot declared as `{ name, type: 'texture_2d_array<f32>' }` takes a 2D array texture, and its generated
+sample functions take the layer to read. A heightmap raises a plane in the vertex stage, and the fragment stage picks
+grass, dirt, rock or snow from one array by height and slope, blending the two nearest. Scene: a terrain tile with
+snowy peaks. Pane: the peaks' height, the snow line and the slope where the ground turns to rock.
+
 ### shaders_lighting-model: A custom lighting model
 
 `createLightingBit` replaces how a material responds to light; `toonLightingBit` is the worked case. Scene: clay

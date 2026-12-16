@@ -16,10 +16,30 @@ export const NORMAL_MAP = new Texture({
 });
 
 /**
+ * The white texture an empty 2D array slot binds; `viewDimension` is set because pixi makes a one-layer source 2D
+ * @internal
+ */
+export const WHITE_ARRAY = new Texture({
+  source: new BufferImageSource({
+    resource: new Uint8Array([255, 255, 255, 255]),
+    width: 1,
+    height: 1,
+    viewDimension: '2d-array',
+    label: 'WHITE_ARRAY',
+  }),
+  label: 'WHITE_ARRAY',
+});
+
+/**
  * Process-wide singletons, so any code that destroys textures it holds must skip these
  * @internal
  */
-export const SHARED_DEFAULT_TEXTURES: ReadonlySet<Texture> = new Set([Texture.WHITE, Texture.EMPTY, NORMAL_MAP]);
+export const SHARED_DEFAULT_TEXTURES: ReadonlySet<Texture> = new Set([
+  Texture.WHITE,
+  Texture.EMPTY,
+  NORMAL_MAP,
+  WHITE_ARRAY,
+]);
 
 /** @internal */
 export const CUBETEXTURE_EMPTY = CubeTexture.from({

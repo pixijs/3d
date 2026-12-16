@@ -1,4 +1,5 @@
-import { collectTextureNames } from '../../../materials/utils/validateMaterialTextureSlots';
+import { collectTextures } from '../../../materials/utils/validateMaterialTextureSlots';
+import type { MaterialTextureSlot } from '../../../materials/utils/validateMaterialTextureSlots';
 import { assertBitIdentity } from '../bitRegistry';
 import { materialStructSnapshot, mergeMaterialStruct } from '../codegen/materialStruct';
 import { resolveShaderBits } from '../resolveShaderBits';
@@ -26,24 +27,18 @@ const materialBits = new Map<string, ShaderBit>();
  * @internal
  */
 export function materialBindingsBit(bits: readonly ShaderBit[], form: MaterialShaderForm): ShaderBit {
-  const count = collectTextureNames(bits).length;
+  const types = collectTextures(bits).map((slot) => slot.type);
   const hasRow = form === 'direct' && Object.keys(mergeMaterialStruct(bits)).length > 0;
-  const key = `${count}|${form}|${hasRow}`;
-  let bit = materialBits.get(key);
+  const name = `materialBindings:${form}${hasRow ? ':material' : ''}:${types.join(',')}`;
+  let bit = materialBits.get(name);
   if (bit) return bit;
 
   const batch: BindingGroup = Object.fromEntries(
-    Array.from({ length: count }, (_, t) => t).flatMap((t) => [
-      [`uMaterialTexture${t}`, 'texture_2d<f32>'] as const,
-      [`uMaterialSampler${t}`, 'sampler'] as const,
-    ]),
+    types.flatMap((type, t) => [[`uMaterialTexture${t}`, type] as const, [`uMaterialSampler${t}`, 'sampler'] as const]),
   );
   if (hasRow) batch.material = 'uniform<Material>';
-  bit = {
-    name: `materialBindings:${count}:${form}${hasRow ? ':material' : ''}`,
-    bindings: { batch },
-  };
-  materialBits.set(key, bit);
+  bit = { name, bindings: { batch } };
+  materialBits.set(name, bit);
 
   return bit;
 }
@@ -63,12 +58,12 @@ function layoutId(key: string): string {
  * fixes the shader's layout, and its name stands for that layout in shader cache keys
  * @internal
  */
-export function materialLayoutBit(struct: StructDefinition, textureNames: readonly string[]): ShaderBit {
-  const key = `${materialStructSnapshot(struct)}|${textureNames.join('|')}`;
+export function materialLayoutBit(struct: StructDefinition, textures: readonly MaterialTextureSlot[]): ShaderBit {
+  const key = `${materialStructSnapshot(struct)}|${textures.map((slot) => `${slot.name}:${slot.type}`).join('|')}`;
   let bit = layoutBits.get(key);
   if (bit) return bit;
 
-  bit = { name: `materialLayout:${layoutId(key)}`, bindings: { material: struct }, textures: [...textureNames] };
+  bit = { name: `materialLayout:${layoutId(key)}`, bindings: { material: struct }, textures: [...textures] };
   assertBitIdentity(bit);
   layoutBits.set(key, bit);
 
