@@ -132,8 +132,8 @@ export class Quaternion implements QuaternionData {
    * Spherically interpolates between two quaternions stored in flat arrays, writing the result into
    * `dst` without creating a `Quaternion`
    *
-   * Like {@link Quaternion#slerp}, it takes the shorter way round. Turns up to about 50 degrees avoid
-   * trig to within `1e-6`, and wider turns use one `Math.sin`, so it suits blending many rotations
+   * Like {@link Quaternion#slerp}, it takes the shorter way round. Each component of the result is within `1e-6` of the
+   * exact value. Turns of up to about 50 degrees need no `Math.sin` or `Math.acos`, so it suits blending many rotations
    * every frame.
    * @example
    * ```ts
@@ -183,21 +183,25 @@ export class Quaternion implements QuaternionData {
 
       if (dot < 0.9995) {
         if (dot >= 0.9) {
-          const z = 1 - dot;
+          /**
+           * Each weight `k` becomes `sin(k * a) / sin(a)`, with `a = acos(dot)`, as a power series in `u`; four terms
+           * stay within `1e-7` only while `dot >= 0.9`, so a lower cutoff needs more terms
+           */
+          const u = 1 - dot;
           const d0 = k0 * k0;
           const d1 = t * t;
           k0 *=
             1 +
             (1 - d0) *
-              z *
+              u *
               (1 / 3) *
-              (1 + (4 - d0) * z * 0.1 * (1 + (9 - d0) * z * (1 / 21) * (1 + (16 - d0) * z * (1 / 36))));
+              (1 + (4 - d0) * u * 0.1 * (1 + (9 - d0) * u * (1 / 21) * (1 + (16 - d0) * u * (1 / 36))));
           k1 *=
             1 +
             (1 - d1) *
-              z *
+              u *
               (1 / 3) *
-              (1 + (4 - d1) * z * 0.1 * (1 + (9 - d1) * z * (1 / 21) * (1 + (16 - d1) * z * (1 / 36))));
+              (1 + (4 - d1) * u * 0.1 * (1 + (9 - d1) * u * (1 / 21) * (1 + (16 - d1) * u * (1 / 36))));
         } else {
           const sinT = Math.sin(t * Math.acos(dot));
 

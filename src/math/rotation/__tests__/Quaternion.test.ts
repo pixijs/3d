@@ -90,6 +90,22 @@ describe('Quaternion.slerpFlat', () => {
     expectSameRotation({ x: dst[0], y: dst[1], z: dst[2], w: dst[3] }, expected);
   });
 
+  test.each([50, 80])('turns a quarter of %i degrees at t = 0.25, to 6 decimal places', (degrees) => {
+    const axis = { x: 0, y: 0.6, z: 0.8 };
+    const angle = (degrees * Math.PI) / 180;
+    const end = new Quaternion().setFromAxisAngle(axis, angle);
+    const dst = [0, 0, 0, 0];
+
+    Quaternion.slerpFlat(dst, 0, [0, 0, 0, 1], 0, [end.x, end.y, end.z, end.w], 0, 0.25);
+
+    const quarter = new Quaternion().setFromAxisAngle(axis, angle / 4);
+
+    expect(dst[0]).toBeCloseTo(quarter.x, 6);
+    expect(dst[1]).toBeCloseTo(quarter.y, 6);
+    expect(dst[2]).toBeCloseTo(quarter.z, 6);
+    expect(dst[3]).toBeCloseTo(quarter.w, 6);
+  });
+
   test('sign-flip path engages when dot < 0', () => {
     const qa = [0, 0, 0, 1];
     const qb = [0, 0, 0, -1];

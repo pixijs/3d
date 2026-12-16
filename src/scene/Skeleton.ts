@@ -252,7 +252,12 @@ export class Skeleton {
 
   private readonly _labelToIndex!: Record<string, number>;
 
+  /** One matrix in `_nodeWorldMatrix`'s layout */
   private readonly _bindShapeInverse?: Float32Array;
+  /**
+   * Twelve floats per node, a 4x4 without its bottom row, in column order, unlike `worldMatrix`'s row
+   * order. `updateWorld` multiplies them inline rather than through `Matrix4`'s helpers, a shape kept for speed
+   */
   private readonly _nodeWorldMatrix: Float32Array;
 
   /**
@@ -290,11 +295,6 @@ export class Skeleton {
       this.localScale[i * 3 + 0] = 1;
       this.localScale[i * 3 + 1] = 1;
       this.localScale[i * 3 + 2] = 1;
-
-      const m = i * 12;
-      this._nodeWorldMatrix[m + 0] = 1;
-      this._nodeWorldMatrix[m + 4] = 1;
-      this._nodeWorldMatrix[m + 8] = 1;
     }
 
     if (labels) {

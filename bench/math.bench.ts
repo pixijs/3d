@@ -1,9 +1,8 @@
 /**
  * The transform maths of a frame, timed in Node: rebuilding a node's local matrix from its position, rotation and
  * scale (`Container3D.updateLocalTransform`), folding local matrices into their parents' world matrices down a tree
- * (`Matrix4.multiplyAffine`), writing joint matrices as three rows of four (`Matrix4.multiplyAffineTo3x4`), and
- * interpolating between a quaternion track's keys (`Quaternion.slerpFlat`). Each takes its data in the shape a frame
- * holds it: nodes, flat buffers with offsets, a track's flat key array.
+ * (`Matrix4.multiplyAffine`), and interpolating between a quaternion track's keys (`Quaternion.slerpFlat`). Each takes
+ * its data in the shape a frame holds it: nodes, flat buffers with offsets, a track's flat key array.
  *
  * A sample is a thousand calls, a large scene's worth. Every bench writes into buffers it made in setup and folds
  * every result it writes into a checksum, so a change in the maths shows up as a changed snapshot rather than as a
@@ -97,7 +96,11 @@ cpu('fold 1k local matrices into world matrices', function* () {
   };
 });
 
-/** Joint matrices: each joint's node world matrix times its inverse bind matrix, stored as three rows of four. */
+/**
+ * Joint matrices through the public `Matrix4.multiplyAffineTo3x4`: each joint's node world matrix times its inverse
+ * bind matrix, stored as three rows of four. No frame calls this helper; `skeleton-update.bench.ts` times a frame's
+ * joint pass.
+ */
 cpu('write 1k joint matrices', function* () {
   const world = affineMatrices(NODES, 0x7ee5_0003);
   const inverseBinds = affineMatrices(NODES, 0x7ee5_0004);
