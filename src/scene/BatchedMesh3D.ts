@@ -327,7 +327,7 @@ export class BatchedMesh3D extends Container3D {
   }
 
   /**
-   * Sets a slot's geometry; the slot rebuilds its shader on the next frame
+   * Sets a slot's geometry; the slot draws with it from the next frame
    * @example
    * ```ts
    * forest.setGeometryAt(i, i % 3 === 0 ? pineGeometry : oakGeometry);
@@ -340,7 +340,7 @@ export class BatchedMesh3D extends Container3D {
   }
 
   /**
-   * Sets a slot's material; the slot rebuilds its shader on the next frame
+   * Sets a slot's material; the slot draws with it from the next frame
    *
    * The slot stays in the passes {@link BatchedMesh3D#setPassesAt | setPassesAt} gave it, so
    * move it there when the new material blends and the old one didn't, or the other way round.
@@ -409,8 +409,7 @@ export class BatchedMesh3D extends Container3D {
    * a {@link Material3D} with `transmission`, plus `SHADOW` to cast shadows. No flag joins a custom
    * {@link MeshPass}, such as an outline.
    *
-   * A change costs some work on the next frame in each pass it touches, and a slot that joins a
-   * pass rebuilds its shader. To hide and show slots, use
+   * A change costs some work on the next frame in each pass it touches. To hide and show slots, use
    * {@link BatchedMesh3D#setVisibleAt | setVisibleAt}, which rebuilds nothing.
    * @example
    * ```ts

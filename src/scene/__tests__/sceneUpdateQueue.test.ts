@@ -1,6 +1,6 @@
 import { expectCleanRender, getApp, readCanvasPixels } from '@test-utils';
 import type { Application, Renderer } from 'pixi.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { passBitRegistry } from '~/core/render-passes/passBitRegistry';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
@@ -113,6 +113,17 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       expect(material._meshUsers.items).toEqual([left]);
       expect(flat._meshUsers.items).toEqual([right]);
       await renderClean(view3d, 'material swap');
+      destroyScene(view3d);
+    });
+
+    it("a material swap skips rewriting the mesh's whole store row", async () => {
+      const { view3d, right } = build(app);
+      await renderClean(view3d, 'first frame');
+
+      const rowRewrite = vi.spyOn(view3d._meshPipe.sceneBatch.storeBuffer, 'set');
+      right.material = new Material3D({ baseColor: 0xff0000 });
+      await renderClean(view3d, 'material swap');
+      expect(rowRewrite, 'the swap rewrites no whole row').not.toHaveBeenCalled();
       destroyScene(view3d);
     });
 

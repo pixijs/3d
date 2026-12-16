@@ -143,7 +143,8 @@ function frame(dt: number): void {
     subject.distance = view3d.camera.position.distanceTo(mesh.position);
     const level = pickLevel(subject.level, subject.distance, subject.banded ? state.hysteresis : 0);
 
-    // A swap rebuilds the mesh's shader and store row, which is the cost the band saves near a threshold.
+    // A swap moves the mesh to another instanced draw and rewrites its store row, which is the cost the band saves
+    // near a threshold.
     if (level !== subject.level) {
       mesh.geometry = geometries[level];
       subject.level = level;

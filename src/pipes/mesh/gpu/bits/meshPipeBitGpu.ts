@@ -48,7 +48,8 @@ const meshPipeBitGpu: ShaderBit = {
  * The shader bits one mesh draws with, which the mesh pipe passes to `material3d.compilePassShader`, listed first: the
  * pipe's stores, its fetch, then the mesh's position, morph and skinning bits. Morph and skinning fill the template's
  * `deform` slot, which runs after every bit's `input` and before `beforeTransform`, so a material's vertex code sees
- * the morphed, skinned vertex
+ * the morphed, skinned vertex. A mesh or geometry field read here joins `MeshPipe._computeShaderKey`, since meshes with
+ * the same key take the shader their material kept
  * @returns A scratch array, which the next call overwrites
  * @internal
  */

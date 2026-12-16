@@ -19,8 +19,8 @@ export class MeshPassCache {
   public topology: Topology;
   public batchKey = 0;
   /**
-   * The geometry uid the entry was resolved from, or -1 to resolve it again; a uid, so the entry never
-   * pins a destroyed geometry
+   * The geometry uid the entry was resolved from, or -1 to compile again even when the material kept a shader; a uid,
+   * so the entry never pins a destroyed geometry
    */
   public lastGeometryUid = -1;
   public lastMaterialUid = -1;
@@ -28,6 +28,9 @@ export class MeshPassCache {
   public lastViewShaderVersion = -1;
   public lastBillboardMode: BillboardMode = 'none';
   public lastReceiveShadow = true;
+
+  /** The mesh's key for the pass from `MeshPipe._computeShaderKey`, valid while `keepsShaderKeyFor` returns true */
+  public shaderKey = -1;
 
   /** Per mesh, since one pass's list can hold draws that bind a material and draws that don't */
   public bindsMaterial: boolean;
@@ -44,19 +47,30 @@ export class MeshPassCache {
     const material = item.material;
 
     return (
-      this.lastGeometryUid !== item.geometry.uid ||
+      !this.keepsShaderKeyFor(item) ||
       this.lastMaterialUid !== material.uid ||
       this.lastDescriptorDirtyId !== material._descriptorDirtyId ||
       this.lastViewShaderVersion !== viewShaderVersion ||
-      this.lastBillboardMode !== item.billboardMode ||
-      this.lastReceiveShadow !== item.receiveShadow ||
       this.shader._destroyed
     );
   }
 
-  public claimBuiltFrom(item: Mesh3DData, viewShaderVersion: number): void {
+  /**
+   * Whether the mesh's inputs to `shaderKey` are unchanged; its morph and skeleton change only with its geometry, and
+   * its batch's instance layout never does
+   */
+  public keepsShaderKeyFor(item: Mesh3DData): boolean {
+    return (
+      this.lastGeometryUid === item.geometry.uid &&
+      this.lastBillboardMode === item.billboardMode &&
+      this.lastReceiveShadow === item.receiveShadow
+    );
+  }
+
+  public claimBuiltFrom(item: Mesh3DData, viewShaderVersion: number, shaderKey: number): void {
     const material = item.material;
 
+    this.shaderKey = shaderKey;
     this.lastGeometryUid = item.geometry.uid;
     this.lastMaterialUid = material.uid;
     this.lastDescriptorDirtyId = material._descriptorDirtyId;
