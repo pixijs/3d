@@ -3,7 +3,7 @@ import { ExtensionType, Shader, ShaderStage } from 'pixi.js';
 
 import type { BaseMaterial3D } from '../../../materials/BaseMaterial3D';
 import {
-  collectTextures,
+  collectTextureNames,
   getMaterialLayout,
   validateMaterialStruct,
   validateMaterialTextureSlots,
@@ -230,7 +230,7 @@ function assertStageBindingBudget(
     const [over, overLimit, other] = samplersOver
       ? [samplerCount, samplerLimit, `Sampled textures: ${textures} of ${textureLimit}`]
       : [textureCount, textureLimit, `Samplers: ${samplers} of ${samplerLimit}`];
-    const names = collectTextures(bits).map((slot) => slot.name);
+    const names = collectTextureNames(bits);
 
     throw new Error(
       `[MaterialSystemGpu] ${material.constructor.name}'s shader binds ${over} in the ${stageName} ` +

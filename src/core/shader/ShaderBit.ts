@@ -357,15 +357,15 @@ export type ShaderBit<
    * - `transmissionUV`: in the fragment stage, the mesh UV to sample the texture at, from the set it's
    *   paired with (see {@link TextureWithUvSet})
    *
-   * A `'texture_2d_array<f32>'` slot takes a 2D array texture, and its sample functions take the
-   * layer as an `i32` (`int` in GLSL) after `uv`, as in `sampleMyLayers(uv, layer)`. Left empty, it
-   * holds one white layer. Pixi makes a source with one layer 2D, so give a one-layer array
-   * `viewDimension: '2d-array'`.
-   *
    * Don't declare `transmissionUV` yourself, or the shader fails to compile; a pass's shader with a
    * template of its own has it only when one of its bits declares `vUV` in `interStage`. Pixi uploads
    * images with their alpha premultiplied by default, so divide a sample's `rgb` by its `a`, as in
    * `c.rgb / max(c.a, 0.001)`, to read the colour the image stores.
+   *
+   * A `'texture_2d_array<f32>'` slot takes only a 2D array texture, such as one whose source has
+   * `arrayLayerCount: 4`. Its sample functions take the layer as an `i32` (`int` in GLSL) after `uv`,
+   * as in `sampleMyLayers(uv, layer)`. A one-layer array needs `viewDimension: '2d-array'` on its
+   * source.
    * @example
    * ```ts
    * const myBit: ShaderBit = {

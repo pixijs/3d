@@ -16,12 +16,20 @@ const secondLayerBit: ShaderBit = {
   ],
   gpu: {
     fragment: {
-      material: /*wgsl*/ `albedo *= decodeColor(sampleLayers(layersUV, 1).rgb * sampleEmptyLayers(emptyLayersUV, 0).rgb);`,
+      material: /*wgsl*/ `
+  albedo *= decodeColor(sampleLayers(layersUV, 1).rgb * sampleLayersDirect(layersUV, 1).rgb
+    * sampleLayersGrad(layersUV, 1, dpdx(layersUV), dpdy(layersUV)).rgb
+    * sampleEmptyLayers(emptyLayersUV, 0).rgb);
+`,
     },
   },
   gl: {
     fragment: {
-      material: /*glsl*/ `albedo *= decodeColor(sampleLayers(layersUV, 1).rgb * sampleEmptyLayers(emptyLayersUV, 0).rgb);`,
+      material: /*glsl*/ `
+  albedo *= decodeColor(sampleLayers(layersUV, 1).rgb * sampleLayersDirect(layersUV, 1).rgb
+    * sampleLayersGrad(layersUV, 1, dFdx(layersUV), dFdy(layersUV)).rgb
+    * sampleEmptyLayers(emptyLayersUV, 0).rgb);
+`,
     },
   },
 };
@@ -53,9 +61,10 @@ describe('2D array texture slots', () => {
         const pixels = await renderFrame(app);
         const center = (32 * 64 + 32) * 4;
 
-        expect([...pixels.subarray(center, center + 3)], 'layer 1 is green, and the empty slot is white').toEqual([
-          0, 255, 0,
-        ]);
+        expect(
+          [...pixels.subarray(center, center + 3)],
+          'sampleLayers, sampleLayersDirect and sampleLayersGrad all read layer 1, which is green, and the empty slot reads white',
+        ).toEqual([0, 255, 0]);
 
         view3d.destroy({ children: true });
         layers.destroy(true);

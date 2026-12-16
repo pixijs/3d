@@ -14,7 +14,7 @@ interface MaterialLayout {
 export function getMaterialLayout(bits: readonly ShaderBit[]): MaterialLayout {
   return {
     structSnapshot: materialStructSnapshot(mergeMaterialStruct(bits)),
-    textureNames: collectTextures(bits).map((slot) => slot.name),
+    textureNames: collectTextureNames(bits),
   };
 }
 
@@ -63,6 +63,11 @@ export function collectTextures(bits: readonly ShaderBit[]): MaterialTextureSlot
   }
 
   return slots;
+}
+
+/** @internal */
+export function collectTextureNames(bits: readonly ShaderBit[]): string[] {
+  return collectTextures(bits).map((slot) => slot.name);
 }
 
 /**

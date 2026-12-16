@@ -24,7 +24,7 @@ import { getOrCreateMaterialTexturesClass } from './utils/createMaterialTextures
 import type { MaterialTextures } from './utils/createMaterialTexturesClass';
 import { refreshBindGroup } from './utils/refreshBindGroup';
 import { textureSetId } from './utils/textureSetId';
-import { collectTextures, toTextureSlot } from './utils/validateMaterialTextureSlots';
+import { collectTextureNames, toTextureSlot } from './utils/validateMaterialTextureSlots';
 import type { MaterialTextureSlot } from './utils/validateMaterialTextureSlots';
 
 /** @internal */
@@ -928,12 +928,8 @@ export class BaseMaterial3D<
         ...options.textures,
       });
 
-      const glNames = collectTextures(this._descriptor.bitsGl)
-        .map((slot) => slot.name)
-        .join('|');
-      const gpuNames = collectTextures(this._descriptor.bitsGpu)
-        .map((slot) => slot.name)
-        .join('|');
+      const glNames = collectTextureNames(this._descriptor.bitsGl).join('|');
+      const gpuNames = collectTextureNames(this._descriptor.bitsGpu).join('|');
       if (glNames !== gpuNames) {
         throw new Error(
           `[BaseMaterial3D] descriptor.bitsGl declares textures [${glNames}] but bitsGpu declares ` +
@@ -1587,7 +1583,7 @@ export class BaseMaterial3D<
     }
 
     const textures: Record<string, TextureInput | undefined> = {};
-    for (const { name } of collectTextures(this.extraBits)) textures[name] = this._textureInput(name);
+    for (const name of collectTextureNames(this.extraBits)) textures[name] = this._textureInput(name);
 
     const options: BaseMaterial3DOptions = {
       label: this.label,
