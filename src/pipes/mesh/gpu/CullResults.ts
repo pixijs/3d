@@ -4,9 +4,9 @@ import type { Mesh3DBatch } from '../batch/Mesh3DBatch';
 import { CullResult } from './CullResult';
 
 /**
- * One pass's or one shadow cascade's pooled {@link CullResult}s, one per batch. The mesh pipe's WebGPU
- * half keeps one per `PipeDrawOptions.passUid` and hands them back with {@link CullResults.release}, so no bundle
- * outlives its survivor buffer.
+ * One pass's or one shadow cascade's pooled {@link CullResult}s, one per batch. The mesh pipe's WebGPU adaptor keeps
+ * one per `PipeDrawOptions.passUid` and hands them back with {@link CullResults.release}, so no bundle outlives its
+ * survivor buffer.
  * @internal
  */
 export class CullResults {

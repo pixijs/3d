@@ -16,7 +16,7 @@ import { materialRowBitGl } from './bits/meshPipeVertexBitGl';
 import { packGlBatchKey } from './packGlBatchKey';
 
 /**
- * The WebGL half of a view's mesh pipe, which draws its batches; `MeshPipe.update` makes it
+ * The WebGL adaptor of a view's mesh pipe, which draws its batches; `MeshPipe.update` makes it
  * @internal
  */
 export class MeshAdaptorGl implements MeshAdaptor {

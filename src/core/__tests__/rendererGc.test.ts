@@ -267,7 +267,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       expect(opaque.commandList.count).toBe(0);
       expect(
         view3d._meshPipe.adaptor,
-        'the mesh pipe let go of the half that draws, and with it every WebGPU cull result and bundle',
+        'the mesh pipe let go of its adaptor, and with it every WebGPU cull result and bundle',
       ).toBeNull();
       expect(shadowPass(view3d)._renderTarget).toBeNull();
       expect(captures(opaque.commandList).size, "the build's captures went with it").toBe(0);
@@ -651,7 +651,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 }
 
 describe('renderer gc of cull results (webgpu)', () => {
-  it("frees a pass's and a cascade's cull results when their graph goes, a cascade's when its light goes, and draws clean after", async () => {
+  it("frees a pass's and a cascade's cull results when the graph goes and a cascade's when its light leaves, then renders with no errors", async () => {
     const app = await getApp<Renderer>({
       id: 'gc-cull-results-release',
       appOptions: { preference: 'webgpu', width: SIZE, height: SIZE, backgroundColor: 0x101018 },

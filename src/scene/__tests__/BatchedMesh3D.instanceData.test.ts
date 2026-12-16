@@ -617,7 +617,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       }
     });
 
-    it('throws when a pipe from outside compiles a material that reads instance data, naming the bit', async () => {
+    it('throws when a pipe other than the mesh pipe compiles a material that reads instance data, naming the bit', async () => {
       const app = await getApp<Renderer>({ id: `batched-instance-outside-pipe-${preference}`, appOptions });
 
       try {
@@ -631,7 +631,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         const pass = view3d.passByBit[RenderPassBit.OPAQUE];
 
         expect(() => material3d.compilePassShader(material, pass, view3d, [])).toThrow(
-          /"testInstanceTint" reads instance data, but only the mesh pipe reads it/,
+          /"testInstanceTint" reads instance data, which only the mesh pipe provides/,
         );
 
         view3d.destroy({ children: true });

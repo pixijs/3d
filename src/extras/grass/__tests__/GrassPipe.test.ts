@@ -33,6 +33,14 @@ function probe(grass: GrassPipe): GrassProbe {
   return grass as unknown as GrassProbe;
 }
 
+function collectStale(renderer: Renderer, stale: Buffer[]): void {
+  const saved = renderer.gc.maxUnusedTime;
+  renderer.gc.maxUnusedTime = 1000;
+  for (const buffer of stale) buffer._gcLastUsed = performance.now() - 100_000;
+  renderer.gc.run();
+  renderer.gc.maxUnusedTime = saved;
+}
+
 function lit(pixels: Uint8Array | Uint8ClampedArray): number {
   let count = 0;
   for (let i = 0; i < pixels.length; i += 4) {
@@ -351,7 +359,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       });
     });
 
-    it("has its material's row before the first frame's pipes update, so the frame's one upload carries it", async () => {
+    it("registers its material's row before the pipes' update in the first frame, so that frame's one store upload carries the row", async () => {
       await withApp('row-before-update', async (app) => {
         const grass = field();
         const rowsAtUpdate: number[] = [];
@@ -417,7 +425,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         view3d.unload();
 
-        expect(probe(grass)._gpu ?? probe(grass)._gl, 'the GPU half went').toBe(null);
+        expect(probe(grass)._gpu ?? probe(grass)._gl, 'the grass adaptor went').toBe(null);
         expect(
           [...gpuBuffers, ...glSources].every((resource) => resource.destroyed),
           'its buffers and textures',
@@ -513,6 +521,46 @@ describe('GrassPipe (webgpu)', () => {
 
       view3d.destroy({ children: true });
       feed.destroy(true);
+      grass.material.destroy();
+      grass.destroy();
+    } finally {
+      app.destroy();
+    }
+  });
+
+  it("draws the same field after pixi's GC frees its buffers while its view is hidden", async () => {
+    const app = await getApp<Renderer>({
+      id: 'grass-pipe-gc-webgpu',
+      appOptions: { preference: 'webgpu', width: SIZE, height: SIZE, backgroundColor: 0x000000 },
+    });
+
+    try {
+      const grass = field();
+      const view3d = fieldView(grass);
+
+      app.stage.addChild(view3d);
+
+      const before = [...(await renderFrame(app))];
+      const gpu = probe(grass)._gpu!;
+      const buffers = [
+        gpu._blades,
+        ...Object.values(gpu._culls).flatMap((state) => [state.args, state.visibleChunks, state.cullUniforms]),
+      ];
+
+      view3d.visible = false;
+      app.render();
+      collectStale(app.renderer, buffers);
+
+      expect(
+        buffers.every((buffer) => !buffer._gpuData[app.renderer.uid]),
+        "the sweep freed the grass's GPU buffers",
+      ).toBe(true);
+
+      view3d.visible = true;
+
+      expect([...(await renderFrame(app))], 'the field as before').toEqual(before);
+
+      view3d.destroy({ children: true });
       grass.material.destroy();
       grass.destroy();
     } finally {

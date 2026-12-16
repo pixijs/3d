@@ -1,6 +1,6 @@
 /** The props the grass lesson stands on: the blade texture, a pointed blade in alpha that the mask cuts out */
 
-import { BufferImageSource, Texture } from 'pixi.js';
+import { BufferImageSource, Color, Texture } from 'pixi.js';
 
 import { CLAY } from '../shared/theme/palette';
 
@@ -10,19 +10,14 @@ const BLADE_TEXTURE_HEIGHT = 64;
 /** How fast a blade narrows towards its tip: under 1 keeps it full near the root and sharp at the point */
 const TAPER = 0.6;
 
-/** Splits a 0xrrggbb colour into its three bytes */
-function channels(color: number): [number, number, number] {
-  return [(color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff];
-}
-
 /**
  * A blade drawn into a small texture: purple at the root and lilac at the tip, opaque inside the blade's outline and
  * clear black outside it. The texture's top row is the blade's tip.
  */
 export function createBladeTexture(): Texture {
   const pixels = new Uint8Array(BLADE_TEXTURE_WIDTH * BLADE_TEXTURE_HEIGHT * 4);
-  const root = channels(CLAY.purple);
-  const tip = channels(CLAY.lilac);
+  const root = new Color(CLAY.purple).toUint8RgbArray();
+  const tip = new Color(CLAY.lilac).toUint8RgbArray();
 
   for (let y = 0; y < BLADE_TEXTURE_HEIGHT; y++) {
     const up = 1 - y / (BLADE_TEXTURE_HEIGHT - 1);
