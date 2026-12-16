@@ -294,7 +294,8 @@ up. It runs on Playwright's fake clock, so the motion lands on the same frame ev
 0.5% of its pixels differ (a few examples that drift more get a wider margin), or when the page logs an error or a
 warning. Name examples to shoot only those, as in `npm run test:example-shots -- materials_clearcoat`, and add
 `--update` to retake a reference after an intended change. A failure leaves the expected, actual and diff images side
-by side in `.pr_uploads/examples/`.
+by side in `.pr_uploads/examples/`. To look at an example without comparing it, as on its other theme, run
+`npm run shot -- 'example/<id>?theme=dark'` (`playground/README.md`).
 
 ## Done means
 

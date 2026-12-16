@@ -130,8 +130,8 @@ export interface GrassPipeOptions {
   /**
    * Whether the grass casts shadows; each shadow cascade draws the field again
    *
-   * Fixed once the pipe is made: the view reads which passes a pipe draws in only once. Make a new
-   * `GrassPipe` to change it.
+   * Fixed once the pipe is made: the view reads which passes a pipe draws in only once. To change it, make a new
+   * `GrassPipe` and a new view, since a view takes its pipes only when it's made.
    * @default false
    * @example
    * ```ts
@@ -146,11 +146,10 @@ export interface GrassPipeOptions {
  *
  * Blades fill a square on the ground, centred on the origin at y 0. They draw with any material,
  * so they are lit, shadowed, fogged and tone mapped like a mesh, and sway in {@link GrassPipe#wind}
- * as {@link GrassPipe#time} moves. The field is split into patches about 4 metres across, and each
- * camera draws only the patches in its view and within {@link GrassPipe#drawDistance}, fewer
- * blades the further they are past {@link GrassPipe#thinDistance}: one draw per camera, plus one
- * per shadow cascade with `castShadow`. WebGPU culls the patches on the GPU; WebGL culls them on
- * the CPU.
+ * as {@link GrassPipe#time} moves. The pipe splits the field into patches about 4 metres across. Each camera draws
+ * only the patches in its view and within {@link GrassPipe#drawDistance}, with fewer blades the further they are
+ * past {@link GrassPipe#thinDistance}. It draws once per camera, plus once per shadow cascade with `castShadow`.
+ * WebGPU culls the patches on the GPU; WebGL culls them on the CPU.
  *
  * Each blade costs 16 bytes of GPU memory, so 200 metres square at 30 blades a square metre is
  * 1.2 million blades and 19 MB. The view doesn't own the pipe: call {@link GrassPipe#destroy}
@@ -221,9 +220,9 @@ export class GrassPipe implements DrawPipe, MaterialUser {
    * {@link GrassPipe#drawDistance}
    *
    * Past it, blades fade out one by one until about half as many are left at twice the distance, a
-   * third at three times, and so on, and the ones left widen to cover the same ground. Far grass
-   * then costs about as much as a ring of near grass. Each blade shrinks away over a stretch of
-   * ground rather than disappearing, so nothing pops as the camera moves.
+   * third at three times, and so on, and the ones left widen to cover the same ground. Each ring of
+   * far grass then costs about as much as a ring of the same width at the thin distance. Each blade
+   * shrinks away over a stretch of ground rather than disappearing, so nothing pops as the camera moves.
    * @example
    * ```ts
    * grass.thinDistance = 20;
@@ -478,7 +477,7 @@ export class GrassPipe implements DrawPipe, MaterialUser {
     this._blades = null;
   }
 
-  /** A shader can't take `Infinity`, so a field that doesn't thin starts thinning further out than any field reaches */
+  /** A shader can't take `Infinity`, so a field with no thinning gets a thin distance past the edge of any field */
   private _clampedThinDistance(): number {
     return Math.min(Math.max(this.thinDistance, 1e-3), 1e9);
   }

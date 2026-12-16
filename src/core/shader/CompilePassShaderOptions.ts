@@ -20,13 +20,13 @@ export interface CompilePassShaderOptions {
    * @internal
    */
   bind?: boolean;
-  /** The mesh pipe's; without them a bit that reads instance data throws @internal */
+  /** The mesh pipe's compiler plugins; without them a bit that reads instance data throws @internal */
   plugins?: readonly ShaderCompilerPlugin[];
   /** @internal */
   instanceLayout?: InstanceDataLayout;
   /**
-   * WebGL: the mesh pipe's bit that sets the material's row, which only the engine's template declares, so it isn't
-   * one of the pipe's bits
+   * WebGL: the mesh pipe's bit that sets the material's row in `vMaterialIndex`. A pass's own template, drawn as
+   * written, has no `vMaterialIndex`, so this bit isn't one of the pipe's bits
    * @internal
    */
   materialRowBitGl?: ShaderBit;

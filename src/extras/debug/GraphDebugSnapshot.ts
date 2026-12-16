@@ -26,7 +26,7 @@ import type { View3D } from '../../scene/View3D';
  * @category extras:debug
  * @advanced
  */
-export const GRAPH_DEBUG_SNAPSHOT_VERSION = 4;
+export const GRAPH_DEBUG_SNAPSHOT_VERSION = 5;
 
 /**
  * Kind of scene pass: a shaded pass that draws meshes, or the shadow pass

@@ -24,7 +24,8 @@ How code in `@pixi/3d` is written. Authors read it before writing code; reviewer
 
 ## Changing an API
 
-- `@pixi/3d` isn't released yet, so an API change replaces the old shape outright, with no deprecated alias or compatibility shim left behind.
+- Breaking changes are accepted until 1.0.0. A change is breaking when code written against the public API of the `latest` release on npm stops compiling, throws, or draws or returns something different. That includes a renamed or removed export or option, a changed default or type, and a name in shader source, such as a fragment local, that custom shader bits use or may already declare. A fix that makes the result match the docs or the glTF spec isn't breaking, and neither is a change to API added since that release.
+- A breaking change replaces the old shape outright, with no deprecated alias or compatibility shim. Its PR title starts with `breaking:`, even when the PR also adds a feature or fixes a bug, and its description gives each break a migration with before and after code.
 - The same change updates every use of the old shape in `docs/`, the guides, the READMEs, `examples/` and `playground/`.
 
 ## Misuse

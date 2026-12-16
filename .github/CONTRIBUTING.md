@@ -59,6 +59,8 @@ CI then runs `npm run build`, `npm run test:bundle` and `npm run test:dts`. Run 
 
 Push your branch to your fork and open a pull request against `main` on [pixijs/3d][repo]. Commit messages and the PR title must start with `feat:`, `fix:`, `chore:`, `breaking:` or `perf:`; CI checks the title. A PR stacked on another open PR, which must be reviewed before the parent merges, starts with `fixup(#<parent PR>):` instead. Make sure `npm test` passes first.
 
+A change that [`CODING_STANDARDS.md`](../CODING_STANDARDS.md#changing-an-api) calls breaking takes the `breaking:` prefix, and its PR description gives each break's migration under the "Breaking Changes / Behavior Changes" heading.
+
 ## Contributor Code of Conduct
 
 [Code of Conduct](CODE_OF_CONDUCT.md) is adapted from [Contributor Covenant, version 1.4](http://contributor-covenant.org/version/1/4).

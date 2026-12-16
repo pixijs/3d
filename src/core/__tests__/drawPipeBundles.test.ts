@@ -127,7 +127,7 @@ async function setup(id: string) {
 }
 
 describe("a pipe's own render bundle (webgpu)", () => {
-  it('replays from a moved camera and at a new exposure without recording again, and with new uniforms of its own once the pipe uploads them', async () => {
+  it('replays without recording again: from a moved camera, at a new exposure, and with new uniforms of its own once the pipe uploads them', async () => {
     const { app, pipe, view3d, center } = await setup('draw-pipe-bundles-replay');
 
     try {

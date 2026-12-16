@@ -46,7 +46,10 @@ export class SwarmPipe implements DrawPipe {
   private readonly _count: number;
   private readonly _radius: number;
 
-  /** One `vec4` per dot: its position, and a lane the move leaves at 1. The move writes it and the draw reads it */
+  /**
+   * One `vec4` per dot: its position, and a fourth lane left at 1. The compute pass, or the CPU on WebGL, writes it
+   * and the draw reads it
+   */
   private readonly _dots: Buffer;
 
   /** The compute pass's inputs: the time and the radius, padded to 16 bytes */
@@ -62,7 +65,12 @@ export class SwarmPipe implements DrawPipe {
   private readonly _state = new State();
 
   /** Made in `init` on WebGPU; WebGL has none */
-  private _move: { pipeline: GPUComputePipeline; bindGroup: GPUBindGroup } | null = null;
+  private _computePipeline: GPUComputePipeline | null = null;
+
+  private _computeBindGroup: GPUBindGroup | null = null;
+  /** The GPU copies `_computeBindGroup` binds */
+  private _computeParams: GPUBuffer | null = null;
+  private _computeDots: GPUBuffer | null = null;
 
   /** Compiled on the first draw, for the renderer that draws it */
   private _shader: Shader | null = null;
@@ -96,48 +104,42 @@ export class SwarmPipe implements DrawPipe {
     Color.shared.setValue(color).toRgbArray(this._uniforms.uniforms.uColor);
   }
 
-  /** Builds the compute pass on WebGPU; the view calls it before the first `update` */
+  /** Builds the compute pipeline on WebGPU; the view calls it before the first `update` */
   public init(renderer: WebGLRenderer | WebGPURenderer): void {
     if (renderer.type !== RendererType.WEBGPU) return;
 
-    const gpuRenderer = renderer as WebGPURenderer;
-    const device = gpuRenderer.gpu.device;
-    const pipeline = device.createComputePipeline({
+    const device = (renderer as WebGPURenderer).gpu.device;
+
+    this._computePipeline = device.createComputePipeline({
       layout: 'auto',
       compute: { module: device.createShaderModule({ code: MOVE_WGSL }), entryPoint: 'main' },
     });
-
-    // `getGPUBuffer` makes each buffer's GPU copy, so pixi and the pass share one.
-    const bindGroup = device.createBindGroup({
-      layout: pipeline.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: gpuRenderer.buffer.getGPUBuffer(this._params) } },
-        { binding: 1, resource: { buffer: gpuRenderer.buffer.getGPUBuffer(this._dots) } },
-      ],
-    });
-
-    this._move = { pipeline, bindGroup };
   }
 
   /** Moves every dot once a frame, before any pass: in a compute pass on WebGPU, on the CPU on WebGL */
   public update(session: RenderSession): void {
-    if (!this._move) {
+    const pipeline = this._computePipeline;
+
+    if (!pipeline) {
       this._moveOnCpu();
       this.movedBy = 'CPU (WebGL)';
 
       return;
     }
 
+    const renderer = session.renderer as WebGPURenderer;
+    const bindGroup = this._getComputeBindGroup(renderer, pipeline);
+
     (this._params.data as Float32Array)[0] = this.time;
     // pixi uploads a buffer on `update()` once it has made its GPU copy, so the time lands before the pass runs.
     this._params.update();
 
-    const device = (session.renderer as WebGPURenderer).gpu.device;
+    const device = renderer.gpu.device;
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginComputePass();
 
-    pass.setPipeline(this._move.pipeline);
-    pass.setBindGroup(0, this._move.bindGroup);
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, bindGroup);
     pass.dispatchWorkgroups(this._count / WORKGROUP_SIZE);
     pass.end();
     // Submitted now, so it runs before the frame's draws, which pixi submits at the end of the frame.
@@ -165,10 +167,37 @@ export class SwarmPipe implements DrawPipe {
     session.renderer.encoder.draw({ geometry: this._geometry, shader, state: this._state });
   }
 
-  /** Drops the compute pass with the renderer; the next `init` builds it again */
+  /** Drops the compute pipeline and its bind group with the renderer; the next `init` and `update` make them again */
   public unload(): void {
-    this._move = null;
+    this._computePipeline = null;
+    this._computeBindGroup = null;
+    this._computeParams = null;
+    this._computeDots = null;
     this._shader = null;
+  }
+
+  /**
+   * The compute pass's bind group, made again whenever a buffer's GPU copy changes. `getGPUBuffer` gives the copy and
+   * makes one if pixi has none, so pixi and the pass share it. pixi's garbage collector frees a copy nothing has used
+   * for a minute, such as while the view is hidden, and a bind group made once would then bind a destroyed buffer.
+   */
+  private _getComputeBindGroup(renderer: WebGPURenderer, pipeline: GPUComputePipeline): GPUBindGroup {
+    const params = renderer.buffer.getGPUBuffer(this._params);
+    const dots = renderer.buffer.getGPUBuffer(this._dots);
+
+    if (!this._computeBindGroup || params !== this._computeParams || dots !== this._computeDots) {
+      this._computeParams = params;
+      this._computeDots = dots;
+      this._computeBindGroup = renderer.gpu.device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: params } },
+          { binding: 1, resource: { buffer: dots } },
+        ],
+      });
+    }
+
+    return this._computeBindGroup;
   }
 
   /** `MOVE_WGSL`'s formula in TypeScript, for WebGL */

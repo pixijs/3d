@@ -42,7 +42,7 @@ gallery.
 | animation_procedural-skeleton | WebGPU: pixi's vertex layout cache keys on attribute locations alone, so two shaders share the wrong layout |
 | shaders_refraction            | The pass-bit registry doesn't seed `blendedRefraction`, so a material that joins it gets the wrong bit      |
 | materials_procedural-textures | `FullscreenPass` can't read an imported persistent texture: `RenderGraph._inputClamp` throws                |
-| post_scene-transitions        | A `View3D` with no meshes never runs its render graph, and it hits the same imported-texture throw          |
+| post_scene-transitions        | It reads an imported persistent texture too, so `RenderGraph._inputClamp` throws as above                   |
 | sprites_lit-sprites           | Shadows ignore `alphaMode: 'mask'`: the masked wordmark cutouts cast solid quads                            |
 
 No dummy geometry, copied engine internals, alternate vertex layout or reduced-scope stand-in was used to hide a

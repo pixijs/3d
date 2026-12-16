@@ -10,8 +10,8 @@ import type { GrassCullInput, GrassField } from './grassField';
 const WORKGROUP_SIZE = 64;
 
 /**
- * One thread per patch. A patch past the thin distance keeps only the chunks its nearest blades still draw, enough
- * for the vertex stage's fade; it claims a run of the instance count and writes those chunks at that run's slots
+ * One thread per patch. Past the thin distance, a patch keeps only the chunks whose blades still draw at its nearest
+ * point, fading ones included. `atomicAdd` on the instance count returns where its chunks go in the visible list
  */
 const CULL_WGSL = /* wgsl */ `
 struct GrassDrawArgs {
@@ -84,9 +84,8 @@ const drawOptions: Parameters<GpuEncoderSystem['drawIndirect']>[0] = {
 };
 
 /**
- * `GrassPipe` on WebGPU: it culls patches and thins far ones in a compute pass per pass, in `prepare`, and draws
- * the surviving chunks with one indirect draw. Each cull submits its own encoder, after the `writeBuffer` calls it reads and before the frame's
- * render submit, since WebGPU runs submitted work in order
+ * Each pass's cull submits its own encoder, after the `writeBuffer` calls it reads and before the frame's render
+ * submit, since WebGPU runs submitted work in order
  * @internal
  */
 export class GrassAdaptorGpu {

@@ -60,8 +60,8 @@ export function meshShaderInputs(mesh: Mesh3DData): MaterialShaderInputs {
 }
 
 /**
- * The half of the mesh pipe that draws, `MeshAdaptorGpu` or `MeshAdaptorGl`: made by the renderer's `mesh3d` system at the
- * first `MeshPipe.update` with something to draw, and freed by `MeshPipe.unload`
+ * The mesh pipe's adaptor, `MeshAdaptorGpu` or `MeshAdaptorGl`: made by the renderer's `mesh3d` system at the first
+ * `MeshPipe.update` with something to draw, and freed by `MeshPipe.unload`
  * @internal
  */
 export interface MeshAdaptor {
@@ -98,8 +98,7 @@ let shaderVersionCount = 0;
 /**
  * A view's meshes, and the pipe that draws them
  *
- * This half is made with the view and needs no renderer: the batches, the mesh lists, the bone pit, what attaches to
- * them and the mesh half of the frame's update. Its mesh adaptor, made by the first update with something to draw, draws.
+ * Made with the view, so it needs no renderer; its `adaptor` does the drawing.
  * @internal
  */
 export class MeshPipe implements DrawPipe {
@@ -143,7 +142,7 @@ export class MeshPipe implements DrawPipe {
   /** Bumped whenever `batches` gains or loses a batch, so holders of per-batch state rescan only then */
   public batchesDirtyId = 0;
 
-  /** The half that draws, from the first update with a mesh or a batch until `unload` */
+  /** The adaptor, from the first update with a mesh or a batch until `unload` */
   public adaptor: MeshAdaptor | null = null;
 
   /**
@@ -230,7 +229,7 @@ export class MeshPipe implements DrawPipe {
   }
 
   /**
-   * The mesh half of the frame's update, then the mesh adaptor's. Bones and morphs settle before the batch walks, since
+   * The mesh part of the frame's update, then the adaptor's. Bones and morphs settle before the batch walks, since
    * store rows copy their offsets, and `Mesh3DBatch.applyEdits` runs last, once every joining item has its keys.
    *
    * The first update with a mesh or a batch makes the mesh adaptor, so a view with none makes neither it nor the renderer's
@@ -634,7 +633,10 @@ export class MeshPipe implements DrawPipe {
     if (pass._updatesViewKey) list.view.updateKey(item.uid, item._sortKey);
   }
 
-  /** Covers the pipe's own stores; the mesh adaptor's `update` covers the renderer's, and the view pipe the material store */
+  /**
+   * Invalidates the draw caches over the pipe's own stores when one grows; the adaptor's `update` does it for the
+   * renderer's stores, and the view pipe for the material store
+   */
   private _invalidateGrownStores(): void {
     for (let b = 0; b < this.batches.length; b++) {
       const batch = this.batches[b];
