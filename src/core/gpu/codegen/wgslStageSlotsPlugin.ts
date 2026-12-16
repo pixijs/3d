@@ -33,8 +33,10 @@ function warnUnusedSlots(templateSource: string, result: Record<string, string>)
 }
 
 /**
- * Only a shader with a fragment `fetch` copies the entry's parameter into a writable `input`, so no other pays for
- * it; `fragmentInputParam` is set after `warnUnusedSlots`, since few templates have its marker
+ * Only a shader with a fragment `fetch` copies the entry's parameter into a writable `input`, so no other pays for it
+ *
+ * Sets `fragmentInputParam` after `warnUnusedSlots`, since it's never empty and would warn for every template without
+ * its marker.
  * @internal
  */
 export const wgslStageSlotsPlugin: ShaderCompilerPlugin = {

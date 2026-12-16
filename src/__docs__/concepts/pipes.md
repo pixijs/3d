@@ -104,24 +104,32 @@ The compile gives the material a row in the renderer's material store when it ha
 
 The shader reads the material's own row, so each draw draws one material. To draw many materials that share textures in one draw, compile with `{ form: 'merged' }`, register each material with `renderer.material3d.materialStoreBuffer.register` in your `update`, and set `vMaterialIndex = row;` in your fetch from each one's {@link BaseMaterial3D#materialIndex | materialIndex}; see {@link MaterialShaderForm}.
 
-On WebGPU a pipe can also give the material what it shades at each pixel. A bit's `fragment.fetch` runs first in the fragment stage and writes `input.vPosition`, `input.vNormal`, `input.vUV` or any other varying, and the material's bits then read them as they read a mesh's. Use it when your pipe works those out per pixel, as a pass that shades a full-screen triangle from an id texture does. This one lights the ground with a normal an earlier pass stored for each pixel:
+On WebGPU a pipe's bit can also have a `fragment.fetch`, which runs first in the fragment stage and can write `input.vPosition`, `input.vNormal`, `input.vUV` or any other varying. The material's bits then read them as they read a mesh's. A varying the fetch leaves alone keeps what the vertex stage wrote.
+
+Here a pipe draws balls, each as one flat disc that faces the camera. Its vertex fetch writes each vertex's offset from the disc's centre, in radii, to a varying its bit declares in {@link ShaderBit#interStage | interStage}, and the fragment stage reads it at each pixel. The pipe keeps the radius in its `pipe` group. The fragment fetch follows the pixel's view ray to the sphere's near side, and writes the point there and the sphere's normal:
 
 ```ts
-const groundFragmentBit: ShaderBit = {
-  name: 'groundFragment',
-  bindings: { pipe: { uGroundNormals: 'texture_2d<f32>' } },
+const ballFetchBit: ShaderBit = {
+  name: 'ballFetch',
   gpu: {
     fragment: {
-      fetch: `
-        let stored = textureLoad(uGroundNormals, vec2<i32>(input.position.xy), 0);
-        input.vNormal = stored.xyz * 2.0 - 1.0;
-      `,
+      fetch: /* wgsl */ `{
+        let radius = pipe.uBallRadius;
+        let fromCenter = input.vBallAcross * radius;
+        let fromCamera = input.vPosition - camera.uCameraPosition;
+        let ray = normalize(mix(fromCamera, -input.vNormal, camera.uProjectionMatrix[3][3]));
+        let closest = fromCenter - ray * dot(fromCenter, ray);
+        let surface = closest - ray * sqrt(max(radius * radius - dot(closest, closest), 0.0));
+
+        input.vPosition += surface - fromCenter;
+        input.vNormal = surface / radius;
+      }`,
     },
   },
 };
 ```
 
-List it with your pipe's other bits and add the texture's source to your `pipe` bind group under its name. A varying the fetch leaves alone keeps what the vertex stage wrote. A texture picks its mip from the screen derivatives of the UV the fetch wrote, so a pixel beside a jump in that UV samples a small mip.
+List it with your pipe's other bits. WebGL has no fragment fetch, so there the balls draw as flat discs.
 
 The material tells each {@link MaterialUser} in its {@link BaseMaterial3D#users | users} when it changes. Add your pipe with `material.users.add(this)` when it starts drawing the material and remove it with `material.users.delete(this)` when it stops, as {@link GrassPipe} does in its `init` and `unload`. A pipe that draws several materials joins each one, and each call passes the material it comes from:
 
