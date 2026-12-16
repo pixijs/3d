@@ -252,7 +252,12 @@ export class Skeleton {
 
   private readonly _labelToIndex!: Record<string, number>;
 
+  /** One matrix in `_nodeWorldMatrix`'s layout */
   private readonly _bindShapeInverse?: Float32Array;
+  /**
+   * Twelve floats per node, a 4x4 without its bottom row, in column order, unlike `worldMatrix`'s row
+   * order. `updateWorld` multiplies them inline rather than through `Matrix4`'s helpers, a shape kept for speed
+   */
   private readonly _nodeWorldMatrix: Float32Array;
 
   /**
@@ -282,7 +287,7 @@ export class Skeleton {
     this.localRotation = new Float32Array(this.nodeCount * 4);
     this.localScale = new Float32Array(this.nodeCount * 3);
 
-    this._nodeWorldMatrix = new Float32Array(this.nodeCount * 16);
+    this._nodeWorldMatrix = new Float32Array(this.nodeCount * 12);
     this.worldMatrix = new Float32Array(this.jointCount * BONE_MATRIX_FLOATS);
 
     for (let i = 0; i < this.nodeCount; i++) {
@@ -290,12 +295,6 @@ export class Skeleton {
       this.localScale[i * 3 + 0] = 1;
       this.localScale[i * 3 + 1] = 1;
       this.localScale[i * 3 + 2] = 1;
-
-      const m = i * 16;
-      this._nodeWorldMatrix[m + 0] = 1;
-      this._nodeWorldMatrix[m + 5] = 1;
-      this._nodeWorldMatrix[m + 10] = 1;
-      this._nodeWorldMatrix[m + 15] = 1;
     }
 
     if (labels) {
@@ -305,7 +304,21 @@ export class Skeleton {
 
     if (bindShapeMatrix) {
       _bindShape.fromArray(bindShapeMatrix).getInverse(_bindShape, true);
-      this._bindShapeInverse = new Float32Array(_bindShape.elements);
+      const e = _bindShape.elements;
+      this._bindShapeInverse = new Float32Array([
+        e[0],
+        e[1],
+        e[2],
+        e[4],
+        e[5],
+        e[6],
+        e[8],
+        e[9],
+        e[10],
+        e[12],
+        e[13],
+        e[14],
+      ]);
     }
   }
 
@@ -398,36 +411,181 @@ export class Skeleton {
 
     if (!this.dirty) return;
 
-    for (let i = 0; i < this.nodeCount; i++) {
-      const parentIndex = this.parent[i];
+    const nodeCount = this.nodeCount;
+    const parent = this.parent;
+    const lp = this.localPosition;
+    const lr = this.localRotation;
+    const ls = this.localScale;
+    const nodeWorld = this._nodeWorldMatrix;
+    const bindShapeInv = this._bindShapeInverse;
 
-      this._writeTRSToMat4(i, this._nodeWorldMatrix);
+    for (let i = 0, p = 0, r = 0, m = 0; i < nodeCount; i++, p += 3, r += 4, m += 12) {
+      const tx = lp[p];
+      const ty = lp[p + 1];
+      const tz = lp[p + 2];
+
+      const qx = lr[r];
+      const qy = lr[r + 1];
+      const qz = lr[r + 2];
+      const qw = lr[r + 3];
+
+      const sx = ls[p];
+      const sy = ls[p + 1];
+      const sz = ls[p + 2];
+
+      const x2 = qx + qx;
+      const y2 = qy + qy;
+      const z2 = qz + qz;
+
+      const xx = qx * x2;
+      const xy = qx * y2;
+      const xz = qx * z2;
+      const yy = qy * y2;
+      const yz = qy * z2;
+      const zz = qz * z2;
+      const wx = qw * x2;
+      const wy = qw * y2;
+      const wz = qw * z2;
+
+      const b00 = (1 - (yy + zz)) * sx;
+      const b01 = (xy + wz) * sx;
+      const b02 = (xz - wy) * sx;
+
+      const b10 = (xy - wz) * sy;
+      const b11 = (1 - (xx + zz)) * sy;
+      const b12 = (yz + wx) * sy;
+
+      const b20 = (xz + wy) * sz;
+      const b21 = (yz - wx) * sz;
+      const b22 = (1 - (xx + yy)) * sz;
+
+      const parentIndex = parent[i];
 
       if (parentIndex >= 0) {
-        Matrix4.multiplyAffine(
-          this._nodeWorldMatrix,
-          i * 16,
-          this._nodeWorldMatrix,
-          parentIndex * 16,
-          this._nodeWorldMatrix,
-          i * 16,
-        );
-      } else if (this._bindShapeInverse !== undefined) {
-        Matrix4.multiplyAffine(this._nodeWorldMatrix, i * 16, this._bindShapeInverse, 0, this._nodeWorldMatrix, i * 16);
+        const pm = parentIndex * 12;
+        const a00 = nodeWorld[pm];
+        const a01 = nodeWorld[pm + 1];
+        const a02 = nodeWorld[pm + 2];
+        const a10 = nodeWorld[pm + 3];
+        const a11 = nodeWorld[pm + 4];
+        const a12 = nodeWorld[pm + 5];
+        const a20 = nodeWorld[pm + 6];
+        const a21 = nodeWorld[pm + 7];
+        const a22 = nodeWorld[pm + 8];
+        const a30 = nodeWorld[pm + 9];
+        const a31 = nodeWorld[pm + 10];
+        const a32 = nodeWorld[pm + 11];
+
+        nodeWorld[m] = a00 * b00 + a10 * b01 + a20 * b02;
+        nodeWorld[m + 1] = a01 * b00 + a11 * b01 + a21 * b02;
+        nodeWorld[m + 2] = a02 * b00 + a12 * b01 + a22 * b02;
+
+        nodeWorld[m + 3] = a00 * b10 + a10 * b11 + a20 * b12;
+        nodeWorld[m + 4] = a01 * b10 + a11 * b11 + a21 * b12;
+        nodeWorld[m + 5] = a02 * b10 + a12 * b11 + a22 * b12;
+
+        nodeWorld[m + 6] = a00 * b20 + a10 * b21 + a20 * b22;
+        nodeWorld[m + 7] = a01 * b20 + a11 * b21 + a21 * b22;
+        nodeWorld[m + 8] = a02 * b20 + a12 * b21 + a22 * b22;
+
+        nodeWorld[m + 9] = a00 * tx + a10 * ty + a20 * tz + a30;
+        nodeWorld[m + 10] = a01 * tx + a11 * ty + a21 * tz + a31;
+        nodeWorld[m + 11] = a02 * tx + a12 * ty + a22 * tz + a32;
+      } else if (bindShapeInv !== undefined) {
+        const a00 = bindShapeInv[0];
+        const a01 = bindShapeInv[1];
+        const a02 = bindShapeInv[2];
+        const a10 = bindShapeInv[3];
+        const a11 = bindShapeInv[4];
+        const a12 = bindShapeInv[5];
+        const a20 = bindShapeInv[6];
+        const a21 = bindShapeInv[7];
+        const a22 = bindShapeInv[8];
+        const a30 = bindShapeInv[9];
+        const a31 = bindShapeInv[10];
+        const a32 = bindShapeInv[11];
+
+        nodeWorld[m] = a00 * b00 + a10 * b01 + a20 * b02;
+        nodeWorld[m + 1] = a01 * b00 + a11 * b01 + a21 * b02;
+        nodeWorld[m + 2] = a02 * b00 + a12 * b01 + a22 * b02;
+
+        nodeWorld[m + 3] = a00 * b10 + a10 * b11 + a20 * b12;
+        nodeWorld[m + 4] = a01 * b10 + a11 * b11 + a21 * b12;
+        nodeWorld[m + 5] = a02 * b10 + a12 * b11 + a22 * b12;
+
+        nodeWorld[m + 6] = a00 * b20 + a10 * b21 + a20 * b22;
+        nodeWorld[m + 7] = a01 * b20 + a11 * b21 + a21 * b22;
+        nodeWorld[m + 8] = a02 * b20 + a12 * b21 + a22 * b22;
+
+        nodeWorld[m + 9] = a00 * tx + a10 * ty + a20 * tz + a30;
+        nodeWorld[m + 10] = a01 * tx + a11 * ty + a21 * tz + a31;
+        nodeWorld[m + 11] = a02 * tx + a12 * ty + a22 * tz + a32;
+      } else {
+        nodeWorld[m] = b00;
+        nodeWorld[m + 1] = b01;
+        nodeWorld[m + 2] = b02;
+
+        nodeWorld[m + 3] = b10;
+        nodeWorld[m + 4] = b11;
+        nodeWorld[m + 5] = b12;
+
+        nodeWorld[m + 6] = b20;
+        nodeWorld[m + 7] = b21;
+        nodeWorld[m + 8] = b22;
+
+        nodeWorld[m + 9] = tx;
+        nodeWorld[m + 10] = ty;
+        nodeWorld[m + 11] = tz;
       }
     }
 
-    for (let j = 0; j < this.jointCount; j++) {
-      const nodeIndex = this.joints[j];
+    const jointCount = this.jointCount;
+    const joints = this.joints;
+    const world = this.worldMatrix;
+    const ibm = this.inverseBindMatrices;
 
-      Matrix4.multiplyAffineTo3x4(
-        this.worldMatrix,
-        j * BONE_MATRIX_FLOATS,
-        this._nodeWorldMatrix,
-        nodeIndex * 16,
-        this.inverseBindMatrices,
-        j * 16,
-      );
+    for (let j = 0, w = 0, b = 0; j < jointCount; j++, w += BONE_MATRIX_FLOATS, b += 16) {
+      const a = joints[j] * 12;
+      const a00 = nodeWorld[a];
+      const a01 = nodeWorld[a + 1];
+      const a02 = nodeWorld[a + 2];
+      const a10 = nodeWorld[a + 3];
+      const a11 = nodeWorld[a + 4];
+      const a12 = nodeWorld[a + 5];
+      const a20 = nodeWorld[a + 6];
+      const a21 = nodeWorld[a + 7];
+      const a22 = nodeWorld[a + 8];
+      const a30 = nodeWorld[a + 9];
+      const a31 = nodeWorld[a + 10];
+      const a32 = nodeWorld[a + 11];
+
+      const b00 = ibm[b];
+      const b01 = ibm[b + 1];
+      const b02 = ibm[b + 2];
+      const b10 = ibm[b + 4];
+      const b11 = ibm[b + 5];
+      const b12 = ibm[b + 6];
+      const b20 = ibm[b + 8];
+      const b21 = ibm[b + 9];
+      const b22 = ibm[b + 10];
+      const b30 = ibm[b + 12];
+      const b31 = ibm[b + 13];
+      const b32 = ibm[b + 14];
+
+      world[w] = a00 * b00 + a10 * b01 + a20 * b02;
+      world[w + 1] = a00 * b10 + a10 * b11 + a20 * b12;
+      world[w + 2] = a00 * b20 + a10 * b21 + a20 * b22;
+      world[w + 3] = a00 * b30 + a10 * b31 + a20 * b32 + a30;
+
+      world[w + 4] = a01 * b00 + a11 * b01 + a21 * b02;
+      world[w + 5] = a01 * b10 + a11 * b11 + a21 * b12;
+      world[w + 6] = a01 * b20 + a11 * b21 + a21 * b22;
+      world[w + 7] = a01 * b30 + a11 * b31 + a21 * b32 + a31;
+
+      world[w + 8] = a02 * b00 + a12 * b01 + a22 * b02;
+      world[w + 9] = a02 * b10 + a12 * b11 + a22 * b12;
+      world[w + 10] = a02 * b20 + a12 * b21 + a22 * b22;
+      world[w + 11] = a02 * b30 + a12 * b31 + a22 * b32 + a32;
     }
 
     this._worldId = ++nextWorldId;
@@ -521,63 +679,5 @@ export class Skeleton {
 
     this._bonePitIndex = -1;
     this._bonePitTick = -1;
-  }
-
-  /**
-   * Expands the quaternion inline, so no intermediate matrix is made
-   * @internal
-   */
-  private _writeTRSToMat4(i: number, outMat: Float32Array): void {
-    const p = i * 3;
-    const r = i * 4;
-    const s = i * 3;
-    const m = i * 16;
-
-    const tx = this.localPosition[p + 0];
-    const ty = this.localPosition[p + 1];
-    const tz = this.localPosition[p + 2];
-
-    const x = this.localRotation[r + 0];
-    const y = this.localRotation[r + 1];
-    const z = this.localRotation[r + 2];
-    const w = this.localRotation[r + 3];
-
-    const sx = this.localScale[s + 0];
-    const sy = this.localScale[s + 1];
-    const sz = this.localScale[s + 2];
-
-    const x2 = x + x;
-    const y2 = y + y;
-    const z2 = z + z;
-
-    const xx = x * x2;
-    const xy = x * y2;
-    const xz = x * z2;
-    const yy = y * y2;
-    const yz = y * z2;
-    const zz = z * z2;
-    const wx = w * x2;
-    const wy = w * y2;
-    const wz = w * z2;
-
-    outMat[m + 0] = (1 - (yy + zz)) * sx;
-    outMat[m + 1] = (xy + wz) * sx;
-    outMat[m + 2] = (xz - wy) * sx;
-    outMat[m + 3] = 0;
-
-    outMat[m + 4] = (xy - wz) * sy;
-    outMat[m + 5] = (1 - (xx + zz)) * sy;
-    outMat[m + 6] = (yz + wx) * sy;
-    outMat[m + 7] = 0;
-
-    outMat[m + 8] = (xz + wy) * sz;
-    outMat[m + 9] = (yz - wx) * sz;
-    outMat[m + 10] = (1 - (xx + yy)) * sz;
-    outMat[m + 11] = 0;
-
-    outMat[m + 12] = tx;
-    outMat[m + 13] = ty;
-    outMat[m + 14] = tz;
-    outMat[m + 15] = 1;
   }
 }
