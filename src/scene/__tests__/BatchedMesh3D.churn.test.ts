@@ -2,11 +2,11 @@ import { getApp, readCanvasPixels } from '@test-utils';
 import type { Application, Renderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import { gpuCull } from '~/core/cull';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Matrix4 } from '~/math/matrix/Matrix4';
+import { gpuCull } from '~/pipes/mesh/cull';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import type { CullMode } from '~/scene/View3D';
 import { View3D } from '~/scene/View3D';

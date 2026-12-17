@@ -12,7 +12,7 @@ import { inlineWorker } from './scripts/build/inline-worker.mts';
 // bundled.
 //
 // The entry is `src/index.ts`, the same as the npm build. A bundle exports its whole
-// surface, which is why no barrel exports `core/gl/**` or `core/gpu/**`: each backend
+// surface, which is why no barrel exports a `gl` or `gpu` folder: each backend
 // stays in the lazy chunk its renderer loader imports.
 //
 // `extras` is a second file, `pixijs-3d-extras.mjs`, that a page imports next to the main
@@ -31,7 +31,7 @@ const CHUNK_NAMES: [test: RegExp, name: string][] = [
 
 const SRC = /[\\/]src[\\/]/;
 const EXTRAS = /[\\/]src[\\/]extras[\\/]/;
-const BACKEND = /[\\/]src[\\/]core[\\/](gl|gpu)[\\/]/;
+const BACKEND = /[\\/]src[\\/](?:[\\w-]+[\\/])+(gl|gpu)[\\/]/;
 /** The modules that register the shared extensions; the entry chunk must run every one */
 const ROOT_INITS = ['src/init.ts', 'src/assets/init.ts', 'src/events/init.ts'];
 
@@ -71,7 +71,7 @@ function namedImports(code: string, specifier: string): string[] {
 /**
  * Fails the build if the extras file imports a name its engine file does not export
  *
- * The engine entry leaves `core/gl` and `core/gpu` out, so an extras module that reaches into a
+ * The engine entry leaves the `gl` and `gpu` folders out, so an extras module that reaches into a
  * backend compiles to a named import the engine file cannot satisfy: a SyntaxError when the page
  * loads the extras file, not a build error. The two files come out of separate builds, so
  * whichever finishes second runs the comparison.

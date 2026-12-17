@@ -1,4 +1,4 @@
-import { collectTextureNames } from '../../../materials/utils/validateMaterialTextureSlots';
+import { collectTextures } from '../../../materials/utils/validateMaterialTextureSlots';
 import { materialBindingsBit } from '../../shader/bits/materialBindingsBit';
 import type { MaterialShaderForm } from '../../shader/bits/materialBindingsBit';
 import { capitalize } from '../../shader/codegen/parseBindingType';
@@ -8,15 +8,19 @@ import type { ShaderCompilerPlugin } from '../../shader/ShaderCompilerPlugin';
  * `sampleXDirect` passes zero gradients so it is legal in the vertex stage; `index` must number
  * textures as `materialBindingsBit` does
  */
-function textureGetters(funcName: string, index: number): string[] {
+function textureGetters(funcName: string, index: number, isArray: boolean): string[] {
   const pair = `uMaterialTexture${index}, uMaterialSampler${index}`;
+  const [param, layer] = isArray ? [', layer: i32', ', layer'] : ['', ''];
 
   return [
-    `fn ${funcName}Direct(uv: vec2<f32>) -> vec4<f32> {`,
-    `  return textureSampleGrad(${pair}, uv, vec2<f32>(0.0), vec2<f32>(0.0));`,
+    `fn ${funcName}Direct(uv: vec2<f32>${param}) -> vec4<f32> {`,
+    `  return textureSampleGrad(${pair}, uv${layer}, vec2<f32>(0.0), vec2<f32>(0.0));`,
     `}`,
-    `fn ${funcName}(uv: vec2<f32>) -> vec4<f32> {`,
-    `  return textureSample(${pair}, uv);`,
+    `fn ${funcName}Grad(uv: vec2<f32>${param}, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4<f32> {`,
+    `  return textureSampleGrad(${pair}, uv${layer}, ddx, ddy);`,
+    `}`,
+    `fn ${funcName}(uv: vec2<f32>${param}) -> vec4<f32> {`,
+    `  return textureSample(${pair}, uv${layer});`,
     `}`,
   ];
 }
@@ -38,16 +42,17 @@ export function createTexturesPluginGpu(form: MaterialShaderForm): ShaderCompile
     },
 
     injectCode(context) {
-      const names = collectTextureNames(context.bits);
+      const slots = collectTextures(context.bits);
       const uvSets = context.inputs.textureUvSets;
       const varyings = new Set(context.bits.flatMap((bit) => Object.keys(bit.interStage ?? {})));
       const lines: string[] = [];
       const uvLines: string[] = [];
 
-      for (let i = 0; i < names.length; i++) {
-        lines.push(...textureGetters(`sample${capitalize(names[i])}`, i));
+      for (let i = 0; i < slots.length; i++) {
+        const { name, type } = slots[i];
+        lines.push(...textureGetters(`sample${capitalize(name)}`, i, type === 'texture_2d_array<f32>'));
         const varying = uvSets?.[i] === 1 ? 'vUV1' : 'vUV';
-        if (varyings.has(varying)) uvLines.push(`let ${names[i]}UV = input.${varying};`);
+        if (varyings.has(varying)) uvLines.push(`let ${name}UV = input.${varying};`);
       }
 
       return { textureGetters: lines.join('\n'), fragmentMaterial: uvLines.join('\n  ') };

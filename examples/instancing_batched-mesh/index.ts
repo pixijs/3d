@@ -131,8 +131,8 @@ function useColors(count: number): void {
   for (let i = 0; i < swarm.size; i++) swarm.setMaterialAt(i, materials[colorIndexOf(layout, i, count)]);
 }
 
-// `setPassesAt` moves a slot in or out of each pass's draws and rebuilds its shader when it joins one, so it's for
-// set-up and switches like this one, not every frame.
+// `setPassesAt` moves a slot in or out of each pass's draws, so it's for set-up and switches like this one, not every
+// frame.
 function usePasses(passes: number): void {
   for (let i = 0; i < swarm.size; i++) swarm.setPassesAt(i, passes);
 }

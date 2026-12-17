@@ -3,10 +3,10 @@ import type { WebGLRenderer } from 'pixi.js';
 import { BufferImageSource, CubeTexture, Texture } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import { MERGE_THRESHOLD } from '~/core/batcher/batchConstants';
 import { SsaoEffect } from '~/extras/post-processing/effects/SsaoEffect';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
+import { MERGE_THRESHOLD } from '~/pipes/mesh/batch/batchConstants';
 import { DirectionalLight } from '~/scene/lights/DirectionalLight';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';

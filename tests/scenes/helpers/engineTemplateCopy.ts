@@ -1,14 +1,14 @@
 import type { ShaderBitTemplate } from '@pixi/3d';
 
 /**
- * A copy of the engine's material template (`MaterialSystemGpu` and `MaterialSystemGl`), with one line added right
- * after `finalColor = albedo;`
+ * A template of its own, copied from the engine's material template (`MaterialSystemGpu` and `MaterialSystemGl`) with
+ * the mesh pipe's fetch written into its vertex `main`, and one line added right after `finalColor = albedo;`
  * @param gpuLine - The WGSL line, or `''` for a template that reads only engine locals
  * @param glLine - The GLSL line, or `''` for the same
  */
 export function engineTemplateCopy(gpuLine: string, glLine: string): ShaderBitTemplate {
   return {
-    bindGroups: [{ name: 'global', ubo: true }, 'camera', 'batch'],
+    bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe', 'batch'],
     gpu: /* wgsl */ `
 {{header}}
 {{textureGetters}}
@@ -21,6 +21,7 @@ fn mainVertex(input: VertexInput,
 ) -> VertexOutput {
   var output: VertexOutput;
 
+  var vMaterialIndex: u32 = 0u;
   var position: vec4<f32>;
   var normal = vec3<f32>(0.0, 0.0, 1.0);
   var tangent = vec3<f32>(0.0);
@@ -28,13 +29,15 @@ fn mainVertex(input: VertexInput,
 
   let inst = uRenderableInstanceStorage[ii];
   let renderable = uRenderableStorage[inst.id];
-  let vMaterialIndex = renderable.materialIndex;
+  vMaterialIndex = renderable.materialIndex;
   {{vertexStoreAccess}}
 
   let batchWorldMatrix = uRenderableStorage[0].transform;
   var modelMatrix = batchWorldMatrix * renderable.transform;
 
   {{vertexInput}}
+
+  {{vertexDeform}}
 
   {{vertexBeforeTransform}}
 
@@ -57,7 +60,7 @@ fn mainVertex(input: VertexInput,
   output.vPosition      = worldPosition.xyz;
   output.vNormal        = worldNormal;
   output.vUV            = uv;
-  output.vMaterialIndex = renderable.materialIndex;
+  output.vMaterialIndex = vMaterialIndex;
 
   return output;
 }
@@ -106,6 +109,8 @@ void main() {
   {{input}}
 
   {{storeAccess}}
+
+  {{deform}}
 
   {{beforeTransform}}
 
@@ -167,7 +172,7 @@ void main() {
  * clearly apart from where the mesh's own shadow would
  */
 export const shiftedShadowTemplate: ShaderBitTemplate = {
-  bindGroups: [{ name: 'global', ubo: true }, 'camera'],
+  bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe'],
   gpu: /* wgsl */ `
 {{header}}
 {{vertexHeader}}
@@ -189,6 +194,8 @@ fn mainVertex(
   var tangent = vec3<f32>(0.0);
 
   {{vertexInput}}
+
+  {{vertexDeform}}
 
   position.x += 3.0;
 
@@ -217,6 +224,8 @@ void main() {
   vec3 tangent = vec3(0.0);
 
   {{input}}
+
+  {{deform}}
 
   position.x += 3.0;
 

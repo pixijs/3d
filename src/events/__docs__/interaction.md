@@ -68,7 +68,7 @@ target.interactiveChildren = false;
 A pointer listener on a 3D node gets a {@link Pointer3DEvent}, PixiJS's own event object with three {@link Event3DFields} added:
 
 - {@link Event3DFields#hit3D | hit3D}: what the ray hit, as a {@link RaycastHit3D}, or `null` on a miss. Its `point` is in world space, the scene's own coordinates. A per-triangle hit also has the `normal`, the direction the surface faces, and `uv`, the texture coordinate under the pointer. Box and sphere hits report zeros for both. On a model whose texture coordinates are [quantized](../../assets/__docs__/compression.md#mesh-quantization), stored as integers, {@link RaycastHit3D#uv | uv} holds the hit's place in its triangle instead, so the painting below doesn't work there.
-- {@link Event3DFields#target3D | target3D}: the 3D node the event is about. That's usually the node the ray hit or, when that node is `'passive'`, its nearest interactive ancestor. To find which mesh of a model the ray hit, set the meshes to `'static'` too and listen on the model. `target3D` is then the mesh.
+- {@link Event3DFields#target3D | target3D}: the 3D node the event is about. That's usually the node the ray hit or, when that node is `'passive'`, its nearest interactive ancestor. When you listen on a model, {@link RaycastHit3D#node | hit3D.node} is the mesh the ray hit.
 - {@link Event3DFields#currentTarget3D | currentTarget3D}: the node whose listeners are running now.
 
 With `uv`, painting on a mesh takes a few lines. Here the mesh shows a canvas as its texture, and each move with a button or finger down draws into it:
@@ -96,6 +96,8 @@ An event travels through the 3D hierarchy the same way it does through the 2D on
 `stopPropagation()` stops the event at the current node, and the view's plain `on()` listeners don't get it either. An {@link OrbitCamera} listens on the view, so stopping a press on an object keeps the drag from turning the camera, as [Dragging](#dragging) shows.
 
 Plain `view3d.on()` listeners run after the 3D listeners and can read the 3D fields. On empty space, `target3D` is `null`. The view takes pointer events by default, so you don't need to set its `eventMode`.
+
+A view's capture listeners, such as `view3d.on('pointerdowncapture', …)`, run before any 3D listener. Call `stopPropagation()` there, and no 3D node or plain view listener gets the event. A {@link TransformGizmo} does this with a press on one of its handles, so neither the scene nor an {@link OrbitCamera} sees it. The view's `on*` handler properties, such as `view3d.onpointerdown`, run before its capture listeners, and `stopPropagation()` in one has the same effect. `wheel` isn't covered: it still reaches the scene and the view's plain listeners, so an {@link OrbitCamera} still zooms.
 
 ## Clicks, hover and cursors
 
@@ -158,6 +160,8 @@ crate.on('pointerdown', (e) => {
 
 [Dragging objects](/3d/examples?example=interaction_drag) drags shapes across a level plane, holding each by the point you grab.
 
+To move, turn and scale a node with handles, as in a 3D editor, use {@link TransformGizmo} from `@pixi/3d/extras`. Set its {@link TransformGizmo#target | target} to the node to edit. To record an undo step, save the node's `position`, `quaternion` and `scale` on the gizmo's `start` event. A turn writes the {@link Container3D#quaternion | quaternion} and leaves `rotation` as it was ([Rotation and quaternion](../../__docs__/concepts/scene-graph.md#rotation-and-quaternion)). [Transform gizmo](/3d/examples?example=interaction_transform-gizmo) selects a shape with a tap and moves, turns or scales it.
+
 ## Picking without events
 
 {@link View3D#raycast | raycast} casts the same ray through any point in global coordinates and returns the closest hit, without an event. Use it where no pointer event gives you the point, such as aiming from the middle of the screen in a first-person game. Pass it a hit from {@link createRaycastHit3D} to fill, so a pick on every frame makes no garbage:
@@ -173,7 +177,26 @@ app.ticker.add(() => {
 });
 ```
 
-On a hit, {@link RaycastHit3D#target | aim.target} is the node an event would go to, the same node as `target3D`. A raycast tests the same nodes that events do, so in a scene with nothing interactive it always misses. `raycast` always casts from the camera. For a ray from anywhere else, such as straight down to find the ground under a character, use {@link TriangleBvh#raycast} on one mesh's {@link Geometry3D#bvh | geometry.bvh}. [Querying a mesh's triangles](../../geometry/__docs__/geometry.md#querying-a-meshs-triangles) shows how, moving the ray into the mesh's own space and the hit back out.
+On a hit, {@link RaycastHit3D#target | aim.target} is the node an event would go to, the same node as `target3D`. A raycast tests the same nodes that events do, so in a scene with nothing interactive it always misses.
+
+`raycast` always casts from the camera and stops at the nearest hit. {@link View3D#raycastAll | raycastAll} takes any ray in world space and tests the triangles of every visible mesh, whatever its `eventMode`. It skips {@link BatchedMesh3D} slots, {@link ParticleContainer3D | particles}, and any mesh whose `billboardMode` isn't `'none'`, such as a {@link Sprite3D}. Like a `'geometry'` [hit volume](#hit-volumes), it never hits a model with quantized positions. It writes every triangle the ray crosses into an array, nearest first, and returns how many. A closed mesh appears twice, where the ray goes in and where it comes out. A level editor uses it to select the next object back each time you click the same spot:
+
+```ts
+const ray = new Ray();
+const hits: RaycastHit3D[] = [];
+const order: Container3D[] = []; // each mesh once, nearest first
+let selected: Container3D | null = null;
+
+view3d.on('pointertap', (e) => {
+  const count = view3d.raycastAll(view3d.screenToRay(e.global, ray), hits);
+  order.length = 0;
+  for (let i = 0; i < count; i++) if (!order.includes(hits[i].node)) order.push(hits[i].node);
+  const at = selected ? order.indexOf(selected) : -1;
+  selected = order.length > 0 ? order[(at + 1) % order.length] : null;
+});
+```
+
+`raycastAll` never shortens the array, so the entries past `count` are left from earlier calls. Read only the first `count`. To skip some meshes, put them on a {@link Mesh3D#layers | layers} bit of their own and leave that bit out of the `layers` option. {@link Raycast3DOptions} also takes a filter and a maximum distance. For a ray against one mesh in its own space, use {@link TriangleBvh#raycast} on its {@link Geometry3D#bvh | geometry.bvh}, as [Querying a mesh's triangles](../../geometry/__docs__/geometry.md#querying-a-meshs-triangles) shows.
 
 ## 2D content and the view
 

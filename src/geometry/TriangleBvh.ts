@@ -3,6 +3,7 @@ import type { Ray } from '../math/shapes/Ray';
 import type { Sphere } from '../math/shapes/Sphere';
 import type { PointData3D } from '../math/vector/PointData3D';
 import type { Vector3 } from '../math/vector/Vector3';
+import type { RayTriangleHits } from './RayTriangleHits';
 
 /** Most triangles a leaf holds */
 const LEAF_SIZE = 4;
@@ -12,7 +13,7 @@ const LEAF_SIZE = 4;
  */
 const SAH_MIN_TRIANGLES = 128;
 const BINS = 16;
-/** `raycast` inlines its triangle test for speed, as does `intersectRayGeometry`; keep the two copies in step */
+/** `_walkRay` inlines its triangle test for speed, as does `intersectRayGeometry.ts`; keep the two copies in step */
 const EPSILON = 1e-7;
 /** Widens a box's exit distance by its rounding error, so a ray along the edge of a zero-thickness box still enters */
 const EXIT_SCALE = 1.0000000000000007;
@@ -206,8 +207,22 @@ export class TriangleBvh {
    * @returns The distance from the ray's origin to the hit, in the positions' units, or `-1` for a miss.
    */
   public raycast(ray: Ray, maxDistance = Infinity): number {
+    return this._walkRay(ray, maxDistance, null);
+  }
+
+  /**
+   * Adds every triangle the ray crosses before `maxDistance` to `hits`, in no order, and leaves `triangle`, `u` and `v`
+   * as they were
+   * @internal
+   */
+  public _raycastAll(ray: Ray, maxDistance: number, hits: RayTriangleHits): void {
+    this._walkRay(ray, maxDistance, hits);
+  }
+
+  /** With `hits`, records each hit there and keeps walking to `maxDistance` rather than stopping at the nearest */
+  private _walkRay(ray: Ray, maxDistance: number, hits: RayTriangleHits | null): number {
     if (this._tris.length === 0) {
-      this.triangle = -1;
+      if (hits === null) this.triangle = -1;
       return -1;
     }
     const ox = ray.origin.x,
@@ -271,6 +286,10 @@ export class TriangleBvh {
           if (!(v >= 0 && u + v <= 1)) continue;
           const t = f * (e2x * qx + e2y * qy + e2z * qz);
           if (!(t >= EPSILON && t < best)) continue;
+          if (hits !== null) {
+            hits.push(t, tris[slot], u, v);
+            continue;
+          }
           best = t;
           bestSlot = slot;
           bestU = u;
@@ -322,6 +341,7 @@ export class TriangleBvh {
       }
     }
 
+    if (hits !== null) return -1;
     if (bestSlot < 0) {
       this.triangle = -1;
       return -1;

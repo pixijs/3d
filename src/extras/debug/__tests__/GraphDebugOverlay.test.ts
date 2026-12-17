@@ -735,14 +735,14 @@ function snapshotWithDrawnInstances(drawnInstanceCount: number): GraphDebugSnaps
 }
 
 const SNAPSHOT: GraphDebugSnapshot = {
-  version: 4,
+  version: 5,
   captureId: 3,
   graph: {
     passes: [
       {
         name: 'opaque',
         description: 'Draws opaque scene geometry into scene color and depth.',
-        sceneWorkload: 'forward',
+        sceneWorkload: 'shaded',
         active: true,
         passIdx: 0,
         isAnchored: true,

@@ -1,16 +1,14 @@
-import { getApp, renderFrame } from '@test-utils';
+import { cullResultFor, getApp, renderFrame } from '@test-utils';
 import type { Buffer, Renderer, WebGPURenderer } from 'pixi.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { Mesh3DBatch } from '~/core/batcher/Mesh3DBatch';
-import { gpuCull } from '~/core/cull';
-import type { CullResults } from '~/core/render-passes/CullResults';
-import type { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Material3D } from '~/materials/pbr/Material3D';
 import { Matrix4 } from '~/math/matrix/Matrix4';
+import type { Mesh3DBatch } from '~/pipes/mesh/batch/Mesh3DBatch';
+import { gpuCull } from '~/pipes/mesh/cull';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import { SpotLight } from '~/scene/lights/SpotLight';
 import { Mesh3D } from '~/scene/Mesh3D';
@@ -81,11 +79,8 @@ async function drawn(
   const commandCount = list.commandList.count;
   let counts = list.drawData.drawCalls;
   if (preference === 'webgpu') {
-    const results =
-      bit === RenderPassBit.SHADOW
-        ? (spot._gpuShadowData as { cullResults?: CullResults }).cullResults!
-        : (view3d.passByBit[bit] as ForwardRenderPass).cullResults;
-    const result = results.get(batch)!;
+    const owner = bit === RenderPassBit.SHADOW ? spot._gpuShadowData!.cascades![0] : view3d.passByBit[bit];
+    const result = cullResultFor(view3d, owner, batch)!;
     counts = result.direct
       ? result.indirectDrawData.drawCalls
       : await readGpuU32(renderer as WebGPURenderer, result.indirectDrawData.drawCallsBuffer, commandCount * 5 * 4);
@@ -120,8 +115,8 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         expect(batched.cull).toBe('off');
         expect(await drawn(app.renderer, preference, scene, batched.batch, RenderPassBit.OPAQUE)).toBe(2);
         expect(await drawn(app.renderer, preference, scene, batched.batch, RenderPassBit.SHADOW)).toBe(2);
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.OPAQUE)).toBe(0);
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.SHADOW)).toBe(0);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE)).toBe(0);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.SHADOW)).toBe(0);
       } finally {
         app.destroy();
       }
@@ -153,7 +148,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
           expect(await drawn(app.renderer, preference, scene, batched.batch, RenderPassBit.SHADOW), mode).toBe(2);
         }
 
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
         expect(opaque.commandList.dirtyId, 'a mode switch keeps the command list').toBe(commandListDirtyId);
       } finally {
         app.destroy();
@@ -185,12 +180,12 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         };
 
         expect(isLit(await renderFrame(app), right)).toBe(true);
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
 
         view3d.camera.viewOffset.x = 0.5;
         expect(isLit(await renderFrame(app), left), 'brought into view').toBe(true);
         expect(
-          await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.OPAQUE),
+          await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE),
           'the one moved out of view is culled',
         ).toBe(1);
       } finally {
@@ -209,17 +204,17 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         const { view3d } = scene;
         app.stage.addChild(view3d);
         app.render();
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
 
         view3d.cull = 'gpu';
         app.render();
         expect(view3d.cull).toBe('gpu');
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.OPAQUE)).toBe(0);
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.SHADOW)).toBe(0);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE)).toBe(0);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.SHADOW)).toBe(0);
 
         view3d.cull = 'off';
         app.render();
-        expect(await drawn(app.renderer, preference, scene, view3d._sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
       } finally {
         app.destroy();
       }

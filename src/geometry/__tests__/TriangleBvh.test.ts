@@ -4,6 +4,7 @@ import { createHitResult3D } from '~/events/HitResult3D';
 import { intersectRayGeometry } from '~/events/intersectRayGeometry';
 import { Geometry3D } from '~/geometry/Geometry3D';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
+import { RayTriangleHits } from '~/geometry/RayTriangleHits';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
 import { TorusKnotGeometry } from '~/geometry/TorusKnotGeometry';
 import { TriangleBvh } from '~/geometry/TriangleBvh';
@@ -134,6 +135,22 @@ describe('TriangleBvh', () => {
 
     expect(bvh.raycast(down(1, 2))).toBe(-1);
     expect(bvh.triangle).toBe(-1);
+  });
+
+  it('collecting every hit leaves triangle, u and v as the last raycast set them', () => {
+    const bvh = new TriangleBvh(stacked, stackedIndices);
+    bvh.raycast(down(1, 2));
+    const nearest = [bvh.triangle, bvh.u, bvh.v];
+
+    const hits = new RayTriangleHits();
+    bvh._raycastAll(down(1, 2), Infinity, hits);
+    expect(hits.count).toBe(2);
+    expect([bvh.triangle, bvh.u, bvh.v]).toEqual(nearest);
+
+    hits.count = 0;
+    bvh._raycastAll(down(9, 9), Infinity, hits);
+    expect(hits.count).toBe(0);
+    expect([bvh.triangle, bvh.u, bvh.v], 'after a miss').toEqual(nearest);
   });
 
   it('a triangle with a NaN vertex never hits, and the triangle behind it does', () => {

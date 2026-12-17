@@ -48,7 +48,7 @@ Most often hit first. Each line is the fix.
 
 **Scene graph and models**
 
-- `rotation` and `quaternion` aren't synced: glTF nodes and nodes after `lookAt` keep their rotation in `quaternion`, and `rotation.y += a` throws it away. Spin those with `quaternion.multiply(q.setFromAxisAngle(axis, a))`, or rotate a parent `Container3D`.
+- `rotation` and `quaternion` aren't synced: glTF nodes, nodes after `lookAt` and nodes turned with a `TransformGizmo` keep their rotation in `quaternion`, and `rotation.y += a` throws it away. Spin those with `quaternion.multiply(q.setFromAxisAngle(axis, a))`, or rotate a parent `Container3D`. A TransformControls turn updates three's `rotation`; after a `TransformGizmo` turn, `rotation` still reads the old angles.
 - `getLocalBounds()` is in the node's own space with its own transform left out (Box3.setFromObject is world space): multiply by the scale you apply instead of re-measuring, and set `origin` to pivot a turned model at its feet.
 - No crossFadeTo, `fadeIn` or fadeOut: start the next state at `weight = 0` with `gotoAndPlay(0)` and ramp both weights in the ticker ([models-and-animation](models-and-animation.md)). `play()` stops nothing.
 - Weights are relative shares, so a lone state at 0.3 plays in full, and a finished one-shot stops contributing: start its fade-out before it ends.
@@ -286,8 +286,8 @@ app.ticker.add((ticker) => {
 
 Open the page for the area you are porting. Each maps Three.js to `@pixi/3d` property by property and ends with what has no equivalent.
 
-| porting                                                                                                                                                                       | page                                                                           |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| renderer, loop and time, scene background and fog, cameras, OrbitControls, PointerLockControls, render targets, EffectComposer and ShaderPass, CSS2D labels, sprites, dispose | [from-threejs/renderer-and-scene.md](from-threejs/renderer-and-scene.md)       |
-| materials and their properties, textures, colour space, lights, shadows                                                                                                       | [from-threejs/materials-and-lights.md](from-threejs/materials-and-lights.md)   |
-| Object3D, maths, BufferGeometry, built-in geometries, InstancedMesh, lines and points, Raycaster, three-mesh-bvh, GLTFLoader, AnimationMixer, bones, morph targets            | [from-threejs/objects-and-animation.md](from-threejs/objects-and-animation.md) |
+| porting                                                                                                                                                                                          | page                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| renderer, loop and time, scene background and fog, cameras, OrbitControls, PointerLockControls, TransformControls, render targets, EffectComposer and ShaderPass, CSS2D labels, sprites, dispose | [from-threejs/renderer-and-scene.md](from-threejs/renderer-and-scene.md)       |
+| materials and their properties, textures, colour space, lights, shadows                                                                                                                          | [from-threejs/materials-and-lights.md](from-threejs/materials-and-lights.md)   |
+| Object3D, maths, BufferGeometry, built-in geometries, InstancedMesh, lines and points, Raycaster, three-mesh-bvh, GLTFLoader, AnimationMixer, bones, morph targets                               | [from-threejs/objects-and-animation.md](from-threejs/objects-and-animation.md) |

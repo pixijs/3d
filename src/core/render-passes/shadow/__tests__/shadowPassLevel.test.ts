@@ -2,9 +2,7 @@ import { getApp, renderFrame } from '@test-utils';
 import type { Renderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { MERGE_THRESHOLD } from '~/core/batcher/batchConstants';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
-import { instanceFetchBitGl } from '~/core/shader/bits/instanceFetchBitGl';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
 import { dissolveBit } from '~/extras/materials/bits/dissolveBit';
 import { OutlinePass } from '~/extras/post-processing/passes/OutlinePass';
@@ -14,6 +12,7 @@ import { BaseMaterial3D } from '~/materials/BaseMaterial3D';
 import { Material3D } from '~/materials/pbr/Material3D';
 import type { Material3DData } from '~/materials/pbr/Material3D';
 import { Matrix4 } from '~/math/matrix/Matrix4';
+import { MERGE_THRESHOLD } from '~/pipes/mesh/batch/batchConstants';
 import type { Pass3D } from '~/post-processing/Pass3D';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import { DirectionalLight } from '~/scene/lights/DirectionalLight';
@@ -204,7 +203,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         await renderFrame(app);
         const cut = await renderFrame(app);
-        const list = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
         expect(list.commandList.commands[0].batchBindGroup, 'the mask reads the material').toBeDefined();
 
         caster.castShadow = false;
@@ -307,7 +306,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         await renderFrame(app);
         const merged = await renderFrame(app);
-        const list = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
         expect(list.commandList.count, 'one geometry, one shader, one run').toBe(1);
         expect(list.commandList.commands[0].merged, 'the run draws merged').toBe(true);
 
@@ -372,7 +371,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       const { app, view3d } = await shadowView(preference, 'own-shadow-shader');
 
       try {
-        const shaderDescriptor = { bitsGpu: [], bitsGl: [instanceFetchBitGl], template: shiftedShadowTemplate };
+        const shaderDescriptor = { bitsGpu: [], bitsGl: [], template: shiftedShadowTemplate };
         const caster = new Mesh3D({
           geometry: new CubeGeometry({ width: 1.5, height: 1.5, depth: 1.5 }),
           material: new Material3D({ passes: { shadow: { shaderDescriptor } } }),
@@ -393,7 +392,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const ownShader = await shadowX();
         caster.castShadow = true;
         await renderFrame(app);
-        const list = view3d._sceneBatch.drawLists[RenderPassBit.SHADOW];
+        const list = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.SHADOW];
         expect(
           list.commandList.commands[0].batchBindGroup,
           'its bits read no material, so it binds none',

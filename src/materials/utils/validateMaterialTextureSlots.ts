@@ -36,22 +36,38 @@ export function validateMaterialStruct(layout: MaterialLayout, material: BaseMat
   }
 }
 
+type TextureDeclaration = NonNullable<ShaderBit['textures']>[number];
+
+/** @internal */
+export type MaterialTextureSlot = Exclude<TextureDeclaration, string>;
+
+/** @internal */
+export function toTextureSlot(declaration: TextureDeclaration): MaterialTextureSlot {
+  return typeof declaration === 'string' ? { name: declaration, type: 'texture_2d<f32>' } : declaration;
+}
+
 /**
- * Texture names across `bits`, each once at its first place, in the order the textures plugins number the
+ * Texture slots across `bits`, each name once at its first place, in the order the textures plugins number the
  * shader's samplers
  * @internal
  */
-export function collectTextureNames(bits: readonly ShaderBit[]): string[] {
-  const names: string[] = [];
+export function collectTextures(bits: readonly ShaderBit[]): MaterialTextureSlot[] {
+  const slots: MaterialTextureSlot[] = [];
 
   for (const bit of bits) {
     if (!bit.textures) continue;
-    for (const name of bit.textures) {
-      if (!names.includes(name)) names.push(name);
+    for (const declaration of bit.textures) {
+      const slot = toTextureSlot(declaration);
+      if (!slots.some((s) => s.name === slot.name)) slots.push(slot);
     }
   }
 
-  return names;
+  return slots;
+}
+
+/** @internal */
+export function collectTextureNames(bits: readonly ShaderBit[]): string[] {
+  return collectTextures(bits).map((slot) => slot.name);
 }
 
 /**

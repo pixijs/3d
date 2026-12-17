@@ -13,7 +13,7 @@ How code in `@pixi/3d` is written. Authors read it before writing code; reviewer
 ## Imports and exports
 
 - Files in `src` import each other by relative path. Test and scene files import source through `~/` and test helpers from `@test-utils`. _(lint, test side)_
-- Backend code stays in its folder: shared code imports `core/gl` and `core/gpu` with `import type` only, the two backends never import each other, and only `src/extras` imports `extras`. _(lint)_
+- Backend code stays in its folder: shared code imports a `gl` or `gpu` folder (`core/gl`, `pipes/mesh/gpu`) with `import type` only, the two backends never import each other, and only `src/extras` imports `extras`. _(lint)_
 - A page that imports the built package loads neither backend upfront unless it also imports `@pixi/3d/webgl` or `@pixi/3d/webgpu`. The package's declarations type-check on TypeScript 5, 6 and 7. `npm test` checks neither, so after a change to the build or the package's exports, run `npm run build`, then `npm run test:bundle` and `npm run test:dts`.
 - Export an `@internal` declaration only when another file (tests included) imports it, or when a type that other files use names it. Being a parameter or return type doesn't count. _(`npm run test:unused`)_
 - Every `@internal` declaration needs a use outside tests and benchmarks. _(`npm run test:unused`)_
@@ -24,7 +24,8 @@ How code in `@pixi/3d` is written. Authors read it before writing code; reviewer
 
 ## Changing an API
 
-- `@pixi/3d` isn't released yet, so an API change replaces the old shape outright, with no deprecated alias or compatibility shim left behind.
+- Breaking changes are accepted until 1.0.0. A change is breaking when code written against the public API of the `latest` release on npm stops compiling, throws, or draws or returns something different. That includes a renamed or removed export or option, a changed default or type, and a name in shader source, such as a fragment local, that custom shader bits use or may already declare. A fix that makes the result match the docs or the glTF spec isn't breaking, and neither is a change to API added since that release.
+- A breaking change replaces the old shape outright, with no deprecated alias or compatibility shim. Its PR title starts with `breaking:`, even when the PR also adds a feature or fixes a bug, and its description gives each break a migration with before and after code.
 - The same change updates every use of the old shape in `docs/`, the guides, the READMEs, `examples/` and `playground/`.
 
 ## Misuse

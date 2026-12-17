@@ -74,7 +74,7 @@ export interface PassDescriptorOptions {
  *     shadow: {
  *       shaderDescriptor: {
  *         bitsGpu: [myShadowBit],
- *         bitsGl: [instanceFetchBitGl, myShadowBit],
+ *         bitsGl: [myShadowBit],
  *         template: myShadowTemplate,
  *       },
  *     },

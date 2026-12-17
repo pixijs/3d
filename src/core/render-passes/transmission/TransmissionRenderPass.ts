@@ -4,8 +4,8 @@ import type { Camera3D } from '../../../scene/cameras/Camera3D';
 import type { PassBuilder } from '../../render-graph/PassBuilder';
 import type { ColorHandle } from '../../render-graph/ResourceHandle';
 import type { SceneOutput } from '../../render-graph/SceneOutput';
-import { ForwardRenderPass } from '../ForwardRenderPass';
 import { RenderPassBit } from '../RenderPass';
+import { ShadedRenderPass } from '../ShadedRenderPass';
 
 /**
  * Options for constructing a {@link TransmissionRenderPass}
@@ -40,7 +40,7 @@ export interface TransmissionRenderPassOptions {
  * @category rendering
  * @advanced
  */
-export class TransmissionRenderPass extends ForwardRenderPass {
+export class TransmissionRenderPass extends ShadedRenderPass {
   /** Opaque colour copy the glass refracts, as given in {@link TransmissionRenderPassOptions#opaqueColorHandle} */
   public readonly opaqueColorHandle: ColorHandle;
 

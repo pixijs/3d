@@ -4,6 +4,7 @@ import type { Application, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
+import { MATERIAL_GROUP } from '~/core/shader/bitRegistry';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
@@ -42,7 +43,7 @@ function engineBindings(layout: GPUBindGroupLayoutEntry[][]): { textures: number
   let textures = 0;
   let samplers = 0;
   layout.forEach((entries, group) => {
-    if (group === 2) return;
+    if (group === MATERIAL_GROUP) return;
     for (const entry of entries) {
       if (!(entry.visibility & ShaderStage.VERTEX)) continue;
       if (entry.texture) textures++;

@@ -1,12 +1,12 @@
 import { definedProps } from 'pixi.js';
 
-import type { BatchInstanceData } from '../core/batcher/BatchInstanceData';
-import type { BatchMatrices } from '../core/batcher/BatchMatrices';
 import type { InstanceDataOptions } from '../core/batcher/instanceDataLayout';
-import { Mesh3DBatch } from '../core/batcher/Mesh3DBatch';
 import type { Geometry3D } from '../geometry/Geometry3D';
 import type { BaseMaterial3D } from '../materials/BaseMaterial3D';
 import type { Matrix4 } from '../math/matrix/Matrix4';
+import type { BatchInstanceData } from '../pipes/mesh/batch/BatchInstanceData';
+import type { BatchMatrices } from '../pipes/mesh/batch/BatchMatrices';
+import { Mesh3DBatch } from '../pipes/mesh/batch/Mesh3DBatch';
 import type { Destroy3DOptions } from '../utils/Destroy3DOptions';
 import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
 import { Container3D } from './Container3D';
@@ -26,7 +26,7 @@ import type { CullMode } from './View3D';
  * @category scene
  * @standard
  */
-export interface BatchedMesh3DOptions extends Omit<Container3DOptions, 'width' | 'height' | 'depth'> {
+export interface BatchedMesh3DOptions extends Omit<Container3DOptions, 'width' | 'height' | 'depth' | 'renderPipeId'> {
   /**
    * Number of slots, fixed for the batch's lifetime; required
    *
@@ -184,7 +184,7 @@ export class BatchedMesh3D extends Container3D {
   constructor(options: BatchedMesh3DOptions) {
     const { size, parent, cull, instanceData, ...rest } = definedProps(options);
 
-    super({ label: 'BatchedMesh3D', ...rest });
+    super({ label: 'BatchedMesh3D', ...rest, renderPipeId: 'mesh' });
 
     this.batch = new Mesh3DBatch({ size, renderData: this, instanceData });
     this.batch.cull = cull ?? 'off';
@@ -327,7 +327,7 @@ export class BatchedMesh3D extends Container3D {
   }
 
   /**
-   * Sets a slot's geometry; the slot rebuilds its shader on the next frame
+   * Sets a slot's geometry; the slot draws with it from the next frame
    * @example
    * ```ts
    * forest.setGeometryAt(i, i % 3 === 0 ? pineGeometry : oakGeometry);
@@ -340,7 +340,7 @@ export class BatchedMesh3D extends Container3D {
   }
 
   /**
-   * Sets a slot's material; the slot rebuilds its shader on the next frame
+   * Sets a slot's material; the slot draws with it from the next frame
    *
    * The slot stays in the passes {@link BatchedMesh3D#setPassesAt | setPassesAt} gave it, so
    * move it there when the new material blends and the old one didn't, or the other way round.
@@ -409,8 +409,7 @@ export class BatchedMesh3D extends Container3D {
    * a {@link Material3D} with `transmission`, plus `SHADOW` to cast shadows. No flag joins a custom
    * {@link MeshPass}, such as an outline.
    *
-   * A change costs some work on the next frame in each pass it touches, and a slot that joins a
-   * pass rebuilds its shader. To hide and show slots, use
+   * A change costs some work on the next frame in each pass it touches. To hide and show slots, use
    * {@link BatchedMesh3D#setVisibleAt | setVisibleAt}, which rebuilds nothing.
    * @example
    * ```ts

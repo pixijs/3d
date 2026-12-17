@@ -247,10 +247,39 @@ colour, wobble.
 A material class of your own with uniforms and textures, built on `BaseMaterial3D`. A folder example, so the material
 reads on its own. Scene: a clay shape in a stylised material. Pane: its uniforms.
 
+### shaders_terrain-layers: Terrain layers
+
+A texture slot declared as `{ name, type: 'texture_2d_array<f32>' }` takes a 2D array texture, and its generated
+sample functions take the layer to read. A heightmap raises a plane in the vertex stage, and the fragment stage picks
+grass, dirt, rock or snow from one array by height and slope, blending the two nearest. Scene: a terrain tile with
+snowy peaks. Pane: the peaks' height, the snow line and the slope where the ground turns to rock.
+
 ### shaders_lighting-model: A custom lighting model
 
 `createLightingBit` replaces how a material responds to light; `toonLightingBit` is the worked case. Scene: clay
 shapes under a custom wrap-lighting model. Pane: its parameters.
+
+### shaders_custom-pipe: Your own draw pipe
+
+A `DrawPipe` of your own in the view's `pipes` option: draws that aren't meshes, made with your own geometry and shader
+inside the view's passes. `modes` and `hasDraws` pick the passes, `renderer.material3d.compileViewShader` builds the shader, and `draw` binds
+the pass's camera. A folder example,
+so the pipe reads on its own. Scene: a grid of lines under a clay cube, which hides the lines behind it. Pane: the pipe
+on or off, and its colour.
+
+### shaders_compute-pipe: A compute pass in your pipe
+
+A `DrawPipe` that moves its own data on the GPU: its `update` runs a compute pass on pixi's device, which writes the
+buffer its `draw` then reads. WebGL has no compute, so the CPU writes the same buffer there. A folder example, so the
+pipe reads on its own. Scene: a swarm of dots circling a clay cube, which hides the dots behind it. Pane: the swarm
+paused, and which side moved it.
+
+### shaders_impostor-pipe: Sphere impostors in your pipe
+
+A `DrawPipe` that draws with a material's own shader, from `renderer.material3d.compilePassShader`, and whose fragment
+`fetch` writes the normal and the world position the material shades at each pixel. WebGL has no fragment `fetch`, so
+the balls stay flat discs there. A folder example, so the pipe reads on its own. Scene: a pyramid of clay balls, each
+one a flat disc shaded as a sphere, under one real sphere mesh. Pane: the fragment fetch on or off.
 
 ## Lighting and environment
 
@@ -421,6 +450,12 @@ draw-call count from `RenderGraphDebugger`.
 `BatchedMesh3D` for 100k instances: per-item geometry and material, `setVisibleAt`, and writing `matrices` in place.
 Scene: a clay swarm. Pane: count, visible share.
 
+### instancing_grass: Grass
+
+`GrassPipe` from `@pixi/3d/extras`: a field of blades the GPU culls per patch and sways, drawn by a pipe in the view's
+opaque and shadow passes. Scene: a lilac meadow under the floating logo. Pane: wind strength and direction, sway,
+draw distance, blade count.
+
 ### instancing_instance-data: Per-instance data
 
 `instanceData` fields read by a shader bit, so thousands of items animate without rewriting matrices. Scene: a clay
@@ -496,6 +531,12 @@ it. Pane: snap to grid.
 
 `View3D.raycast` with a reused `createRaycastHit3D` result, for hover picking every frame without allocating. Scene:
 a clay field that lights up under the pointer. Pane: hit info as read-only rows.
+
+### interaction_transform-gizmo: Transform gizmo
+
+`TransformGizmo` from extras: move, rotate and scale handles over the scene, `mode`, `space`, the three snaps, `size`
+and `fixedSize`, a tap to pick the `target`, and the `start` and `end` events. Scene: clay shapes, one turned so its own
+axes differ from the world's. Show: a ghost of the pose a drag started from. Pane: mode, space, snap, fixedSize, size.
 
 ## Post-processing and passes
 

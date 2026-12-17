@@ -3,7 +3,7 @@ import { Texture, TextureSource } from 'pixi.js';
 import type { Application, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import { getMeshBillboardBit } from '~/core/shader/bits/meshBillboardBits';
+import { getMeshBillboardBit } from '~/pipes/mesh/meshBillboardBits';
 import { Sprite3D } from '~/scene/Sprite3D';
 import { View3D } from '~/scene/View3D';
 

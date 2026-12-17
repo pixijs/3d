@@ -18,9 +18,11 @@ const CATEGORIES = new Set([
   'materials',
   'extras:camera',
   'extras:debug',
+  'extras:gizmo',
   'extras:geometry',
   'extras:materials',
   'extras:particles',
+  'extras:grass',
   'extras:post-processing',
 ]);
 

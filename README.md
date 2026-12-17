@@ -15,10 +15,12 @@
 
 # PixiJS 3D
 
-> Combine 2D and 3D in one place, the PixiJS way.
+> The fastest 3D renderer for the web, built on PixiJS.
 
-- 🚀 [WebGL2](https://en.wikipedia.org/wiki/WebGL) & [WebGPU](https://en.wikipedia.org/wiki/WebGPU) Renderers
-- 🧩 A 3D View You Add to the Stage Like a Sprite
+- 🚀 [WebGPU](https://en.wikipedia.org/wiki/WebGPU) & [WebGL2](https://en.wikipedia.org/wiki/WebGL) Renderers
+- ⚡️ Automatic Instanced Batching
+- 🔭 Frustum Culling, On by Default
+- 🧱 100,000 Meshes in a Few Dozen Draw Calls with `BatchedMesh3D`
 - 📦 glTF Models, with Draco and meshopt Compression
 - 🎨 PBR, Phong and Toon Materials
 - 💡 Lights and Shadows
@@ -26,6 +28,9 @@
 - ✨ Particles
 - 🪄 Post-Processing Effects such as Bloom and Ambient Occlusion
 - ✋ Pointer Events on 3D Objects
+- 🧩 2D Sprites, Text and UI on the Same Canvas
+
+PixiJS 3D batches and culls for you. Meshes that share a geometry, a shader and textures draw together in instanced draw calls, and the view skips what lies outside the camera's view before it draws. You build the scene one mesh at a time and it stays fast. It runs inside a PixiJS application, so your 2D UI draws over the scene with no extra setup.
 
 ### Setup
 

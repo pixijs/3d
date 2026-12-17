@@ -16,8 +16,7 @@ ring, lifting the slots it passes, by writing their matrices straight into the b
   `'off'`, since the whole ring is in view.
 - `setGeometryAt`, `setMaterialAt`, `setMatrixAt` and `setPassesAt`: each slot's four parts. A new slot's matrix is
   all zeros and it has no passes, so every slot gets both once. `setPassesAt` moves the slot in or out of the draws of
-  each pass it touches and rebuilds the slot's shader when it joins one, so it's for set-up and switches, not every
-  frame.
+  each pass it touches, so it's for set-up and switches, not every frame.
 - `RenderPassBit` `OPAQUE` and `SHADOW`: the passes a slot draws in. A slot doesn't take them from its material the
   way a `Mesh3D` does.
 - `setVisibleAt`: hides or shows a slot and keeps its geometry, material, matrix and place in its draw, so a flip

@@ -4,7 +4,6 @@ import type { Matrix4 } from '../../../math/matrix/Matrix4';
 import type { Light } from '../../../scene/lights/Light';
 import type { SpotLight } from '../../../scene/lights/SpotLight';
 import type { CameraData } from '../../CameraData';
-import type { ShadowDataGpu } from '../../gpu/ShadowRenderPassGpu';
 import { MAX_CASCADES } from './csmUtils';
 
 const MAX_SHADOW_LIGHTS = 4;
@@ -62,6 +61,8 @@ export type ShadowFilter = 'hard' | 'pcf' | 'pcf-high';
  * @internal
  */
 export interface CascadeSlot {
+  /** From the counter `ShadedRenderPass.uid` uses, so no pass and cascade share a `PipeDrawOptions.passUid` */
+  readonly uid: number;
   cameraData: CameraData;
   bias: number;
   /** Multiplies `shadow.bias`; set with the matrices, so a cascade that skips frames keeps the scale that fits them */
@@ -85,20 +86,6 @@ export interface CascadeSlot {
  */
 export function castsShadowThisFrame(light: Light): boolean {
   return !!(light.castShadow && light._gpuShadowData && light._worldVisible && light._shadowDataIndex >= 0);
-}
-
-/**
- * Frees a light's cascade camera buffers, which pixi's GC skips on WebGPU, and pools its cull results;
- * `Light._releaseShadowState` drops the data after, so no result goes back to the pool twice
- * @internal
- */
-export function releaseShadowCascades(data: ShadowDataGpu): void {
-  const cascades = data.cascades;
-  if (cascades) {
-    for (let i = 0; i < cascades.length; i++) cascades[i]?.cameraData.destroy();
-  }
-
-  data.cullResults?.release();
 }
 
 /**
