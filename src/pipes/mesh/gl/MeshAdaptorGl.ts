@@ -130,6 +130,8 @@ export class MeshAdaptorGl implements MeshAdaptor {
       bindBatchStorage(pipeBindGroup, batch, list);
       batcher.draw(renderer, list, batch, cullFrustum, cameraData, pipeBindGroup);
     }
+
+    releaseBatchStorage(pipeBindGroup);
   }
 
   public destroy(): void {
@@ -137,11 +139,39 @@ export class MeshAdaptorGl implements MeshAdaptor {
   }
 }
 
-/** Binds a batch's store textures before its draws, so no draw reads another batch's stores */
+/** The pipe bind group's slots a batch fills before its draws */
+const BATCH_STORAGE = ['uMeshStoreTexture', 'uRenderInstanceTexture', 'uInstanceStoreTexture'] as const;
+
+/** Binding number of `name` in the pipe bind group, which is keyed by name */
+function slotOf(group: BindGroup, name: (typeof BATCH_STORAGE)[number]): number {
+  return group.layout![name];
+}
+
+/**
+ * Binds a batch's store textures before its draws, so no draw reads another batch's stores
+ *
+ * It writes them with `setResourceUnwatched`: `setResource` would move the group's change listener onto each batch's
+ * textures, an allocation per batch, per pass, per frame. The WebGL draw reads the textures straight from the group,
+ * so it needs no listener on them. {@link releaseBatchStorage} runs once the batches are drawn.
+ */
 function bindBatchStorage(pipeBindGroup: BindGroup, batch: Mesh3DBatch, list: DrawList): void {
-  pipeBindGroup.setResource(batch.storeBuffer.texture.source, 'uMeshStoreTexture');
+  pipeBindGroup.setResourceUnwatched(batch.storeBuffer.texture.source, slotOf(pipeBindGroup, 'uMeshStoreTexture'));
   if (list.glData.indexTexture) {
-    pipeBindGroup.setResource(list.glData.indexTexture.texture.source, 'uRenderInstanceTexture');
+    pipeBindGroup.setResourceUnwatched(
+      list.glData.indexTexture.texture.source,
+      slotOf(pipeBindGroup, 'uRenderInstanceTexture'),
+    );
   }
-  pipeBindGroup.setResource(batch.instanceStoreBuffer?.texture.source ?? UINT_EMPTY.source, 'uInstanceStoreTexture');
+  pipeBindGroup.setResourceUnwatched(
+    batch.instanceStoreBuffer?.texture.source ?? UINT_EMPTY.source,
+    slotOf(pipeBindGroup, 'uInstanceStoreTexture'),
+  );
+}
+
+/**
+ * Puts back the empty textures the pipe bind group was built with, and watches, in the slots
+ * {@link bindBatchStorage} fills, so the group holds no batch's texture between draws
+ */
+function releaseBatchStorage(pipeBindGroup: BindGroup): void {
+  for (const name of BATCH_STORAGE) pipeBindGroup.setResourceUnwatched(UINT_EMPTY.source, slotOf(pipeBindGroup, name));
 }
