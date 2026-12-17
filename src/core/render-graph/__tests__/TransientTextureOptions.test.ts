@@ -97,3 +97,14 @@ describe("resolution: 'inherit' follows RenderGraph.resolution", () => {
     makeGraph({ sceneColor: { resolutionScale: 0.5 }, sceneDepth: {} });
   });
 });
+
+describe('RenderGraph.sceneAntialias', () => {
+  it('follows the scene colour, so a colour drawn beside the scene depth takes the same sample count', () => {
+    expect(makeGraph().sceneAntialias).toBe(false);
+    expect(makeGraph({ sceneColor: {}, sceneDepth: {} }).sceneAntialias).toBe(false);
+
+    const g = makeGraph({ sceneColor: { antialias: true }, sceneDepth: { antialias: true } });
+    expect(g.sceneAntialias).toBe(true);
+    expect(describeOf(g, g.createColor({ antialias: g.sceneAntialias })).antialias).toBe(true);
+  });
+});

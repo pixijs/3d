@@ -242,6 +242,18 @@ export class RenderGraph {
     return format !== undefined && isLinearFormat(format);
   }
 
+  /**
+   * Whether {@link RenderGraph#sceneColor} and {@link RenderGraph#sceneDepth} are multisampled, from
+   * {@link RenderGraphOptions#sceneColor}
+   *
+   * A pass that writes a colour of its own beside {@link RenderGraph#sceneDepth} creates that colour
+   * with the same `antialias`: attachments with different sample counts make an incomplete
+   * framebuffer, and the pass draws nothing.
+   */
+  public get sceneAntialias(): boolean {
+    return this._sceneColorOptions?.antialias ?? false;
+  }
+
   /** Depth paired with {@link RenderGraph#sceneColor} */
   public readonly sceneDepth: DepthHandle;
   /** The scene outputs this graph attaches, as given in {@link RenderGraphOptions#sceneOutputs} */
