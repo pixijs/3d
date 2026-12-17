@@ -1079,7 +1079,7 @@ function captureMesh(
       type: objectType(mesh),
       geometryId: mesh.geometry.uid,
       materialId: mesh.material.uid,
-      visible: mesh._worldVisible !== 0,
+      visible: mesh._worldDrawn !== 0,
     });
   }
 

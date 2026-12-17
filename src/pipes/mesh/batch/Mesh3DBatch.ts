@@ -17,13 +17,14 @@ const _identityMatrix = new Matrix4();
 
 interface BatchRenderData {
   worldTransform: Matrix4;
-  _worldVisible: number;
+  /** The owner's world visibility and cull, as 0 or 1 */
+  _worldDrawn: number;
   label?: string | null;
 }
 
 const SCENE_BATCH_RENDER_DATA: BatchRenderData = {
   worldTransform: _identityMatrix,
-  _worldVisible: 1,
+  _worldDrawn: 1,
 };
 
 type Mesh3DBatchSizeOrItems = { size: number; items?: never } | { items: Mesh3DData[]; size?: never };
@@ -234,14 +235,14 @@ export class Mesh3DBatch {
   public setVisibleAt(index: number, visible: boolean): void {
     const item = this.items[index] as Mesh3DSlot;
     const value = visible ? 1 : 0;
-    if (item._worldVisible === value) return;
-    item._worldVisible = value;
+    if (item._worldDrawn === value) return;
+    item._worldDrawn = value;
     this.storeBuffer.writeVisibility(this._baseIndex + index, value);
     this._visibilityDirtyId++;
   }
 
   public getVisibleAt(index: number): boolean {
-    return this.items[index]._worldVisible === 1;
+    return this.items[index]._worldDrawn === 1;
   }
 
   /**

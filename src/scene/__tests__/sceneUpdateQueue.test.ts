@@ -21,7 +21,7 @@ function staleMeshes(view3d: View3D): string[] {
   for (const mesh of view3d._meshPipe.meshes.items) {
     const inPass = mesh._lastRenderPass !== 0;
     if (mesh.renderPassMask !== mesh._lastRenderPass) stale.push(`${mesh.label}: membership`);
-    if (mesh._worldVisible !== mesh._lastWorldVisible) stale.push(`${mesh.label}: visibility`);
+    if (mesh._worldDrawn !== mesh._lastWorldDrawn) stale.push(`${mesh.label}: visibility`);
     if (inPass && mesh._lastDescriptorDirtyId !== mesh.material._descriptorDirtyId) {
       stale.push(`${mesh.label}: descriptor`);
     }
@@ -351,7 +351,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
       parent.visible = false;
       await renderClean(view3d, 'hide parent');
-      expect(left._lastWorldVisible).toBe(0);
+      expect(left._lastWorldDrawn).toBe(0);
       expect(store.u32Data[lane], 'the lane is written in place').toBe(0);
       expect(view3d._meshPipe.sceneBatch._visibilityDirtyId, 'the compaction is woken').toBeGreaterThan(dirtyId);
       expect(left._lastRenderPass).toBe(membership);
@@ -359,7 +359,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       parent.visible = true;
       expect(view3d._meshPipe.renderablesToUpdate.index, 'a flip with a row never queues the mesh').toBe(0);
       await renderClean(view3d, 'show parent');
-      expect(left._lastWorldVisible).toBe(1);
+      expect(left._lastWorldDrawn).toBe(1);
       expect(store.u32Data[lane]).toBe(1);
       destroyScene(view3d);
     });
@@ -382,7 +382,7 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       left.visible = false;
       parent.addChild(left);
       await renderClean(view3d, 're-add hidden');
-      expect(left._lastWorldVisible).toBe(0);
+      expect(left._lastWorldDrawn).toBe(0);
       expect(left._storeIndex).toBeGreaterThanOrEqual(0);
       destroyScene(view3d);
     });

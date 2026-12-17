@@ -513,6 +513,12 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   /** @internal */
   public _worldVisible = 1;
 
+  /** Local cull as 0 or 1; set it through `culled` @internal */
+  public _culled = 0;
+
+  /** `1` when this node and every ancestor are visible and none is culled; what the draw reads @internal */
+  public _worldDrawn = 1;
+
   /** @internal */
   public _updateTick = -1;
 
@@ -1709,6 +1715,36 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   // oxlint-disable-next-line pixijs-3d/require-standard-example -- read-only state
   get worldVisible(): number {
     return this._worldVisible;
+  }
+
+  /**
+   * Whether this container and its descendants are left out of the draw, for a culler to set
+   *
+   * Unlike {@link Container3D.visible}, it leaves `worldVisible`, picking and lights alone, and a culled node keeps
+   * its world matrix current.
+   * @example
+   * ```ts
+   * tower.culled = !camera.frustum.intersectsSphere(tower.boundingSphere);
+   * ```
+   */
+  public get culled(): boolean {
+    return this._culled === 1;
+  }
+
+  /**
+   * Sets the local cull and queues this node for the next transform pass
+   * @param value - Whether this container and its descendants are skipped by the draw
+   */
+  public set culled(value: boolean) {
+    const num = value ? 1 : 0;
+    if (this._culled === num) return;
+    this._culled = num;
+    this._worldVisibleDirty = true;
+
+    if (!this.didChange) {
+      this.didChange = true;
+      this._view3d?._onChildUpdate(this);
+    }
   }
 
   /** The {@link View3D} this node is in, or `null` when it isn't in a scene */

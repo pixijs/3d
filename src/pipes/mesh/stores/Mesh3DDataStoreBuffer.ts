@@ -155,7 +155,7 @@ export class Mesh3DDataStoreBuffer extends DataStoreBuffer<Mesh3D> {
   public override set(item: Mesh3D): number {
     const index = super.set(item);
     if (index >= 0) {
-      this._storeVisibility(index, item._worldVisible);
+      this._storeVisibility(index, item._worldDrawn);
       const geometry = item.geometry;
       this.writeBoundingSphere(
         index,
