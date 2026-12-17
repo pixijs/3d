@@ -13,34 +13,31 @@ import { View3D } from '~/scene/View3D';
 
 const SIZE = 64;
 
-/** Brightness, 0 to 255, of the canvas pixel at the centre of the view */
-function centre(canvas: HTMLCanvasElement): number {
+function centreBrightness(canvas: HTMLCanvasElement): number {
   const [r, g, b] = readCanvasPixels(canvas, SIZE / 2, SIZE / 2, 1, 1);
   return Math.max(r, g, b);
 }
 
-/** A white unlit sphere that fills the centre of the view */
-function sphere(): Mesh3D {
+function whiteSphere(): Mesh3D {
   return new Mesh3D({
     geometry: new SphereGeometry({ radius: 1 }),
     material: new FlatMaterial({ baseColor: 0xffffff }),
   });
 }
 
-/** A SIZE × SIZE view whose camera looks at the origin from z = 2 */
-function view(): View3D {
+function viewFacingOrigin(): View3D {
   const view3d = new View3D({ width: SIZE, height: SIZE });
   view3d.camera.position.set(0, 0, 2);
   return view3d;
 }
 
 for (const preference of ['webgl', 'webgpu'] as const) {
-  describe(`Container3D.culled (${preference})`, () => {
+  describe(`Container3D.renderable (${preference})`, () => {
     let app: Application<Renderer>;
 
     beforeAll(async () => {
       app = await getApp<Renderer>({
-        id: `container-culled-${preference}`,
+        id: `container-renderable-${preference}`,
         appOptions: { preference, width: SIZE, height: SIZE, resolution: 1, backgroundColor: 0x000000 },
       });
     });
@@ -50,35 +47,35 @@ for (const preference of ['webgl', 'webgpu'] as const) {
     });
 
     it('takes a mesh out of the draw and leaves visible and worldVisible alone', () => {
-      const view3d = view();
-      const mesh = view3d.root.addChild(sphere());
+      const view3d = viewFacingOrigin();
+      const mesh = view3d.root.addChild(whiteSphere());
 
       try {
         app.stage.addChild(view3d);
         app.render();
-        expect(centre(app.canvas)).toBeGreaterThan(200);
+        expect(centreBrightness(app.canvas)).toBeGreaterThan(200);
 
-        mesh.culled = true;
+        mesh.renderable = false;
         app.render();
-        expect(centre(app.canvas)).toBeLessThan(8);
+        expect(centreBrightness(app.canvas)).toBeLessThan(8);
         expect(mesh.visible).toBe(true);
         expect(mesh.worldVisible).toBeTruthy();
 
-        mesh.culled = false;
+        mesh.renderable = true;
         app.render();
-        expect(centre(app.canvas)).toBeGreaterThan(200);
+        expect(centreBrightness(app.canvas)).toBeGreaterThan(200);
       } finally {
         view3d.destroy({ children: true, geometry: true, material: true });
       }
     });
 
-    it('keeps the world matrix of a culled node current, so it draws where it moved once back', () => {
-      const view3d = view();
-      const mesh = view3d.root.addChild(sphere());
+    it('keeps updating the world matrix while not renderable, so it draws where it moved once back', () => {
+      const view3d = viewFacingOrigin();
+      const mesh = view3d.root.addChild(whiteSphere());
 
       try {
         app.stage.addChild(view3d);
-        mesh.culled = true;
+        mesh.renderable = false;
         mesh.position.x = 5;
         app.render();
         expect(mesh.worldTransform.elements[12]).toBe(5);
@@ -87,19 +84,19 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         app.render();
         expect(mesh.worldTransform.elements[12]).toBe(0);
 
-        mesh.culled = false;
+        mesh.renderable = true;
         app.render();
-        expect(centre(app.canvas)).toBeGreaterThan(200);
+        expect(centreBrightness(app.canvas)).toBeGreaterThan(200);
       } finally {
         view3d.destroy({ children: true, geometry: true, material: true });
       }
     });
 
     it('takes the whole subtree out, a BatchedMesh3D included', () => {
-      const view3d = view();
+      const view3d = viewFacingOrigin();
       const group = view3d.root.addChild(new Container3D());
       const batched = new BatchedMesh3D({ size: 1 });
-      const ball = sphere();
+      const ball = whiteSphere();
       batched.setMatrixAt(0, new Matrix4());
       batched.setGeometryAt(0, ball.geometry);
       batched.setMaterialAt(0, ball.material);
@@ -109,11 +106,11 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       try {
         app.stage.addChild(view3d);
         app.render();
-        expect(centre(app.canvas)).toBeGreaterThan(200);
+        expect(centreBrightness(app.canvas)).toBeGreaterThan(200);
 
-        group.culled = true;
+        group.renderable = false;
         app.render();
-        expect(centre(app.canvas)).toBeLessThan(8);
+        expect(centreBrightness(app.canvas)).toBeLessThan(8);
         expect(batched.worldVisible).toBeTruthy();
       } finally {
         view3d.destroy({ children: true });

@@ -69,7 +69,7 @@ export function updateTransformAndChildren3D(
 
   if (visibleDirty) {
     container._worldVisible = parent._worldVisible * container._visible;
-    container._worldDrawn = parent._worldDrawn * container._visible * (1 - container._culled);
+    container._worldDrawn = parent._worldDrawn * container._visible * container._renderable;
     container._storeWorldVisible();
   }
 

@@ -128,7 +128,7 @@ export interface Mesh3DData {
   billboardMode: BillboardMode;
 
   /**
-   * Whether the item draws, as 0 or 1: a scene mesh's world visibility and {@link Container3D#culled}, a slot's
+   * Whether the item draws, as 0 or 1: a scene mesh's world visibility and {@link Container3D#renderable}, a slot's
    * `setVisibleAt`; a hidden item stays in its draw lists
    */
   readonly _worldDrawn: number;

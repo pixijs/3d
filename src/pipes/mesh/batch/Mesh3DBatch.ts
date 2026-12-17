@@ -17,7 +17,7 @@ const _identityMatrix = new Matrix4();
 
 interface BatchRenderData {
   worldTransform: Matrix4;
-  /** The owner's world visibility and cull, as 0 or 1 */
+  /** `1` when the owner and its ancestors are visible and renderable, else `0` */
   _worldDrawn: number;
   label?: string | null;
 }

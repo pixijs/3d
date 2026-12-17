@@ -286,6 +286,15 @@ export interface Container3DOptions extends PixiMixins.Container3DOptions {
    */
   visible?: boolean;
   /**
+   * Whether this node and its descendants draw, while their transforms still update; see {@link Container3D#renderable}
+   * @default true
+   * @example
+   * ```ts
+   * const otherRoom = new Container3D({ renderable: false });
+   * ```
+   */
+  renderable?: boolean;
+  /**
    * Target width along x; sets `scale.x` from the local bounds of the node and its `children`
    * @example
    * ```ts
@@ -513,10 +522,10 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   /** @internal */
   public _worldVisible = 1;
 
-  /** Local cull as 0 or 1; set it through `culled` @internal */
-  public _culled = 0;
+  /** @internal */
+  public _renderable = 1;
 
-  /** `1` when this node and every ancestor are visible and none is culled; what the draw reads @internal */
+  /** `1` when this node and every ancestor are visible and renderable; what the draw reads @internal */
   public _worldDrawn = 1;
 
   /** @internal */
@@ -1718,27 +1727,29 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   }
 
   /**
-   * Whether this container and its descendants are left out of the draw, for a culler to set
+   * Whether this container and its descendants draw; when `false` they are not drawn, but their transforms still update
    *
-   * Unlike {@link Container3D.visible}, it leaves `worldVisible`, picking and lights alone, and a culled node keeps
-   * its world matrix current.
+   * Unlike {@link Container3D.visible}, it leaves `worldVisible`, picking and lights alone. A node that isn't
+   * renderable casts no shadow either. The engine already culls each pass against its own frustum, so leave camera
+   * culling to it.
+   * @default true
    * @example
    * ```ts
-   * tower.culled = !camera.frustum.intersectsSphere(tower.boundingSphere);
+   * for (const room of rooms) room.renderable = room === currentRoom;
    * ```
    */
-  public get culled(): boolean {
-    return this._culled === 1;
+  public get renderable(): boolean {
+    return this._renderable === 1;
   }
 
   /**
-   * Sets the local cull and queues this node for the next transform pass
-   * @param value - Whether this container and its descendants are skipped by the draw
+   * Turns drawing this container and its descendants on or off
+   * @param value - Whether they draw
    */
-  public set culled(value: boolean) {
+  public set renderable(value: boolean) {
     const num = value ? 1 : 0;
-    if (this._culled === num) return;
-    this._culled = num;
+    if (this._renderable === num) return;
+    this._renderable = num;
     this._worldVisibleDirty = true;
 
     if (!this.didChange) {
