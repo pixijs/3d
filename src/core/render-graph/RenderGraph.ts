@@ -111,6 +111,10 @@ type ResourceEntry =
       kind: 'transient';
       type: ResourceKind;
       describe: (session: RenderSession) => ResourceDescriptor;
+      /** What `describe` refills, where `compile` settles `antialias`; `null` when `describe` sets its own, as a camera's target does */
+      descriptor: ResourceDescriptor | null;
+      /** `antialias` as created; `null` when left out, so `compile` matches it to the pass's other attachments */
+      antialias: boolean | null;
       /** `null` outside the passes that use it this frame */
       texture: Texture | null;
       cachedTexture: Texture | null;
@@ -240,18 +244,6 @@ export class RenderGraph {
   public get sceneIsLinear(): boolean {
     const format = this._sceneColorOptions?.format;
     return format !== undefined && isLinearFormat(format);
-  }
-
-  /**
-   * Whether {@link RenderGraph#sceneColor} and {@link RenderGraph#sceneDepth} are multisampled, from
-   * {@link RenderGraphOptions#sceneColor}
-   *
-   * A pass that writes a colour of its own beside {@link RenderGraph#sceneDepth} creates that colour
-   * with the same `antialias`: attachments with different sample counts make an incomplete
-   * framebuffer, and the pass draws nothing.
-   */
-  public get sceneAntialias(): boolean {
-    return this._sceneColorOptions?.antialias ?? false;
   }
 
   /** Depth paired with {@link RenderGraph#sceneColor} */
@@ -425,7 +417,7 @@ export class RenderGraph {
    */
   public createColor(options: TransientTextureOptions = {}): ColorHandle {
     const format = options.format ?? this._sceneColorOptions?.format;
-    return this._createTransient('color', this._describe('color', { ...options, format })) as ColorHandle;
+    return this._createFromOptions('color', { ...options, format }) as ColorHandle;
   }
 
   /**
@@ -434,7 +426,7 @@ export class RenderGraph {
    * @returns The handle for the transient depth resource.
    */
   public createDepth(options: TransientTextureOptions = {}): DepthHandle {
-    return this._createTransient('depth', this._describe('depth', options)) as DepthHandle;
+    return this._createFromOptions('depth', options) as DepthHandle;
   }
 
   /** @internal */
@@ -587,8 +579,8 @@ export class RenderGraph {
     return out;
   }
 
-  /** The returned function refills one descriptor per call, which is safe because the pool only reads it */
-  private _describe(type: ResourceKind, options: TransientTextureOptions): (s: RenderSession) => ResourceDescriptor {
+  /** `describe` refills one descriptor per call, which is safe because the pool only reads it */
+  private _createFromOptions(type: ResourceKind, options: TransientTextureOptions): ResourceHandle {
     const depth = type === 'depth';
     const scaleMode = options.scaleMode ?? (depth ? 'nearest' : undefined);
     const resolutionScale = options.resolutionScale ?? 1;
@@ -601,13 +593,14 @@ export class RenderGraph {
     };
     if (scaleMode) descriptor.scaleMode = scaleMode;
     if (options.antialias) descriptor.antialias = true;
-    return (s: RenderSession) => {
+    const describe = (s: RenderSession): ResourceDescriptor => {
       const resolution = typeof options.resolution === 'number' ? options.resolution : this.resolution;
       this._contentSize(options, resolution * resolutionScale, s, descriptor);
       descriptor.format =
         options.format ?? (depth ? DEPTH_FORMAT : (s.defaultTarget.colorTexture.source.format ?? 'bgra8unorm'));
       return descriptor;
     };
+    return this._createTransient(type, describe, descriptor, options.antialias ?? null);
   }
 
   /**
@@ -654,7 +647,8 @@ export class RenderGraph {
    *
    * It can run again, and starts afresh each time. It throws when a pass both writes and reads one
    * texture, or samples, through a global binding, a texture {@link PassBuilder#sample} says needs
-   * the pass's own bind group.
+   * the pass's own bind group. It also throws when a pass draws into textures whose `antialias`
+   * differ; see {@link TransientTextureOptions#antialias}.
    */
   public compile(): void {
     this._limitsChecked = false;
@@ -759,6 +753,8 @@ export class RenderGraph {
       ap.attachments = attachments;
     }
 
+    this._settleAntialias();
+
     const globalGroup = this.globalTextureBindings.opaqueDepth.group;
     for (let i = 0; i < this._passes.length; i++) {
       const ap = this._passes[i];
@@ -774,6 +770,93 @@ export class RenderGraph {
         }
       }
     }
+  }
+
+  /**
+   * Attachments of one target must share a sample count; imported textures and a camera's target, whose
+   * `describe` follows its render texture, neither take nor give one
+   */
+  private _settleAntialias(): void {
+    const resources = this._resources;
+    const settled: (boolean | null)[] = [];
+    const settledIn: (AddedPass | null)[] = [];
+    const settledFrom: number[] = [];
+    for (let id = 0; id < resources.length; id++) {
+      const entry = resources[id];
+      settled.push(entry.kind === 'transient' && entry.descriptor !== null ? entry.antialias : null);
+      settledIn.push(null);
+      settledFrom.push(-1);
+    }
+
+    const attached: number[] = [];
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let i = 0; i < this._passes.length; i++) {
+        const ap = this._passes[i];
+        attached.length = 0;
+        for (let j = 0; j < ap.colorHandles.length; j++) attached.push(ap.colorHandles[j]._id);
+        if (ap.depthHandle !== null) attached.push(ap.depthHandle._id);
+
+        let known = -1;
+        for (let j = 0; j < attached.length; j++) {
+          const id = attached[j];
+          if (settled[id] === null) continue;
+          if (known === -1) known = id;
+          else if (settled[id] !== settled[known]) {
+            throw this._antialiasMismatch(ap, known, id, settled, settledIn, settledFrom);
+          }
+        }
+        if (known === -1) continue;
+
+        for (let j = 0; j < attached.length; j++) {
+          const id = attached[j];
+          const entry = resources[id];
+          if (settled[id] !== null || entry.kind !== 'transient' || entry.descriptor === null) continue;
+          settled[id] = settled[known];
+          settledIn[id] = ap;
+          settledFrom[id] = known;
+          changed = true;
+        }
+      }
+    }
+
+    for (let id = 0; id < resources.length; id++) {
+      const entry = resources[id];
+      if (entry.kind !== 'transient' || entry.descriptor === null || entry.antialias !== null) continue;
+      if (settled[id]) entry.descriptor.antialias = true;
+      else delete entry.descriptor.antialias;
+    }
+  }
+
+  private _antialiasMismatch(
+    ap: AddedPass,
+    a: number,
+    b: number,
+    settled: (boolean | null)[],
+    settledIn: (AddedPass | null)[],
+    settledFrom: number[],
+  ): Error {
+    const label = (id: number): string =>
+      `'${(this._resources[id] as Extract<ResourceEntry, { /** @internal */ kind: 'transient' }>).descriptor!.label}'`;
+    const root = (id: number): number => (settledIn[id] === null ? id : root(settledFrom[id]));
+    const why = (id: number): string => {
+      const samples = settled[id] ? 'multisampled' : 'single-sampled';
+      const pass = settledIn[id];
+      return pass
+        ? `${label(id)} is ${samples} to match ${label(settledFrom[id])} in pass "${pass.pass.name}"`
+        : `${label(id)} is ${samples} from its own \`antialias\``;
+    };
+    const matched = settledIn[a] !== null ? a : settledIn[b] !== null ? b : -1;
+    const fix =
+      matched === -1
+        ? `Give ${label(a)} and ${label(b)} the same \`antialias\`, or leave it out of one so the graph matches it to the other.`
+        : `Give ${label(root(a))} and ${label(root(b))} the same \`antialias\`, or draw pass "${ap.pass.name}" into ` +
+          `a texture of its own in place of ${label(matched)}.`;
+    return new Error(
+      `RenderGraph.compile: pass "${ap.pass.name}" attaches ${label(a)} and ${label(b)} with different sample ` +
+        `counts: ${why(a)}, and ${why(b)}. A pass's attachments need one sample count, or it draws nothing. ${fix}`,
+    );
   }
 
   /** @internal */
@@ -1324,12 +1407,19 @@ export class RenderGraph {
     _depthResolveSource.target = null!;
   }
 
-  private _createTransient(type: ResourceKind, describe: (s: RenderSession) => ResourceDescriptor): ResourceHandle {
+  private _createTransient(
+    type: ResourceKind,
+    describe: (s: RenderSession) => ResourceDescriptor,
+    descriptor: ResourceDescriptor | null = null,
+    antialias: boolean | null = null,
+  ): ResourceHandle {
     const id = this._resources.length;
     this._resources.push({
       kind: 'transient',
       type,
       describe,
+      descriptor,
+      antialias,
       texture: null,
       cachedTexture: null,
       cachedDepthView: null,
