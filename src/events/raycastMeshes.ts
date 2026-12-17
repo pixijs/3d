@@ -156,9 +156,8 @@ function toLocalRay(ray: Ray, inverse: Matrix4): number {
 
 /**
  * Negated when the transform mirrors, which reverses each triangle's winding; the normal follows the winding. Every
- * call returns the same matrix, so use it before the next call
- * @param node - The node whose triangle was hit.
- * @param determinant - The determinant of the node's world transform, not 0.
+ * call returns the same matrix, so use it before the next call. `determinant` is that of the node's world transform,
+ * and must not be 0
  * @internal
  */
 export function normalMatrixOf(node: Container3D, determinant: number): Matrix4 {
