@@ -59,7 +59,8 @@ export interface MeshPassOptions extends Pass3DOptions {
  * A material joins by naming the pass in its `passes` option, as in `passes: { outline: true }`,
  * and a single mesh with {@link Mesh3D#enablePass}. This pass draws them again: for outlines,
  * wireframes, selection masks or decals. Batching, skinning and morph targets work as in the main
- * draw.
+ * draw. With no `level` and no descriptor, it draws the materials whose
+ * {@link BaseMaterial3D#forwardPass} names it, each with its own shader and state.
  * @example
  * ```ts
  * new View3D({ passes: [new MeshPass({ name: 'wireframe', level: 'shape', descriptor: wireframeDescriptor })] });
