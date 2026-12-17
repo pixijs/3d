@@ -268,7 +268,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     const globalUniformGroup = gpuData.globalUniformGroup;
     const globalUniforms = globalUniformGroup.uniforms;
 
-    globalUniforms.uTime = performance.now() / 1000;
+    globalUniforms.uTime = view3d.time ?? performance.now() / 1000;
     globalUniforms.uExposure = view3d.exposure;
     globalUniforms.uDisplayExposure = Math.pow(view3d.exposure, 1 / 2.2);
 

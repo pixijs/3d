@@ -228,7 +228,7 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
 
     const globalUniforms = glData.globalUniformGroup.uniforms;
 
-    globalUniforms.uTime = performance.now() / 1000;
+    globalUniforms.uTime = view3d.time ?? performance.now() / 1000;
     globalUniforms.uExposure = view3d.exposure;
     globalUniforms.uDisplayExposure = Math.pow(view3d.exposure, 1 / 2.2);
 
