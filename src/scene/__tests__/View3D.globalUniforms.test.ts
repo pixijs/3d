@@ -83,6 +83,12 @@ describe('View3D globalUniforms', () => {
     view3d.destroy();
   });
 
+  it("refuses a field named like one of the engine's global uniforms, naming it", () => {
+    expect(() => new View3D({ globalUniforms: { uTime: 'f32' } })).toThrow(
+      "The View3D global uniform 'uTime' has the name of one of the engine's own global uniforms. Rename it",
+    );
+  });
+
   for (const preference of ['webgl', 'webgpu'] as const) {
     describe(`on ${preference}`, () => {
       it('reaches a material bit by name and follows every write without recompiling', async () => {
@@ -167,6 +173,11 @@ describe('View3D globalUniforms', () => {
             'Then pass that view to `compileViewShader` as its third argument.',
           );
           expect(() => material3d.compileViewShader([listsGustBit], emptyTemplate, view3d)).not.toThrow();
+          expect(
+            () =>
+              material3d.compileViewShader([], emptyTemplate, new View3D({ globalUniforms: { uShadowMap: 'f32' } })),
+            "a texture's name in the engine's global group",
+          ).toThrow("The View3D global uniform 'uShadowMap' has the name of one of the engine's own global uniforms.");
           expect(
             () => material3d.compilePassShader(mesh.material, pass, view3d, [listsGustBit]),
             "a pipe's bit comes ahead of the engine's global bit",

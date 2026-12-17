@@ -23,24 +23,40 @@ export function createGlobalUniformGroup<TExtra extends Record<string, UniformDa
   viewUniforms?: Record<string, UniformData>,
 ) {
   return new UniformGroup(
-    {
-      uGlobalLightParams: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
-      uTime: { value: 0, type: 'f32' },
-      uFogColor: { value: new Float32Array([0, 0, 0]), type: 'vec3<f32>' },
-      uDisplayExposure: { value: 1, type: 'f32' },
-      uFogParams: { value: new Float32Array([0, 0, 0]), type: 'vec3<f32>' },
-      uExposure: { value: 1, type: 'f32' },
-      uHemisphereSky: { value: new Float32Array([0, 0, 0]), type: 'vec3<f32>' },
-      uHemisphereGround: { value: new Float32Array([0, 0, 0]), type: 'vec3<f32>' },
-      uHemisphereUp: { value: new Float32Array([0, 1, 0]), type: 'vec3<f32>' },
-      ...(extra as TExtra),
-      uLightData: { value: lightData, type: 'vec4<f32>', size: MAX_LIGHTS * 4 },
-      uShadowData: { value: shadowData, type: 'vec4<f32>', size: MAX_SHADOW_SLOTS * 6 },
-      ...(viewUniforms as Record<never, UniformData>),
-    },
+    { ...engineGlobalUniforms(lightData, shadowData, extra), ...(viewUniforms as Record<never, UniformData>) },
     { isStatic: true, ubo: true },
   );
 }
+
+function engineGlobalUniforms<TExtra extends Record<string, UniformData>>(
+  lightData: Float32Array,
+  shadowData: Float32Array,
+  extra?: TExtra,
+) {
+  return {
+    uGlobalLightParams: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
+    uTime: { value: 0, type: 'f32' },
+    uFogColor: { value: new Float32Array([0, 0, 0]), type: 'vec3<f32>' },
+    uDisplayExposure: { value: 1, type: 'f32' },
+    uFogParams: { value: new Float32Array([0, 0, 0]), type: 'vec3<f32>' },
+    uExposure: { value: 1, type: 'f32' },
+    uHemisphereSky: { value: new Float32Array([0, 0, 0]), type: 'vec3<f32>' },
+    uHemisphereGround: { value: new Float32Array([0, 0, 0]), type: 'vec3<f32>' },
+    uHemisphereUp: { value: new Float32Array([0, 1, 0]), type: 'vec3<f32>' },
+    ...(extra as TExtra),
+    uLightData: { value: lightData, type: 'vec4<f32>', size: MAX_LIGHTS * 4 },
+    uShadowData: { value: shadowData, type: 'vec4<f32>', size: MAX_SHADOW_SLOTS * 6 },
+  } satisfies Record<string, UniformData>;
+}
+
+/**
+ * The uniforms both backends' global groups hold, which a view's own `globalUniforms` can't reuse; a backend's own
+ * names, such as WebGL's `uEnvironmentMaxMipLevel`, are checked at compile instead
+ * @internal
+ */
+export const ENGINE_GLOBAL_UNIFORM_NAMES: ReadonlySet<string> = new Set(
+  Object.keys(engineGlobalUniforms(new Float32Array(0), new Float32Array(0))),
+);
 
 /** @internal */
 export type GlobalUniformGroup<TExtra extends Record<string, UniformData> = Record<never, UniformData>> = ReturnType<

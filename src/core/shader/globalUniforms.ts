@@ -1,5 +1,6 @@
 import type { UniformData } from 'pixi.js';
 
+import { ENGINE_GLOBAL_UNIFORM_NAMES } from '../GlobalUniformGroup';
 import {
   bindingFields,
   bindingType,
@@ -106,14 +107,24 @@ export function globalUniformData(
   return data;
 }
 
+function engineNameError(name: string): Error {
+  return new Error(
+    `The View3D global uniform '${name}' has the name of one of the engine's own global uniforms. ` +
+      `Rename it in \`globalUniforms\`, such as to 'my${name.charAt(0).toUpperCase()}${name.slice(1)}'.`,
+  );
+}
+
 /**
  * Declares the view's fields in `global` after the engine's, the order the view's uniform group appends them in; named
- * by the fields and their types, so views with the same fields share shaders, and `null` with no fields
+ * by the fields and their types, so views with the same fields share shaders, and `null` with no fields. Throws for a
+ * field named like an engine uniform, which the group would overwrite in the engine's slot
  * @internal
  */
 export function createGlobalUniformsBit(types: Readonly<Record<string, GlobalUniformType>>): ShaderBit | null {
   const names = Object.keys(types);
   if (names.length === 0) return null;
+
+  for (const name of names) if (ENGINE_GLOBAL_UNIFORM_NAMES.has(name)) throw engineNameError(name);
 
   return {
     name: `globalUniforms:${names.map((name) => `${name}=${types[name]}`).join(',')}`,
@@ -124,7 +135,8 @@ export function createGlobalUniformsBit(types: Readonly<Record<string, GlobalUni
 /**
  * Throws, naming the field and the fix, for a bit that lists a uniform under `bindings.global` that neither the
  * engine's global bit nor the view's declares, or lists one ahead of the engine's bit: the block takes its order from
- * the first bit to declare each field, so either would no longer match the buffer the view binds
+ * the first bit to declare each field, so either would no longer match the buffer the view binds. Also throws for a
+ * view field named like a backend's own global, such as a texture, which `createGlobalUniformsBit` can't see
  * @internal
  */
 export function assertGlobalUniforms(
@@ -136,6 +148,10 @@ export function assertGlobalUniforms(
   const engineFields = engineBit.bindings!.global!;
   const viewFields = viewBit?.bindings!.global;
   let afterEngine = false;
+
+  if (viewFields) {
+    for (const name in viewFields) if (name in engineFields) throw engineNameError(name);
+  }
 
   for (const bit of bits) {
     if (bit === engineBit) afterEngine = true;
