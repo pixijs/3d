@@ -78,7 +78,7 @@ describe('WebGL global uniform block', () => {
     }
   });
 
-  it('draws every mesh shader with the slots its bind groups fill, and lays the block out as pixi does', async () => {
+  it("draws every mesh shader with the slots its bind groups fill, and lays the block out as pixi does, the view's own uniforms included", async () => {
     const app = await getApp<WebGLRenderer>({
       id: 'global-uniform-block-slots-gl',
       appOptions: { preference: 'webgl', width: 64, height: 64 },
@@ -91,6 +91,7 @@ describe('WebGL global uniform block', () => {
         environment: { skyColor: 0xffffff, groundColor: 0x334455 },
         fog: { type: 'linear', near: 1, far: 20 },
         passes: [new OutlinePass({ width: 0.02 })],
+        globalUniforms: { gust: 'f32', wind: 'vec3<f32>', tilt: 'vec2<f32>', count: 'u32', spin: 'mat2x2<f32>' },
       });
       const sun = new DirectionalLight({ intensity: 3, castShadow: true });
       sun.position.set(5, 8, 5);
@@ -151,6 +152,13 @@ describe('WebGL global uniform block', () => {
 
       const { layout } = renderer.ubo.getUniformGroupData(globalUniformGroup);
       const names = layout.uboElements.map(({ data }) => `${data.name}${(data.size ?? 1) > 1 ? '[0]' : ''}`);
+      expect(names.slice(-5), "the view's own uniforms close the block").toEqual([
+        'gust',
+        'wind',
+        'tilt',
+        'count',
+        'spin',
+      ]);
       for (const item of items) {
         const { program } = renderer.shader._getProgramData(item._passCache[RenderPassBit.OPAQUE].shader.glProgram);
         const block = gl.getUniformBlockIndex(program, 'global');

@@ -132,6 +132,8 @@ Fragment code can also read the world position and the texture coordinates: `inp
 
 Shadows and outlines run a bit's vertex code only when the bit sets {@link ShaderBit#level | level} to `'shape'`. Without it, the shadow and outline stay where the vertices were. A bit that discards pixels with `level: 'cutout'` cuts the same holes in the shadow, but not in the outline. A bit with a level can use only the template's locals, such as `albedo`, `alpha` and `finalColor`, unless it requires the bit that declares the local. Put code that writes `emissive` or `roughness` in a second bit with no level.
 
+A value many materials share, such as the wind, belongs on the view rather than in each material's data. Declare it when you make the view, as `new View3D({ globalUniforms: { windStrength: 'f32' } })`, and every shader in the view reads `global.windStrength`, or `windStrength` in GLSL. Setting `view3d.globalUniforms.windStrength = 2` writes it once for all of them and recompiles nothing. See {@link View3D#globalUniforms}.
+
 A material whose `descriptor` brings its own template draws its shadow and outline on the engine's template, with only its bits that have a level. Those bits can't rely on your template. To draw one of those passes your own way, give the material's entry for it a shader with a template, which is drawn as written: `passes: { shadow: { shaderDescriptor: { bitsGpu, bitsGl, template } } }`. A `shadow` entry makes every mesh with the material cast.
 
 Any template of your own that draws meshes, the material's `descriptor` template as well as a pass entry's, needs these parts, which the engine fills for each mesh:

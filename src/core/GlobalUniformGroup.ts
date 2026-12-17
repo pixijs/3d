@@ -1,8 +1,10 @@
 import { UniformGroup } from 'pixi.js';
 import type { UniformData } from 'pixi.js';
 
+import type { View3D } from '../scene/View3D';
 import { MAX_LIGHTS } from './lightLimits';
 import { MAX_SHADOW_SLOTS } from './render-passes/shadow/shadowPassUtils';
+import type { GlobalUniforms } from './shader/globalUniforms';
 
 /**
  * Builds the uniform group every 3D shader reads as `global`, its keys in the order `globalBitGpu` and
@@ -11,12 +13,14 @@ import { MAX_SHADOW_SLOTS } from './render-passes/shadow/shadowPassUtils';
  * @param lightData - `LightDataList.data`, held as `uLightData`, so packing a light writes the uniform.
  * @param shadowData - `ShadowDataList.data`, held as `uShadowData`.
  * @param extra - A backend's own uniforms, laid out before the light data.
+ * @param viewUniforms - `View3D.globalUniforms`, laid out last, the order `createGlobalUniformsBit` declares them in.
  * @internal
  */
 export function createGlobalUniformGroup<TExtra extends Record<string, UniformData> = Record<never, UniformData>>(
   lightData: Float32Array,
   shadowData: Float32Array,
   extra?: TExtra,
+  viewUniforms?: Record<string, UniformData>,
 ) {
   return new UniformGroup(
     {
@@ -32,6 +36,7 @@ export function createGlobalUniformGroup<TExtra extends Record<string, UniformDa
       ...(extra as TExtra),
       uLightData: { value: lightData, type: 'vec4<f32>', size: MAX_LIGHTS * 4 },
       uShadowData: { value: shadowData, type: 'vec4<f32>', size: MAX_SHADOW_SLOTS * 6 },
+      ...(viewUniforms as Record<never, UniformData>),
     },
     { isStatic: true, ubo: true },
   );
@@ -41,3 +46,16 @@ export function createGlobalUniformGroup<TExtra extends Record<string, UniformDa
 export type GlobalUniformGroup<TExtra extends Record<string, UniformData> = Record<never, UniformData>> = ReturnType<
   typeof createGlobalUniformGroup<TExtra>
 >;
+
+/**
+ * Copies {@link View3D#globalUniforms} into the view's group each frame, since a scalar can't be held by reference
+ * @internal
+ */
+export function writeViewGlobalUniforms(group: UniformGroup, view3d: View3D): void {
+  if (!view3d._globalUniformsBit) return;
+
+  const uniforms = group.uniforms as Record<string, unknown>;
+  const values: GlobalUniforms = view3d.globalUniforms;
+
+  for (const name in view3d._globalUniformTypes) uniforms[name] = values[name];
+}

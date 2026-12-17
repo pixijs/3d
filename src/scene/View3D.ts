@@ -28,6 +28,8 @@ import { exp2FogBit } from '../core/shader/bits/fog/exp2FogBit';
 import { exponentialFogBit } from '../core/shader/bits/fog/exponentialFogBit';
 import { linearFogBit } from '../core/shader/bits/fog/linearFogBit';
 import { TONE_MAPPING_BITS } from '../core/shader/bits/tonemapping/toneMappingBits';
+import { createGlobalUniformsBit, createGlobalUniformValues } from '../core/shader/globalUniforms';
+import type { GlobalUniforms, GlobalUniformType } from '../core/shader/globalUniforms';
 import type { ShaderBit } from '../core/shader/ShaderBit';
 import { ShadowDataList } from '../core/ShadowDataList';
 import { EventBoundary3D } from '../events/EventBoundary3D';
@@ -239,10 +241,14 @@ export interface Fog {
  * });
  * ```
  * @typeParam TRoot - Type of {@link View3DOptions#root | root}, inferred from the `root` you pass.
+ * @typeParam TGlobals - Type of {@link View3DOptions#globalUniforms | globalUniforms}, inferred from the fields you pass.
  * @category scene
  * @standard
  */
-export interface View3DOptions<TRoot extends Container3D = Container3D>
+export interface View3DOptions<
+  TRoot extends Container3D = Container3D,
+  TGlobals extends Record<string, GlobalUniformType> = Record<never, GlobalUniformType>,
+>
   extends PixiMixins.View3DOptions, Omit<ViewContainerOptions, 'children' | 'isRenderGroup'> {
   /**
    * Root of the 3D scene; see {@link View3D#root}
@@ -453,6 +459,18 @@ export interface View3DOptions<TRoot extends Container3D = Container3D>
    * ```
    */
   graph?: (renderer: WebGLRenderer | WebGPURenderer, options: DefaultGraph3DOptions) => RenderGraph;
+  /**
+   * Values every shader in the view can read, declared as name and WGSL type, like a bit's
+   * {@link ShaderBit#bindings | bindings}; see {@link View3D#globalUniforms}
+   *
+   * Fixed once the view is made. Views with the same fields, in the same order, share shaders.
+   * @example
+   * ```ts
+   * const view = new View3D({ globalUniforms: { windDirection: 'vec3<f32>', windStrength: 'f32' } });
+   * ```
+   * @advanced
+   */
+  globalUniforms?: TGlobals;
 }
 
 /**
@@ -472,9 +490,11 @@ export interface View3DOptions<TRoot extends Container3D = Container3D>
  * @category scene
  * @standard
  */
-export interface View3DFromOptions
+export interface View3DFromOptions<
+  TGlobals extends Record<string, GlobalUniformType> = Record<never, GlobalUniformType>,
+>
   extends
-    Omit<View3DOptions, 'root'>,
+    Omit<View3DOptions<Container3D, TGlobals>, 'root'>,
     Pick<Model3DOptions, 'scene' | 'castShadow' | 'receiveShadow' | 'autoUpdate' | 'autoPlay' | 'materials'> {
   /**
    * Add a {@link DirectionalLight} under the camera when the file brings no lights of its own
@@ -490,8 +510,14 @@ export interface View3DFromOptions
   light?: boolean;
 }
 
-// oxlint-disable-next-line pixijs-3d/require-export-jsdoc, pixijs-3d/require-member-api-doc, no-unused-vars
-export interface View3D<TRoot extends Container3D = Container3D> extends PixiMixins.View3D {}
+// oxlint-disable-next-line pixijs-3d/require-export-jsdoc, pixijs-3d/require-member-api-doc
+export interface View3D<
+  // oxlint-disable-next-line no-unused-vars
+  TRoot extends Container3D = Container3D,
+  // oxlint-disable-next-line no-unused-vars
+  TGlobals extends Record<string, GlobalUniformType> = Record<never, GlobalUniformType>,
+>
+  extends PixiMixins.View3D {}
 
 /**
  * A 3D scene drawn inside pixi's 2D display list
@@ -531,10 +557,14 @@ export interface View3D<TRoot extends Container3D = Container3D> extends PixiMix
  * ```
  * @see {@link View3DOptions} For all constructor options.
  * @typeParam TRoot - Type of {@link View3D#root}, inferred from the `root` you pass.
+ * @typeParam TGlobals - Type of {@link View3DOptions#globalUniforms | globalUniforms}, inferred from the fields you pass.
  * @category scene
  * @standard
  */
-export class View3D<TRoot extends Container3D = Container3D> extends ViewContainer<View3DGlobalData> {
+export class View3D<
+  TRoot extends Container3D = Container3D,
+  TGlobals extends Record<string, GlobalUniformType> = Record<never, GlobalUniformType>,
+> extends ViewContainer<View3DGlobalData> {
   /**
    * Defaults for every new `View3D`; an option passed as `undefined` keeps its default
    *
@@ -681,6 +711,33 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public shadowQuality: ShadowQuality;
   private _shadowFilter: ShadowFilter = 'pcf';
   /**
+   * The values of the fields declared in {@link View3DOptions#globalUniforms}, each starting at zero
+   *
+   * Every shader in the view reads a field by its name: `global.windStrength` in WGSL, `windStrength`
+   * in GLSL, as it reads `uTime`. GLSL reads the name bare, so pick one no shader local uses. Write a
+   * scalar by assigning it and a vector or matrix in place. Free to change every frame: the view
+   * uploads the values with its other globals, and writing never recompiles a shader.
+   * @example
+   * ```ts
+   * const view = new View3D({ globalUniforms: { windDirection: 'vec3<f32>', windStrength: 'f32' } });
+   *
+   * view.globalUniforms.windStrength = 2;
+   * view.globalUniforms.windDirection.set([1, 0, 0]);
+   * ```
+   * @advanced
+   */
+  public readonly globalUniforms: GlobalUniforms<TGlobals>;
+  /**
+   * The fields `globalUniforms` was made with, in the order the global group appends them
+   * @internal
+   */
+  public readonly _globalUniformTypes: Readonly<Record<string, GlobalUniformType>>;
+  /**
+   * Declares `_globalUniformTypes` in every shader the view compiles; `null` with none, so those shaders are unchanged
+   * @internal
+   */
+  public readonly _globalUniformsBit: ShaderBit | null;
+  /**
    * Brightness multiplier for the whole scene, background and fog included, applied before tone
    * mapping
    *
@@ -802,7 +859,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public _updateTick = 0;
 
   /** @param options - See {@link View3DOptions}. */
-  constructor(options: View3DOptions<TRoot> = {}) {
+  constructor(options: View3DOptions<TRoot, TGlobals> = {}) {
     super({});
 
     const {
@@ -826,10 +883,15 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       pipes,
       parent,
       autoResize,
+      globalUniforms,
       ...rest
     } = { ...View3D.defaultOptions, ...definedProps(options) };
 
     this.events = new EventBoundary3D(this);
+
+    this._globalUniformTypes = { ...globalUniforms };
+    this.globalUniforms = createGlobalUniformValues(this._globalUniformTypes) as GlobalUniforms<TGlobals>;
+    this._globalUniformsBit = createGlobalUniformsBit(this._globalUniformTypes);
 
     this.shadowQuality = shadowQuality!;
     this._shadowFilter = shadowFilter!;
@@ -886,11 +948,14 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    * @param source - The loaded glTF or GLB to build the scene from.
    * @param options - View options plus the per-instance model options; see {@link View3DFromOptions}.
    */
-  public static from(source: Scene3DSource, options: View3DFromOptions = {}): View3D<Model3D> {
+  public static from<TGlobals extends Record<string, GlobalUniformType> = Record<never, GlobalUniformType>>(
+    source: Scene3DSource,
+    options: View3DFromOptions<TGlobals> = {},
+  ): View3D<Model3D, TGlobals> {
     const { scene, castShadow, receiveShadow, autoUpdate, autoPlay, materials, light, ...viewOptions } = options;
     const root = new Model3D({ source, scene, castShadow, receiveShadow, autoUpdate, autoPlay, materials });
     const camera = viewOptions.camera ?? root.cameras[0];
-    const view = new View3D({ ...viewOptions, root, camera });
+    const view = new View3D<Model3D, TGlobals>({ ...viewOptions, root, camera });
 
     if (!camera) {
       if (view.autoResize) view._frameOnResize = true;

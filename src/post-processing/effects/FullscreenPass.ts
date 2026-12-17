@@ -10,6 +10,7 @@ import { RenderPass, RenderPassBit } from '../../core/render-passes/RenderPass';
 import type { RenderSession } from '../../core/render-passes/RenderSession';
 import type { BindingGroup, ShaderBit } from '../../core/shader/ShaderBit';
 import { DEPTH_VIEW_PLACEHOLDER } from '../../core/textures/DefaultTextures';
+import type { View3D } from '../../scene/View3D';
 import {
   color2ReadBit,
   colorReadBit,
@@ -259,7 +260,7 @@ export class FullscreenPass extends RenderPass {
    * @param session - Per-frame render session supplying the resolved textures.
    */
   public override render(session: RenderSession): void {
-    if (!this._shader) this._compile();
+    if (!this._shader) this._compile(session.view3d);
 
     this._updateHeaderUniforms(session);
 
@@ -304,14 +305,14 @@ export class FullscreenPass extends RenderPass {
     this._fxhUniforms.update();
   }
 
-  private _compile(): void {
+  private _compile(view3d: View3D): void {
     const bits: ShaderBit[] = [fxhBit];
     if (this._reads.color) bits.push(colorReadBit);
     if (this._reads.color2) bits.push(color2ReadBit);
     if (this._reads.depth) bits.push(this._isWebGL ? depthReadBitGl : depthReadBitGpu);
     bits.push(getFragmentBit(this._fragment, this._uniforms), ...this._extraBits);
 
-    this._shader = this.pipe.renderer.material3d.compileViewShader(bits, fullscreenEffectTemplate);
+    this._shader = this.pipe.renderer.material3d.compileViewShader(bits, fullscreenEffectTemplate, view3d);
   }
 
   /** Releases the pass's shader and bind groups, leaving the `uniforms` it was given to their owner */

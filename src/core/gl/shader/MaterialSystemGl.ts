@@ -33,6 +33,7 @@ import { assertNoInstanceReads, readsInstanceData } from '../../shader/codegen/i
 import { materialStructPackPlugin } from '../../shader/codegen/materialStructPackPlugin';
 import { declaredOverrides } from '../../shader/collectOverrideDefs';
 import type { CompilePassShaderOptions } from '../../shader/CompilePassShaderOptions';
+import { assertGlobalUniforms } from '../../shader/globalUniforms';
 import type { MaterialShaderInputs } from '../../shader/MaterialShaderInputs';
 import { isBitInLevel } from '../../shader/ShaderBit';
 import type { ShaderBit } from '../../shader/ShaderBit';
@@ -200,15 +201,21 @@ export class MaterialSystemGl {
    * {@link MaterialSystemGpu#compileViewShader} describes
    * @param bits - The shader's bits, in the order their code fills the template's slots
    * @param template - The shader's entry points and bind groups
+   * @param view3d - The view the shader draws in, so its bits can read the view's
+   *   {@link View3D#globalUniforms | globalUniforms}
    * @returns The compiled shader, with no bind group set
    */
-  public compileViewShader(bits: ShaderBit[], template: ShaderBitTemplate): Shader {
+  public compileViewShader(bits: ShaderBit[], template: ShaderBitTemplate, view3d?: View3D): Shader {
+    const globalUniformsBit = view3d?._globalUniformsBit ?? null;
     const gl = compileGlslSource({
-      bits: [globalBitGl, cameraBit, ...bits],
+      bits: globalUniformsBit
+        ? [globalBitGl, globalUniformsBit, cameraBit, ...bits]
+        : [globalBitGl, cameraBit, ...bits],
       template,
       useLocations: false,
     });
     assertBindGroups(gl.bits, template);
+    assertGlobalUniforms(gl.bits, globalBitGl, globalUniformsBit, !view3d);
     return Shader.from({ gl, groups: {}, groupMap: gl.groupMap });
   }
 
@@ -249,7 +256,15 @@ export class MaterialSystemGl {
       store.update();
     }
 
-    const compiled = this.compileShader(pipeBits, descriptor, material, plugins, instanceLayout, form);
+    const compiled = this.compileShader(
+      pipeBits,
+      descriptor,
+      material,
+      plugins,
+      instanceLayout,
+      form,
+      view3d._globalUniformsBit,
+    );
 
     if (bind && compiled.bindsMaterial) {
       compiled.shader.groups[MATERIAL_GROUP] =
@@ -292,6 +307,7 @@ export class MaterialSystemGl {
     pipePlugins: readonly ShaderCompilerPlugin[] = [],
     instanceLayout?: InstanceDataLayout,
     form: MaterialShaderForm = 'direct',
+    globalUniformsBit: ShaderBit | null = null,
   ): { shader: Shader; bindsMaterial: boolean } {
     const finalBits: ShaderBit[] = [...pipeBits];
     let key = '';
@@ -302,6 +318,11 @@ export class MaterialSystemGl {
     if (descriptor.includeGlobal ?? true) {
       finalBits.push(globalBitGl);
       key += `${globalBitGl.name}|`;
+      if (globalUniformsBit) {
+        assertBitIdentity(globalUniformsBit);
+        finalBits.push(globalUniformsBit);
+        key += `${globalUniformsBit.name}|`;
+      }
     }
     if (descriptor.includeCamera ?? true) {
       finalBits.push(cameraBit);
@@ -341,6 +362,7 @@ export class MaterialSystemGl {
       });
 
       assertBindGroups(gl.bits, descriptor.template!);
+      assertGlobalUniforms(gl.bits, globalBitGl, globalUniformsBit);
 
       if (readsMaterial) {
         const layout = getMaterialLayout(gl.bits);
@@ -393,6 +415,7 @@ export class MaterialSystemGl {
     const bitsGl: ShaderBit[] = materialRowBitGl
       ? [globalBitGl, layoutBit, materialRowBitGl, colorSpaceBit]
       : [globalBitGl, layoutBit, colorSpaceBit];
+    if (view3d._globalUniformsBit) bitsGl.push(view3d._globalUniformsBit);
     const templateBitCount = bitsGl.length;
 
     if (inputs?.normal) bitsGl.push(normalBit);

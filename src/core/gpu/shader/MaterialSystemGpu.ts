@@ -34,6 +34,7 @@ import { assertNoInstanceReads, readsInstanceData } from '../../shader/codegen/i
 import { materialStructPackPlugin } from '../../shader/codegen/materialStructPackPlugin';
 import { declaredOverrides } from '../../shader/collectOverrideDefs';
 import type { CompilePassShaderOptions } from '../../shader/CompilePassShaderOptions';
+import { assertGlobalUniforms } from '../../shader/globalUniforms';
 import type { MaterialShaderInputs } from '../../shader/MaterialShaderInputs';
 import { isBitInLevel } from '../../shader/ShaderBit';
 import type { ShaderBit } from '../../shader/ShaderBit';
@@ -299,7 +300,8 @@ export class MaterialSystemGpu {
    * `{ name: 'global', ubo: true }` and `'camera'`, then its own groups. Before each draw, set
    * `shader.groups[0]` to {@link RenderSession#globalBindGroup}, `shader.groups[1]` to the
    * {@link CameraData#bindGroup | bindGroup} of the camera to draw from, and the rest to bind
-   * groups of your own; the shader is for this renderer only, so compile it once and keep it.
+   * groups of your own; the shader is for this renderer only, so compile it once and keep it. Pass
+   * the view, and the shader also has its {@link View3D#globalUniforms | globalUniforms}.
    * @example
    * ```ts
    * const myBit: ShaderBit = {
@@ -338,7 +340,7 @@ export class MaterialSystemGpu {
    *   },
    * };
    *
-   * const shader = session.renderer.material3d.compileViewShader([myBit], myTemplate);
+   * const shader = session.renderer.material3d.compileViewShader([myBit], myTemplate, session.view3d);
    *
    * shader.groups[0] = session.globalBindGroup;
    * shader.groups[1] = options.cameraData.bindGroup;
@@ -347,11 +349,20 @@ export class MaterialSystemGpu {
    * ```
    * @param bits - The shader's bits, in the order their code fills the template's slots
    * @param template - The shader's entry points and bind groups
+   * @param view3d - The view the shader draws in, so its bits can read the view's
+   *   {@link View3D#globalUniforms | globalUniforms}
    * @returns The compiled shader, with no bind group set
    */
-  public compileViewShader(bits: ShaderBit[], template: ShaderBitTemplate): Shader {
-    const gpu = compileWgslSource({ bits: [globalBitGpu, cameraBit, ...bits], template });
+  public compileViewShader(bits: ShaderBit[], template: ShaderBitTemplate, view3d?: View3D): Shader {
+    const globalUniformsBit = view3d?._globalUniformsBit ?? null;
+    const gpu = compileWgslSource({
+      bits: globalUniformsBit
+        ? [globalBitGpu, globalUniformsBit, cameraBit, ...bits]
+        : [globalBitGpu, cameraBit, ...bits],
+      template,
+    });
     assertBindGroups(gpu.bits, template);
+    assertGlobalUniforms(gpu.bits, globalBitGpu, globalUniformsBit, !view3d);
     return Shader.from({ gpu });
   }
 
@@ -468,7 +479,15 @@ export class MaterialSystemGpu {
       store.update();
     }
 
-    const compiled = this.compileShader(pipeBits, descriptor, material, plugins, instanceLayout, form);
+    const compiled = this.compileShader(
+      pipeBits,
+      descriptor,
+      material,
+      plugins,
+      instanceLayout,
+      form,
+      view3d._globalUniformsBit,
+    );
 
     if (bind && compiled.bindsMaterial) {
       compiled.shader.groups[MATERIAL_GROUP] =
@@ -512,6 +531,7 @@ export class MaterialSystemGpu {
     pipePlugins: readonly ShaderCompilerPlugin[] = [],
     instanceLayout?: InstanceDataLayout,
     form: MaterialShaderForm = 'direct',
+    globalUniformsBit: ShaderBit | null = null,
   ): { shader: Shader; bindsMaterial: boolean } {
     const finalBits: ShaderBit[] = [...pipeBits];
     let key = '';
@@ -522,6 +542,11 @@ export class MaterialSystemGpu {
     if (descriptor.includeGlobal ?? true) {
       finalBits.push(globalBitGpu);
       key += `${globalBitGpu.name}|`;
+      if (globalUniformsBit) {
+        assertBitIdentity(globalUniformsBit);
+        finalBits.push(globalUniformsBit);
+        key += `${globalUniformsBit.name}|`;
+      }
     }
     if (descriptor.includeCamera ?? true) {
       finalBits.push(cameraBit);
@@ -559,6 +584,7 @@ export class MaterialSystemGpu {
       });
 
       assertBindGroups(gpu.bits, descriptor.template!);
+      assertGlobalUniforms(gpu.bits, globalBitGpu, globalUniformsBit);
       assertStageBindingBudget(
         gpu.gpuLayout,
         resolveBindGroups(descriptor.template!).findIndex((group) => group.name === 'batch'),
@@ -613,6 +639,7 @@ export class MaterialSystemGpu {
     const materialDescriptor = material.getPrimaryDescriptor(view3d);
 
     const bitsGpu: ShaderBit[] = [globalBitGpu, layoutBit, colorSpaceBit];
+    if (view3d._globalUniformsBit) bitsGpu.push(view3d._globalUniformsBit);
     const templateBitCount = bitsGpu.length;
 
     if (inputs?.normal) bitsGpu.push(normalBit);
