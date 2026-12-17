@@ -276,7 +276,7 @@ export class MaterialDataStoreBuffer implements MaterialUploadQueue {
 
   /**
    * Retires the GPU views rather than destroying them, since a view that drew earlier this frame
-   * still binds them; `destroy` frees them
+   * still binds them; `retire` destroys them once this frame's renders have submitted
    */
   private _expand(minSize: number): void {
     let newSize = this.data.length * 2;
