@@ -1,12 +1,15 @@
 import { warn } from 'pixi.js';
 
-import type { InstanceDataLayout } from '../../batcher/instanceDataLayout';
 import { DEFAULT_OUTPUT_LOCATIONS } from '../../shader/codegen/collectFragmentOutputs';
 import { compileShader } from '../../shader/compileShader';
 import { resolveShaderBits } from '../../shader/resolveShaderBits';
 import type { ShaderBit } from '../../shader/ShaderBit';
 import type { ShaderBitTemplate } from '../../shader/ShaderBitTemplate';
-import type { ShaderCompilerContext, ShaderCompilerPlugin } from '../../shader/ShaderCompilerPlugin';
+import type {
+  ShaderCompileInputs,
+  ShaderCompilerContext,
+  ShaderCompilerPlugin,
+} from '../../shader/ShaderCompilerPlugin';
 import { glslAttributesPlugin } from './glslAttributesPlugin';
 import { glslBindingsPlugin } from './glslBindingsPlugin';
 import { glslFragmentOutputsPlugin } from './glslFragmentOutputsPlugin';
@@ -16,10 +19,8 @@ import { glslInterStagePlugin } from './glslInterStagePlugin';
 import { glslOverridesPlugin } from './glslOverridesPlugin';
 import { glslPrecisionPlugin } from './glslPrecisionPlugin';
 import { glslStageSlotsPlugin } from './glslStageSlotsPlugin';
-import { instanceAccessPluginGl } from './instanceAccessPluginGl';
 
-/** @internal */
-export interface CompileGlslSourceOptions {
+interface CompileGlslSourceOptions {
   /**
    * `true` fails to compile once the shader has a varying: GLSL ES 3.00 takes locations only on vertex inputs and
    * fragment outputs
@@ -51,27 +52,25 @@ interface CompileGlslOptions extends CompileGlslSourceOptions {
   bits: ShaderBit[];
   template: ShaderBitTemplate;
   extraPlugins?: ShaderCompilerPlugin[];
-  instanceLayout?: InstanceDataLayout;
+  inputs?: ShaderCompileInputs;
   outputLocations?: readonly string[];
 }
 
 /**
- * The fragment stage reuses the vertex stage's `context.data`, so both declare what the plugins collected once. The
- * default plugins start with `instanceAccessPluginGl`, so the bit it adds reaches the rest.
+ * The fragment stage reuses the vertex stage's `context.data`, so both declare what the plugins collected once
  * @internal
  */
 export function compileGlslSource(options: CompileGlslOptions): CompileGlslResult {
   const {
     bits,
     template,
-    extraPlugins,
-    instanceLayout,
+    extraPlugins = [],
+    inputs = {},
     outputLocations = DEFAULT_OUTPUT_LOCATIONS,
     ...glslOptions
   } = options;
   const resolvedBits = resolveShaderBits(bits);
   const defaultPlugins = [
-    instanceAccessPluginGl,
     glslPrecisionPlugin,
     glslGroupMapPlugin,
     glslOverridesPlugin,
@@ -82,7 +81,7 @@ export function compileGlslSource(options: CompileGlslOptions): CompileGlslResul
     glslHeadersPlugin,
     glslStageSlotsPlugin,
   ];
-  const plugins = extraPlugins ? [...extraPlugins, ...defaultPlugins] : defaultPlugins;
+  const plugins = [...extraPlugins, ...defaultPlugins];
 
   const vertexContext: ShaderCompilerContext = {
     bits: resolvedBits,
@@ -91,7 +90,7 @@ export function compileGlslSource(options: CompileGlslOptions): CompileGlslResul
     data: {},
     stage: 'vertex',
     glslOptions,
-    instanceLayout,
+    inputs,
     outputLocations,
   };
   const vertex = compileShader(vertexContext, plugins);
@@ -105,7 +104,7 @@ export function compileGlslSource(options: CompileGlslOptions): CompileGlslResul
     data: vertexContext.data,
     stage: 'fragment',
     glslOptions,
-    instanceLayout,
+    inputs,
     outputLocations,
   };
   const fragment = compileShader(fragmentContext, plugins);

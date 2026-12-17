@@ -4,14 +4,16 @@ import { mathConstantsBit } from './mathConstantsBit';
 
 /**
  * Builds the frame on the geometric normal, since the mapped one makes the grain wobble per texel;
- * the lobes replace `pbrLightingBit`'s specular and read its locals
+ * the lobes replace `pbrLightingBit`'s specular and read its locals. The derived frame follows
+ * `normalUV`, as glTF puts anisotropy in the normal map's tangent space; `pbrMaterialBit` always
+ * declares that slot
  */
 function createAnisotropyBit(withTexture: boolean, withVertexTangent: boolean): ShaderBit {
   const name = `anisotropy${withTexture ? ':texture' : ''}${withVertexTangent ? ':tangent' : ''}`;
 
   const gpuSource = withTexture
     ? /*wgsl*/ `
-  let anisoSample = sampleAnisotropy(input.vUV);
+  let anisoSample = sampleAnisotropy(anisotropyUV);
   let anisoDirRaw = anisoSample.rg * 2.0 - 1.0;
   let anisoTexStrength = anisoSample.b;
 `
@@ -22,7 +24,7 @@ function createAnisotropyBit(withTexture: boolean, withVertexTangent: boolean): 
 
   const glSource = withTexture
     ? /*glsl*/ `
-  vec4 anisoSample = sampleAnisotropy(vUV);
+  vec4 anisoSample = sampleAnisotropy(anisotropyUV);
   vec2 anisoDirRaw = anisoSample.rg * 2.0 - 1.0;
   float anisoTexStrength = anisoSample.b;
 `
@@ -38,7 +40,7 @@ function createAnisotropyBit(withTexture: boolean, withVertexTangent: boolean): 
   let anisoT = normalize(anisoDir.x * anisoTw + anisoDir.y * anisoBw);
 `
     : /*wgsl*/ `
-  let anisoTBN = calculateTBN(anisoGeoN, input.vPosition, input.vUV);
+  let anisoTBN = calculateTBN(anisoGeoN, input.vPosition, normalUV);
   let anisoT = normalize(anisoTBN * vec3<f32>(anisoDir, 0.0));
 `;
 
@@ -49,7 +51,7 @@ function createAnisotropyBit(withTexture: boolean, withVertexTangent: boolean): 
   vec3 anisoT = normalize(anisoDir.x * anisoTw + anisoDir.y * anisoBw);
 `
     : /*glsl*/ `
-  mat3 anisoTBN = calculateTBN(anisoGeoN, vPosition, vUV);
+  mat3 anisoTBN = calculateTBN(anisoGeoN, vPosition, normalUV);
   vec3 anisoT = normalize(anisoTBN * vec3(anisoDir, 0.0));
 `;
 

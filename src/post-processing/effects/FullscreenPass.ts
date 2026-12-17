@@ -268,7 +268,11 @@ export class FullscreenPass extends RenderPass {
     this._shader!.groups[2] = this._fxBindGroup;
     this._shader!.groups[3] = this._fxhBindGroup;
 
-    this.pipe.renderGeometry(fullscreenTriangleGeometry(), this._shader!, this._state);
+    session.renderer.encoder.draw({
+      geometry: fullscreenTriangleGeometry(),
+      shader: this._shader!,
+      state: this._state,
+    });
   }
 
   /**
@@ -286,7 +290,7 @@ export class FullscreenPass extends RenderPass {
     const texelLanes = this._fxhUniforms.uniforms.uFxTexel as Float32Array;
     texelLanes[0] = 1 / session.activeViewport.width;
     texelLanes[1] = 1 / session.activeViewport.height;
-    const frontFaceInverted = (session.renderer as WebGLRenderer | WebGPURenderer).renderTarget.isFrontFaceInverted();
+    const frontFaceInverted = session.renderer.renderTarget.isFrontFaceInverted();
     texelLanes[2] = (this._isWebGL ? 0 : 1) ^ (frontFaceInverted !== session.defaultFrontFaceInverted ? 1 : 0);
     texelLanes[3] = session.activeViewport.width / session.viewport.width;
 
@@ -307,7 +311,7 @@ export class FullscreenPass extends RenderPass {
     if (this._reads.depth) bits.push(this._isWebGL ? depthReadBitGl : depthReadBitGpu);
     bits.push(getFragmentBit(this._fragment, this._uniforms), ...this._extraBits);
 
-    this._shader = this.pipe.renderer.material3d.compilePassShader(bits, fullscreenEffectTemplate);
+    this._shader = this.pipe.renderer.material3d.compileViewShader(bits, fullscreenEffectTemplate);
   }
 
   /** Releases the pass's shader and bind groups, leaving the `uniforms` it was given to their owner */

@@ -16,7 +16,7 @@ with `baseColor`, and `roughness` blurs that reflection from a mirror to a broad
 - `Mesh3D` `material`: setting it re-skins each of the logo's meshes, which already exist. A new mesh takes its
   material in its options, as the spheres do.
 - `SphereGeometry` and `Mesh3D`: the ten spheres, sharing one geometry, each with a `Material3D` of its own. They share
-  one shader, so they draw back to back: one draw on WebGL, one a sphere on WebGPU.
+  one shader, so they draw back to back: one draw a sphere.
 - `Vector3`: where each sphere stands, from its step of `metallic` and `roughness`.
 - `View3D`: the 3D scene inside pixi's stage, and its `camera`.
 - `OrbitCamera` from `@pixi/3d/extras`: drag to orbit, near face-on to the spheres, and backed off with `zoom()` and

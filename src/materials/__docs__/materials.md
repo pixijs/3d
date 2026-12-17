@@ -53,7 +53,7 @@ const leaves = new Material3D({ baseColorTexture: leafTexture, alphaMode: 'mask'
 const ghost = new Material3D({ baseColor: 0x99ccff, alpha: 0.4, alphaMode: 'blend' });
 ```
 
-A masked material draws with the opaque meshes, so it hides what's behind it and needs no sorting. A masked mesh's shadow doesn't show its holes yet, so turn off `castShadow` on one whose solid shadow would look wrong.
+A masked material draws with the opaque meshes, so it hides what's behind it and needs no sorting. A masked mesh's shadow has the same holes. The shadow pass draws only the faces that front the light, even on a `doubleSided` material, so a flat card casts from one side: turn off `castShadow` on one whose missing shadow would look wrong.
 
 Blended meshes draw after the opaque ones. Every frame the renderer sorts them from back to front by the distance from the camera to each mesh's origin, not by child order. It sorts each mesh as a whole, so a large blended mesh, or two that pass through each other, can draw in the wrong order where they overlap. A blended `Mesh3D` casts no shadow, as [Shadows](../../scene/__docs__/shadows.md#which-meshes-cast-and-receive) explains.
 
@@ -75,13 +75,15 @@ brickMaterial.textures.baseColor = await Assets.load('bricks-wet.png');
 
 Every mesh that uses the material shows the new texture. On a {@link PlaneGeometry} or a {@link CubeGeometry} an image appears upside down until you flip it. [Geometry](../../geometry/__docs__/geometry.md#textures-on-the-built-in-shapes) shows how.
 
+A texture you fill with your own pixels through pixi's `BufferImageSource` draws differently on the two backends when its colour is straight alpha. WebGL premultiplies it as it uploads and WebGPU doesn't, and the lit materials divide colour by alpha, so its soft edges come out too bright on WebGPU. Write the pixels premultiplied, each colour channel multiplied by alpha, and build the source with `alphaMode: 'premultiplied-alpha'`.
+
 Each slot uses one of the GPU's texture inputs. Some devices allow only 16 per shader, and the engine uses a few of them itself. Most option groups take their slots whether or not you give them a texture, so leave out the groups a material doesn't use.
 
 ## What's fixed when you create a material
 
 These options can't change once a material exists:
 
-- On every material: `doubleSided`, {@link BaseMaterial3DOptions#flatShading | flatShading}, `fog`, {@link BaseMaterial3DOptions#topology | topology}, {@link BaseMaterial3DOptions#extraBits | extraBits}, and the per-pass overrides in its {@link BaseMaterial3DOptions#passes | passes} option.
+- On every material: `doubleSided`, {@link BaseMaterial3DOptions#flatShading | flatShading}, `fog`, {@link BaseMaterial3DOptions#topology | topology}, {@link BaseMaterial3DOptions#extraBits | extraBits}, the set of texture coordinates each texture samples ({@link TextureWithUvSet}), and the per-pass overrides in its {@link BaseMaterial3DOptions#passes | passes} option.
 - On a `Material3D`: which option groups it has, such as {@link Material3DOptions#clearcoat | clearcoat}, and whether its coat has a normal map or its anisotropy has a texture.
 - On a `PhongMaterial`: whether it has a {@link PhongMaterialOptions#specularTexture | specularTexture} or an {@link PhongMaterialOptions#emissive | emissive} group.
 

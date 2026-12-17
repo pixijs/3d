@@ -2,9 +2,9 @@ import { getApp } from '@test-utils';
 import type { BindGroup, UniformGroup, WebGLRenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import type { Mesh3DData } from '~/core/batcher/Mesh3DData';
 import { getGlobalGlData } from '~/core/gl/shader/globalBitGl';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
+import { PIPE_GROUP } from '~/core/shader/bitRegistry';
 import type { ShaderBitTemplate } from '~/core/shader/ShaderBitTemplate';
 import { OutlinePass } from '~/extras/post-processing/passes/OutlinePass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
@@ -14,6 +14,7 @@ import { SphereGeometry } from '~/geometry/SphereGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Material3D } from '~/materials/pbr/Material3D';
 import { Matrix4 } from '~/math/matrix/Matrix4';
+import type { Mesh3DData } from '~/pipes/mesh/batch/Mesh3DData';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import { DirectionalLight } from '~/scene/lights/DirectionalLight';
 import { Mesh3D } from '~/scene/Mesh3D';
@@ -34,22 +35,16 @@ const GLOBAL_SLOTS = [
   'uBrdfLutTexture',
   'uMaterialStorage',
   'uShadowMap',
-  'uBonePitTexture',
   'uOpaqueDepthTexture',
   'uOpaqueColorTexture',
-  'uMorphTexture',
-  'uGeometryTexture',
-  'uMeshStoreTexture',
-  'uRenderInstanceTexture',
-  'batchTransform',
 ];
 
-const SHADOW_SLOTS = [
+const PIPE_SLOTS = [
+  'uMeshStoreTexture',
+  'uRenderInstanceTexture',
   'uBonePitTexture',
   'uMorphTexture',
   'uGeometryTexture',
-  'uMeshStoreTexture',
-  'uRenderInstanceTexture',
   'batchTransform',
 ];
 
@@ -77,13 +72,13 @@ describe('WebGL global uniform block', () => {
     try {
       const plain: ShaderBitTemplate = { bindGroups: ['global', 'camera'], gl: template.gl };
 
-      expect(() => app.renderer.material3d.compilePassShader([], plain)).toThrow(/\{ name: 'global', ubo: true \}/);
+      expect(() => app.renderer.material3d.compileViewShader([], plain)).toThrow(/\{ name: 'global', ubo: true \}/);
     } finally {
       app.destroy(true, { children: true });
     }
   });
 
-  it('draws every mesh shader with the slots its bind group fills, and lays the block out as pixi does', async () => {
+  it('draws every mesh shader with the slots its bind groups fill, and lays the block out as pixi does', async () => {
     const app = await getApp<WebGLRenderer>({
       id: 'global-uniform-block-slots-gl',
       appOptions: { preference: 'webgl', width: 64, height: 64 },
@@ -131,24 +126,22 @@ describe('WebGL global uniform block', () => {
       const renderer = app.renderer;
       const gl = renderer.gl;
       const { globalUniformGroup, globalBindGroup } = getGlobalGlData(view3d, renderer);
-      const { batchTransform } = renderer.material3d.batcher;
+      const pipeBindGroup = view3d._meshPipe.adaptor!.bindGroup;
+      const { batchTransform } = renderer.mesh3d.batcher;
 
-      expectSlots(globalBindGroup, GLOBAL_SLOTS, { global: globalUniformGroup, batchTransform });
-      expect(
-        Object.keys(globalBindGroup.layout!),
-        'the global group names every binding the shadow shader declares',
-      ).toEqual(expect.arrayContaining(SHADOW_SLOTS));
+      expectSlots(globalBindGroup, GLOBAL_SLOTS, { global: globalUniformGroup });
+      expectSlots(pipeBindGroup, PIPE_SLOTS, { batchTransform });
 
       const items: Mesh3DData[] = [ground, ball, morph, batched.batch.items[0]];
       const passes = new Set<string>();
       for (const item of items) {
         for (const bit in item._passCache) {
           const pass = view3d.passByBit[Number(bit)];
-          const slots = pass.bit === RenderPassBit.SHADOW ? SHADOW_SLOTS : GLOBAL_SLOTS;
 
-          expect(item._passCache[bit].shader._uniformBindMap[0], `mesh ${item.uid}, pass ${pass.name}`).toEqual(
-            slotMap(slots),
-          );
+          const bindMap = item._passCache[bit].shader._uniformBindMap;
+
+          expect(bindMap[0], `mesh ${item.uid}, pass ${pass.name}`).toEqual(slotMap(GLOBAL_SLOTS));
+          expect(bindMap[PIPE_GROUP], `mesh ${item.uid}, pass ${pass.name}`).toEqual(slotMap(PIPE_SLOTS));
           passes.add(pass.name);
         }
       }

@@ -12,7 +12,7 @@ export const phongSpecularTextureBit: ShaderBit = {
   gpu: {
     fragment: {
       material: /*wgsl*/ `
-  specularStrength *= sampleSpecular(input.vUV).r;
+  specularStrength *= sampleSpecular(specularUV).r;
 `,
     },
   },
@@ -20,7 +20,7 @@ export const phongSpecularTextureBit: ShaderBit = {
   gl: {
     fragment: {
       material: /*glsl*/ `
-  specularStrength *= sampleSpecular(vUV).r;
+  specularStrength *= sampleSpecular(specularUV).r;
 `,
     },
   },

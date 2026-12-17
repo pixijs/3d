@@ -1,14 +1,16 @@
 import { extractStructAndGroups, generateGpuLayoutGroups, ShaderStage } from 'pixi.js';
 
-import type { InstanceDataLayout } from '../../batcher/instanceDataLayout';
 import { DEFAULT_OUTPUT_LOCATIONS } from '../../shader/codegen/collectFragmentOutputs';
 import { bindingFields, bindingVisibility } from '../../shader/codegen/parseBindingType';
 import { compileShader } from '../../shader/compileShader';
 import { resolveShaderBits } from '../../shader/resolveShaderBits';
 import type { ShaderBit, StructDefinition } from '../../shader/ShaderBit';
 import type { ShaderBitTemplate } from '../../shader/ShaderBitTemplate';
-import type { ShaderCompilerContext, ShaderCompilerPlugin } from '../../shader/ShaderCompilerPlugin';
-import { instanceAccessPlugin } from './instanceAccessPlugin';
+import type {
+  ShaderCompileInputs,
+  ShaderCompilerContext,
+  ShaderCompilerPlugin,
+} from '../../shader/ShaderCompilerPlugin';
 import { wgslAttributesPlugin } from './wgslAttributesPlugin';
 import { wgslBindingsPlugin } from './wgslBindingsPlugin';
 import { wgslFragmentOutputsPlugin } from './wgslFragmentOutputsPlugin';
@@ -21,7 +23,7 @@ interface CompileWgslSourceOptions {
   bits: ShaderBit[];
   template: ShaderBitTemplate;
   extraPlugins?: ShaderCompilerPlugin[];
-  instanceLayout?: InstanceDataLayout;
+  inputs?: ShaderCompileInputs;
   outputLocations?: readonly string[];
 }
 
@@ -69,15 +71,10 @@ function narrowGpuLayout(source: string, bits: ShaderBit[]): ReturnType<typeof g
  */
 const WGSL_DIRECTIVE = 'diagnostic(off, derivative_uniformity);\n';
 
-/**
- * Runs `instanceAccessPlugin` after any `extraPlugins` but before the default plugins, so the defaults
- * collect the bit it adds
- * @internal
- */
+/** @internal */
 export function compileWgslSource(options: CompileWgslSourceOptions): CompileWgslResult {
-  const { bits, template, extraPlugins, instanceLayout, outputLocations = DEFAULT_OUTPUT_LOCATIONS } = options;
+  const { bits, template, extraPlugins = [], inputs = {}, outputLocations = DEFAULT_OUTPUT_LOCATIONS } = options;
   const defaultPlugins = [
-    instanceAccessPlugin,
     wgslOverridesPlugin,
     wgslBindingsPlugin,
     wgslAttributesPlugin,
@@ -86,7 +83,7 @@ export function compileWgslSource(options: CompileWgslSourceOptions): CompileWgs
     wgslHeadersPlugin,
     wgslStageSlotsPlugin,
   ];
-  const plugins = extraPlugins ? [...extraPlugins, ...defaultPlugins] : defaultPlugins;
+  const plugins = [...extraPlugins, ...defaultPlugins];
 
   const resolvedBits = resolveShaderBits(bits);
 
@@ -95,7 +92,7 @@ export function compileWgslSource(options: CompileWgslSourceOptions): CompileWgs
     template,
     templateString: template.gpu!,
     data: {},
-    instanceLayout,
+    inputs,
     outputLocations,
   };
   const source = `${WGSL_DIRECTIVE}${compileShader(context, plugins)}`;

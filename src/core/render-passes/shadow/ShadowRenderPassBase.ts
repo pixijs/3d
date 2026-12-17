@@ -1,16 +1,19 @@
+import { Point, uid } from 'pixi.js';
 import type { RenderTarget, TextureSource } from 'pixi.js';
 
 import { Matrix4 } from '../../../math/matrix/Matrix4';
 import { Box } from '../../../math/shapes/Box';
-import { Sphere } from '../../../math/shapes/Sphere';
 import { Vector3 } from '../../../math/vector/Vector3';
 import type { Light, ShadowData } from '../../../scene/lights/Light';
 import type { SpotLight } from '../../../scene/lights/SpotLight';
 import type { View3D } from '../../../scene/View3D';
 import { warnOnce } from '../../../utils/warnOnce';
 import { CameraData } from '../../CameraData';
+import { DrawModeBit } from '../../DrawPipe';
+import type { PipeDrawOptions } from '../../DrawPipe';
 import type { PassBuilder } from '../../render-graph/PassBuilder';
 import type { DepthHandle } from '../../render-graph/ResourceHandle';
+import type { TextureBinding } from '../../render-graph/TextureBinding';
 import { DEPTH_EMPTY } from '../../textures/DefaultTextures';
 import type { View3DPipe } from '../../View3DPipe';
 import { RenderPass } from '../RenderPass';
@@ -27,6 +30,7 @@ import {
   SHADOW_QUALITY_SIZE,
   cascadeCountFor,
   cascadeRenderSkip,
+  castsShadowThisFrame,
   createShadowRenderTarget,
   updateRateFor,
   updateSpotShadowMatrices,
@@ -35,10 +39,13 @@ import type { CascadeSlot, ShadowQuality } from './shadowPassUtils';
 
 const tempEyeMatrix = new Matrix4();
 const tempEye = new Vector3();
+const tempFrameSize = new Point();
 
-const _scratchSphere = new Sphere();
-const _scratchBox = new Box();
 const _scratchVec = new Vector3();
+
+/** Where the far and near planes start in `Frustum.planesData`, in `Frustum.getPlane` order */
+const FAR_PLANE_OFFSET = 16;
+const NEAR_PLANE_OFFSET = 20;
 
 const DEFAULT_SHADOW_BIAS = 0.001;
 /** Default `shadow.normalBias` of a spot light, which `LightShadow.normalBias` in `Light.ts` states */
@@ -75,10 +82,7 @@ interface ShadowRenderPassBaseOptions extends RenderPassOptions {
  * The shadow pass work both backends share; `ShadowRenderPassGpu` and `ShadowRenderPassGl` add the draws
  * @internal
  */
-export abstract class ShadowRenderPassBase<
-  P extends View3DPipe = View3DPipe,
-  S extends ShadowData = ShadowData,
-> extends RenderPass<P> {
+export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> extends RenderPass<P> {
   protected _renderTarget: RenderTarget | null = null;
 
   /** Layers the shadow map holds: the most slots claimed, never shrinking, since each growth re-records every bundle */
@@ -98,11 +102,25 @@ export abstract class ShadowRenderPassBase<
    */
   public targetVersion = 0;
 
-  /** Kept so `unload`, which runs outside a frame, can unbind the map it frees */
+  /** Kept so `unload`, `destroy` and `releaseShadow`, which run outside a frame, reach the view */
   private _view3d: View3D | null = null;
+
+  /** Refilled per cascade, so a frame allocates none */
+  protected readonly _drawOptions: PipeDrawOptions = {
+    passBit: this.bit,
+    mode: DrawModeBit.DEPTH,
+    cameraData: null!,
+    cullFrustum: null!,
+    passUid: -1,
+    sort: 'key',
+    cacheable: true,
+  };
 
   /** The graph's handle on the shadow map, imported in `createDefaultGraph3D` */
   public readonly shadowMapHandle: DepthHandle;
+
+  /** The view's global shadow-map slot, taken in `setup` */
+  protected _shadowMapBinding!: TextureBinding;
 
   constructor(options: ShadowRenderPassBaseOptions) {
     super(options);
@@ -141,7 +159,7 @@ export abstract class ShadowRenderPassBase<
   }
 
   /**
-   * Start-of-frame bookkeeping; the lighting system calls it every frame, even when the pass is
+   * Start-of-frame bookkeeping; `prepareLights` calls it every frame, even when the pass is
    * skipped, and nothing is bound yet, so a new `shadowQuality` can free the map here
    */
   public beginFrame(view3d: View3D): void {
@@ -152,9 +170,56 @@ export abstract class ShadowRenderPassBase<
     view3d._shadowDataList.reset();
   }
 
-  /** Frees the shadow map; the next frame that needs shadows makes it again and every light re-renders */
+  /**
+   * Frees the shadow map and every light's cascades; the next frame that needs shadows makes them again and every
+   * light re-renders
+   */
   public unload(): void {
+    this._releaseAllShadows();
     this._releaseTarget();
+  }
+
+  /** Frees a light's cascades and drops its shadow data; the view calls it when the light leaves */
+  public releaseShadow(light: Light): void {
+    if (!light._gpuShadowData) return;
+
+    this._releaseShadowCascades(light._gpuShadowData, 0);
+    light._gpuShadowData = null;
+  }
+
+  /**
+   * Frees the cascades from `first` up, with their camera buffers, which pixi's GC skips on WebGPU. Each pipe of the
+   * view hears `releasePass` for them, so it frees what it keeps, such as the mesh pipe's cull
+   */
+  private _releaseShadowCascades(data: ShadowData, first: number): void {
+    const cascades = data.cascades;
+    if (!cascades || cascades.length <= first) return;
+
+    const pipes = this._view3d?._pipes;
+    for (let i = first; i < cascades.length; i++) {
+      const slot = cascades[i];
+      if (!slot) continue;
+
+      slot.cameraData.destroy();
+      if (!pipes) continue;
+      for (let p = 0; p < pipes.length; p++) pipes[p].releasePass?.(slot.uid);
+    }
+
+    cascades.length = first;
+  }
+
+  /**
+   * Calls `releaseShadow` and then `refreshShadows()` on each of the view's lights, since a light's new data starts
+   * current and a slow update rate would otherwise skip its redraw
+   */
+  private _releaseAllShadows(): void {
+    const lights = this._view3d?.lights;
+    if (!lights) return;
+
+    for (let i = 0; i < lights.length; i++) {
+      this.releaseShadow(lights[i]);
+      lights[i].refreshShadows();
+    }
   }
 
   /**
@@ -180,7 +245,7 @@ export abstract class ShadowRenderPassBase<
    * change; it compares with the slot itself, since the view can re-create its global group
    */
   protected _bindShadowSource(view3d: View3D, source: TextureSource): void {
-    const { group, slot } = view3d._graph.globalTextureBindings.shadowMap;
+    const { group, slot } = this._shadowMapBinding;
     if (group.getResource(slot) === source) return;
 
     group.setResource(source, slot);
@@ -190,12 +255,10 @@ export abstract class ShadowRenderPassBase<
   /** Declares the shadow map as a produce, so the graph binds no target and the pass binds its own layers */
   public override setup(b: PassBuilder): void {
     b.produce(this.shadowMapHandle);
+    this._shadowMapBinding = b.globalTextureBindings.shadowMap;
   }
 
-  /**
-   * Skips the frame when no light can cast or no mesh is in the shadow pass; hidden casters count,
-   * so the WebGPU pass still releases a hidden light's cull results for batches that left the view
-   */
+  /** Skips the frame when no light can cast or no pipe has anything in the shadow pass, hidden or not */
   public override condition(session: RenderSession): boolean {
     const lights = session.lights;
 
@@ -206,16 +269,16 @@ export abstract class ShadowRenderPassBase<
     return false;
   }
 
-  /** Whether any mesh is in the shadow pass this frame, hidden ones included; read once per frame */
+  /** Whether any pipe has anything in the shadow pass this frame, hidden or not; read once per frame */
   private _hasCasters(view3d: View3D): boolean {
     if (this._hasCastersFrame === this._frameCount) return this._hasCastersValue;
     this._hasCastersFrame = this._frameCount;
 
-    const batches = view3d._meshBatches;
+    const pipes = view3d._pipesByMode[this._drawOptions.mode];
     let hasCasters = false;
 
-    for (let i = 0; i < batches.length && !hasCasters; i++) {
-      hasCasters = (batches[i].drawLists[this.bit]?.view.count ?? 0) > 0;
+    for (let i = 0; i < pipes.length && !hasCasters; i++) {
+      hasCasters = pipes[i].hasDraws(this.bit);
     }
 
     this._hasCastersValue = hasCasters;
@@ -223,17 +286,45 @@ export abstract class ShadowRenderPassBase<
     return hasCasters;
   }
 
+  /**
+   * Asks each pipe to prepare each cascade it will draw, before any layer is bound. Each cascade's `uid` is the draw's
+   * `passUid`, so the mesh pipe keeps a cull per cascade
+   */
+  public override prepare(session: RenderSession): void {
+    const { view3d, lights } = session;
+    const pipes = view3d._pipesByMode[this._drawOptions.mode];
+    const options = this._drawOptions;
+
+    for (let i = 0; i < lights.length; i++) {
+      const light = lights[i];
+      if (!castsShadowThisFrame(light)) continue;
+
+      const cascadeCount = cascadeCountFor(light);
+
+      for (let c = 0; c < cascadeCount; c++) {
+        const slot = this._cascadeSlot(light, c);
+        if (!slot.needsRender) continue;
+
+        options.passUid = slot.uid;
+        options.cameraData = slot.cameraData;
+        options.cullFrustum = slot.cameraData.frustum;
+
+        for (let p = 0; p < pipes.length; p++) pipes[p].prepare?.(options, session);
+      }
+    }
+  }
+
   /** `true` remaps shadow depth to 0 to 1 for WebGPU; `false` keeps WebGL's -1 to 1 */
   protected abstract readonly _applyZRangeFix: boolean;
 
   /** The light's shadow data, created on first use */
-  public getShadowGPUData(light: Light): S {
+  public getShadowGPUData(light: Light): ShadowData {
     return (light._gpuShadowData ??= {
       inverseLightMatrix: new Matrix4(),
       lightProjectionMatrix: new Matrix4(),
       /** Current from the start; a new light's first layers come from `_shadowRefreshRequested` */
       targetVersion: this.targetVersion,
-    }) as S;
+    });
   }
 
   /**
@@ -244,8 +335,10 @@ export abstract class ShadowRenderPassBase<
     const cascades = (this.getShadowGPUData(light).cascades ??= []);
 
     return (cascades[cascadeIndex] ??= {
+      uid: uid('passUid'),
       cameraData: new CameraData(),
       bias: 0,
+      biasScale: 1,
       normalBias: 0,
       mapSize: 0,
       cascadeCount: 0,
@@ -255,17 +348,24 @@ export abstract class ShadowRenderPassBase<
   }
 
   /**
-   * Writes a fitted cascade's matrices and cull volume into its camera data, so a cascade throttled
-   * off later frames keeps a frustum that matches its frozen matrices
+   * Writes a fitted cascade's matrices and cull volume into its camera data, so a cascade throttled off later frames
+   * keeps a frustum that matches its frozen matrices. An orthographic map culls with its far plane in place of its near
+   * plane, since `shadowDepthClampBit` draws casters past the near plane. A plane with a zero normal in its place turns
+   * into NaN in `transformFrustumToBatch`
    */
-  protected _commitCascadeCamera(slot: CascadeSlot, view: Matrix4, projection: Matrix4): void {
+  protected _commitCascadeCamera(slot: CascadeSlot, view: Matrix4, projection: Matrix4, mapSize: number): void {
     tempEyeMatrix.getInverse(view);
     tempEyeMatrix.extractPosition(tempEye);
 
     const cameraData = slot.cameraData;
 
-    cameraData.set(tempEye, view, projection);
+    tempFrameSize.set(mapSize, mapSize);
+    cameraData.set(tempEye, view, projection, tempFrameSize);
     cameraData.frustum.setFromProjectionMatrix(cameraData.viewProjection);
+
+    if (projection.elements[15] === 1) {
+      cameraData.frustum.planesData.copyWithin(NEAR_PLANE_OFFSET, FAR_PLANE_OFFSET, FAR_PLANE_OFFSET + 4);
+    }
   }
 
   /**
@@ -278,6 +378,8 @@ export abstract class ShadowRenderPassBase<
     const camera = view3d.camera;
     const shadowData = this.getShadowGPUData(light);
     const { inverseLightMatrix, lightProjectionMatrix } = shadowData;
+
+    this._releaseShadowCascades(shadowData, cascadeCountFor(light));
     const targetStale = shadowData.targetVersion !== this.targetVersion;
     const mapSize = SHADOW_QUALITY_SIZE[this._quality];
     const forceUpdate = light._shadowRefreshRequested;
@@ -291,20 +393,26 @@ export abstract class ShadowRenderPassBase<
       if (!renderSkip) {
         if (light.type === 'spot') {
           updateSpotShadowMatrices(light as SpotLight, inverseLightMatrix, lightProjectionMatrix, this._applyZRangeFix);
-          this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix);
+          this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix, mapSize);
           slot.normalBias = light.shadow.normalBias ?? SPOT_SHADOW_NORMAL_BIAS;
         } else {
           const bounds = light.shadow.bounds ?? this._resolveAutoShadowBounds(light, view3d, mapSize);
           if (bounds !== undefined && !bounds.isEmpty()) {
             inverseLightMatrix.getInverse(light.worldTransform);
-            computeFixedBoxMatrix(bounds, inverseLightMatrix, lightProjectionMatrix, mapSize, this._applyZRangeFix);
-            this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix);
+            slot.biasScale = computeFixedBoxMatrix(
+              bounds,
+              inverseLightMatrix,
+              lightProjectionMatrix,
+              mapSize,
+              this._applyZRangeFix,
+            );
+            this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix, mapSize);
             slot.normalBias = this._resolveNormalBias(light, lightProjectionMatrix, mapSize);
           }
         }
       }
 
-      slot.bias = bias;
+      slot.bias = bias * slot.biasScale;
       slot.mapSize = mapSize;
       slot.cascadeCount = 0;
       slot.splits = null;
@@ -332,12 +440,19 @@ export abstract class ShadowRenderPassBase<
 
       if (!renderSkip) {
         const splitNear = c === 0 ? camera.near : splits[c - 1];
-        computeCascadeMatrix(camera, splitNear, splits[c], lightProjectionMatrix, mapSize, this._applyZRangeFix);
-        this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix);
+        slot.biasScale = computeCascadeMatrix(
+          camera,
+          splitNear,
+          splits[c],
+          lightProjectionMatrix,
+          mapSize,
+          this._applyZRangeFix,
+        );
+        this._commitCascadeCamera(slot, inverseLightMatrix, lightProjectionMatrix, mapSize);
         slot.normalBias = this._resolveNormalBias(light, lightProjectionMatrix, mapSize);
       }
 
-      slot.bias = bias;
+      slot.bias = bias * slot.biasScale;
       slot.mapSize = mapSize;
       slot.cascadeCount = c === 0 && cascadeCount > 1 ? cascadeCount : 0;
       if (c > 0) slot.splits = null;
@@ -384,49 +499,26 @@ export abstract class ShadowRenderPassBase<
   }
 
   private _countSceneCasters(view3d: View3D): number {
+    const pipes = view3d._pipesByMode[this._drawOptions.mode];
     let count = 0;
-    const batches = view3d._meshBatches;
 
-    for (let b = 0; b < batches.length; b++) {
-      const batch = batches[b];
-      if (!batch.renderData._worldVisible) continue;
-      const pd = batch.drawLists[this.bit];
-      if (pd) count += pd.view.count;
+    for (let i = 0; i < pipes.length; i++) {
+      count += pipes[i].renderableCount?.(this.bit) ?? 0;
     }
 
     return count;
   }
 
-  /**
-   * World-space box around every visible shadow caster, gathered once per frame; the scene batch,
-   * always first, holds world-space spheres, and a {@link BatchedMesh3D}'s are batch-local
-   */
+  /** World-space box around every visible shadow caster, gathered once per frame */
   private _ensureSceneCasterBounds(view3d: View3D): Box {
     if (this._sceneBoundsFrame === this._frameCount) return this._sceneCasterBounds;
     this._sceneBoundsFrame = this._frameCount;
 
     const box = this._sceneCasterBounds.makeEmpty();
-    const batches = view3d._meshBatches;
+    const pipes = view3d._pipesByMode[this._drawOptions.mode];
 
-    for (let b = 0; b < batches.length; b++) {
-      const batch = batches[b];
-      if (!batch.renderData._worldVisible) continue;
-      const list = batch.drawLists[this.bit];
-      if (!list || list.view.count === 0) continue;
-
-      const batchMatrix = b === 0 ? null : batch.renderData.worldTransform;
-      const items = list.view.items;
-      const renderableIndices = list.view.renderableIndices;
-
-      for (let i = 0; i < list.view.count; i++) {
-        const item = items[renderableIndices[i]];
-        if (item._worldVisible === 0) continue;
-        const sphere = item.boundingSphere;
-        if (sphere.radius < 0) continue;
-
-        const world = batchMatrix ? sphere.applyMatrix4(batchMatrix, _scratchSphere) : sphere;
-        box.union(world.getBounds(_scratchBox));
-      }
+    for (let i = 0; i < pipes.length; i++) {
+      pipes[i].renderableBounds?.(this.bit, box);
     }
 
     return box;
@@ -450,7 +542,7 @@ export abstract class ShadowRenderPassBase<
 
   /**
    * Claims a light's shadow slots, fits it, and adds its slots to the view's shadow list; the
-   * lighting systems' one entry point, so they never track shadow state
+   * one entry point for `prepareLights`, so it never tracks shadow state
    */
   public prepareShadow(light: Light, view3d: View3D): void {
     const list = view3d._shadowDataList;
@@ -491,6 +583,7 @@ export abstract class ShadowRenderPassBase<
     if (this._destroyed) return;
     this._destroyed = true;
 
+    this._releaseAllShadows();
     this._view3d = null;
     this._releaseTarget();
 

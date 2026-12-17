@@ -60,7 +60,7 @@ async function bundlesRecorded(app: Application<WebGPURenderer>, run: () => void
   }
 }
 
-describe.skipIf(isCI)('WebGPU cascade shadow bundles, which bake the bone pit through the global bind group', () => {
+describe.skipIf(isCI)('WebGPU cascade shadow bundles, which bake the bone pit through the pipe bind group', () => {
   it('record again against the live bone-pit buffer once growth replaces it', async () => {
     const app = await getApp<WebGPURenderer>({
       id: 'shadow-cascade-bone-pit',
@@ -70,19 +70,19 @@ describe.skipIf(isCI)('WebGPU cascade shadow bundles, which bake the bone pit th
     try {
       const view3d = buildScene(app);
       const all = await bundlesRecorded(app, () => app.render());
-      expect(all, 'two cascade bundles and at least one forward bundle').toBeGreaterThanOrEqual(3);
+      expect(all, 'two cascade bundles and at least one shaded bundle').toBeGreaterThanOrEqual(3);
       expect(await bundlesRecorded(app, () => app.render()), 'a steady frame replays what it recorded').toBe(0);
 
-      const { globalBindGroup } = view3d._gpuData[app.renderer.uid];
-      const staleResource = view3d._bonePit.bufferResource;
-      expect(globalBindGroup.getResource('uBonePitStorage')).toBe(staleResource);
+      const pipeBindGroup = view3d._meshPipe.adaptor!.bindGroup;
+      const staleResource = view3d._meshPipe.bonePit.bufferResource;
+      expect(pipeBindGroup.getResource('uBonePitStorage')).toBe(staleResource);
 
-      (view3d._bonePit as unknown as GrowableBonePit)._ensureCapacity(4096);
-      expect(view3d._bonePit.bufferResource).not.toBe(staleResource);
+      (view3d._meshPipe.bonePit as unknown as GrowableBonePit)._ensureCapacity(4096);
+      expect(view3d._meshPipe.bonePit.bufferResource).not.toBe(staleResource);
 
       const afterGrowth = await bundlesRecorded(app, () => expectCleanRender(app));
 
-      expect(globalBindGroup.getResource('uBonePitStorage')).toBe(view3d._bonePit.bufferResource);
+      expect(pipeBindGroup.getResource('uBonePitStorage')).toBe(view3d._meshPipe.bonePit.bufferResource);
       expect(afterGrowth, 'a bundle left alone keeps drawing from the retired buffer').toBe(all);
       expect(await bundlesRecorded(app, () => app.render()), 'growth re-records each bundle once').toBe(0);
     } finally {

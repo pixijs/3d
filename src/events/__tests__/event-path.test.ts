@@ -119,6 +119,55 @@ describe('View-level listener order around the 3D dispatch (pixi notify order)',
   });
 });
 
+describe("a stop in the View's capture listener", () => {
+  function pressA(): { view3d: View3D; a: Mesh3D; heard: string[]; press: () => void } {
+    const { view3d, a, boundary } = makeScene();
+    const heard: string[] = [];
+    a.on('pointerdown', () => heard.push('mesh'));
+
+    return {
+      view3d,
+      a,
+      heard,
+      press: () => {
+        hitAt(boundary, view3d, AT_A, a);
+        const event = makeEvent(boundary, 'pointerdown');
+        event.target = view3d;
+        boundary.dispatchEvent(event, 'pointerdown');
+      },
+    };
+  }
+
+  test('keeps the press from the 3D scene when nothing else listens on the View', () => {
+    const { view3d, heard, press } = pressA();
+    view3d.on('pointerdowncapture', (event) => event.stopPropagation());
+
+    press();
+
+    expect(heard).toEqual([]);
+  });
+
+  test("keeps the press from the 3D scene and the View's plain listeners", () => {
+    const { view3d, heard, press } = pressA();
+    view3d.on('pointerdowncapture', (event) => event.stopPropagation());
+    view3d.on('pointerdown', () => heard.push('view'));
+
+    press();
+
+    expect(heard).toEqual([]);
+  });
+
+  test('leaves the press alone when the capture listener only reads it', () => {
+    const { view3d, heard, press } = pressA();
+    view3d.on('pointerdowncapture', () => heard.push('capture'));
+    view3d.on('pointerdown', () => heard.push('view'));
+
+    press();
+
+    expect(heard).toEqual(['capture', 'mesh', 'view']);
+  });
+});
+
 describe('event.path during 3D dispatch', () => {
   test('composedPath() in all three phases returns the same frozen [root3D, group, mesh] array', () => {
     const { view3d, group, a, boundary } = makeScene();
@@ -275,5 +324,177 @@ describe('contextmenu through the real boundary', () => {
     contextMenuAt(boundary, AT_A);
 
     expect(viewHeard).toBe(false);
+  });
+});
+
+describe('hover across the View edge through the real boundary', () => {
+  const OUTSIDE = { x: 150, y: 50 };
+
+  function send(boundary: EventBoundary, type: string, point: { x: number; y: number }, nativeEvent?: object): void {
+    const from = makeEvent(boundary, type, { nativeEvent });
+
+    from.global.set(point.x, point.y);
+    boundary.mapEvent(from);
+  }
+
+  function moveTo(boundary: EventBoundary, point: { x: number; y: number }, nativeEvent?: object): void {
+    send(boundary, 'pointermove', point, nativeEvent);
+  }
+
+  function listenOnView(view3d: View3D, root: Container): string[] {
+    const heard: string[] = [];
+
+    root.eventMode = 'static';
+    for (const type of ['pointerover', 'mouseover', 'pointerout', 'mouseout'] as const) {
+      view3d.on(type, () => heard.push(`view ${type}`));
+      root.on(type, () => heard.push(`root ${type}`));
+    }
+
+    return heard;
+  }
+
+  test("stopping mouseover on the node entered keeps the View's mouseover silent", () => {
+    const { view3d, a, boundary } = makeScene();
+    const heard = listenOnView(view3d, boundary.rootTarget);
+    a.on('mouseover', (event) => event.stopPropagation());
+
+    moveTo(boundary, OUTSIDE);
+    moveTo(boundary, AT_A);
+
+    expect(heard).toEqual(['view pointerover', 'root pointerover']);
+  });
+
+  test("stopping mouseout on the node left keeps the View's mouseout silent", () => {
+    const { view3d, a, boundary } = makeScene();
+    a.on('mouseout', (event) => event.stopPropagation());
+
+    moveTo(boundary, AT_A);
+    const heard = listenOnView(view3d, boundary.rootTarget);
+    moveTo(boundary, OUTSIDE);
+
+    expect(heard).toEqual(['view pointerout', 'root pointerout']);
+  });
+
+  test("stopping pointerover or pointerout leaves the View's mouseover and mouseout alone, as in 2D", () => {
+    const { view3d, a, boundary } = makeScene();
+    const heard = listenOnView(view3d, boundary.rootTarget);
+    a.on('pointerover', (event) => event.stopPropagation());
+    a.on('pointerout', (event) => event.stopPropagation());
+
+    moveTo(boundary, AT_A);
+    moveTo(boundary, OUTSIDE);
+
+    expect(heard).toEqual(['view mouseover', 'root mouseover', 'view mouseout', 'root mouseout']);
+  });
+
+  test('a stop applies to its own crossing only', () => {
+    const { view3d, a, boundary } = makeScene();
+    let stop = true;
+    a.on('mouseover', (event) => {
+      if (stop) event.stopPropagation();
+    });
+    a.on('mouseout', (event) => {
+      if (stop) event.stopPropagation();
+    });
+
+    moveTo(boundary, AT_A);
+    moveTo(boundary, OUTSIDE);
+    stop = false;
+    const heard = listenOnView(view3d, boundary.rootTarget);
+    moveTo(boundary, AT_A);
+    moveTo(boundary, OUTSIDE);
+
+    expect(heard).toEqual([
+      'view pointerover',
+      'root pointerover',
+      'view mouseover',
+      'root mouseover',
+      'view pointerout',
+      'root pointerout',
+      'view mouseout',
+      'root mouseout',
+    ]);
+  });
+
+  test('entering and leaving the canvas straight onto the node keeps the View silent too', () => {
+    const { view3d, a, boundary } = makeScene();
+    const heard = listenOnView(view3d, boundary.rootTarget);
+    a.on('mouseover', (event) => event.stopPropagation());
+    a.on('mouseout', (event) => event.stopPropagation());
+
+    send(boundary, 'pointerover', AT_A);
+    send(boundary, 'pointerout', AT_A);
+
+    expect(heard).toEqual(['view pointerover', 'root pointerover', 'view pointerout', 'root pointerout']);
+  });
+
+  test("a stop the View's own listener never saw does not silence the next crossing", () => {
+    const { view3d, a, boundary } = makeScene();
+    const root = boundary.rootTarget;
+    const nativeEvent = {};
+    let stop = true;
+    root.eventMode = 'static';
+    root.on('mouseovercapture', (event) => {
+      if (stop) event.stopPropagation();
+    });
+    a.on('mouseover', (event) => {
+      if (stop) event.stopPropagation();
+    });
+
+    moveTo(boundary, OUTSIDE, nativeEvent);
+    moveTo(boundary, AT_A, nativeEvent);
+    moveTo(boundary, OUTSIDE, nativeEvent);
+    stop = false;
+    const heard = listenOnView(view3d, root);
+    moveTo(boundary, AT_A, nativeEvent);
+
+    expect(heard).toEqual(['view pointerover', 'root pointerover', 'view mouseover', 'root mouseover']);
+  });
+
+  test("a stop the View's own listener never saw does not silence the next exit", () => {
+    const { view3d, a, boundary } = makeScene();
+    const root = boundary.rootTarget;
+    const nativeEvent = {};
+    let stop = true;
+    root.eventMode = 'static';
+    root.on('mouseoutcapture', (event) => {
+      if (stop) event.stopPropagation();
+    });
+    a.on('mouseout', (event) => {
+      if (stop) event.stopPropagation();
+    });
+
+    moveTo(boundary, AT_A, nativeEvent);
+    moveTo(boundary, OUTSIDE, nativeEvent);
+    moveTo(boundary, AT_A, nativeEvent);
+    stop = false;
+    const heard = listenOnView(view3d, root);
+    moveTo(boundary, OUTSIDE, nativeEvent);
+
+    expect(heard).toEqual(['view pointerout', 'root pointerout', 'view mouseout', 'root mouseout']);
+  });
+
+  test("an entry whose pointerover a 2D ancestor stopped still reaches the View's mouseover", () => {
+    const { view3d, a, boundary } = makeScene();
+    const root = boundary.rootTarget;
+    let stage = 1;
+    root.eventMode = 'static';
+    root.on('mouseovercapture', (event) => {
+      if (stage === 1) event.stopPropagation();
+    });
+    root.on('pointerovercapture', (event) => {
+      if (stage === 2) event.stopPropagation();
+    });
+    a.on('mouseover', (event) => {
+      if (stage === 1) event.stopPropagation();
+    });
+
+    moveTo(boundary, AT_A);
+    moveTo(boundary, OUTSIDE);
+    stage = 2;
+    const heard = listenOnView(view3d, root);
+    moveTo(boundary, AT_A);
+
+    expect(heard).toEqual(['view mouseover', 'root mouseover']);
   });
 });

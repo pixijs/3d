@@ -23,6 +23,12 @@ function expectFrameApplied(material: FlatMaterial, texture: Texture): void {
 }
 
 describe('uv frame derivation', () => {
+  it('leaves the UV0 transform alone for a framed base colour texture on UV set 1', () => {
+    const material = new FlatMaterial({ baseColorTexture: { texture: framed(makeSource(), 32, 0, 32, 64), uvSet: 1 } });
+
+    expect([...material.data.uvTransformRow0!, ...material.data.uvOffset!]).toEqual([1, 0, 0, 1, 0, 0]);
+  });
+
   it('re-derives and queues an upload on a frame swap, re-keying batches only when the source changes', () => {
     const source = makeSource();
     const material = new FlatMaterial({ baseColorTexture: framed(source, 0, 0, 32, 32) });

@@ -5,8 +5,7 @@ import type { InterpolationMode, TrackOptions } from '../../../../animation/trac
 import { Vector3Track } from '../../../../animation/tracks/Vector3Track';
 import type { Scene3DSource } from '../../../Scene3DSource';
 import type { GltfFormat } from '../GltfFormat';
-import { NORMALIZED_SCALE } from '../utils/accessorToVertexFormat';
-import { getBuffer } from '../utils/getBuffer';
+import { getBufferAsFloat32 } from '../utils/getBuffer';
 
 const trackClassMap: Record<string, new (options: TrackOptions) => Track> = {
   translation: Vector3Track,
@@ -44,35 +43,6 @@ export function processAnimations(gltfRaw: GltfFormat, buffers: ArrayBuffer[], s
       tracks,
     });
   });
-}
-
-/** Signed normalized values clamp at -1, as glTF's decode formula does */
-function getBufferAsFloat32(gltfRaw: GltfFormat, buffers: ArrayBuffer[], accessorIndex: number): Float32Array {
-  const raw = getBuffer(gltfRaw, buffers, accessorIndex);
-  if (raw instanceof Float32Array) return raw;
-
-  const accessor = gltfRaw.accessors![accessorIndex];
-  const typedRaw = raw as Int16Array | Uint16Array | Int8Array | Uint8Array;
-  const out = new Float32Array(typedRaw.length);
-
-  if (accessor.normalized === true) {
-    const scale = NORMALIZED_SCALE[accessor.componentType] ?? 1;
-    const isSigned = accessor.componentType === 5120 || accessor.componentType === 5122;
-
-    if (isSigned) {
-      for (let i = 0; i < typedRaw.length; i++) {
-        const v = typedRaw[i] * scale;
-        out[i] = v < -1 ? -1 : v;
-      }
-    } else {
-      for (let i = 0; i < typedRaw.length; i++) {
-        out[i] = typedRaw[i] * scale;
-      }
-    }
-  } else {
-    out.set(typedRaw);
-  }
-  return out;
 }
 
 function createTrack(

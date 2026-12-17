@@ -2,11 +2,7 @@ import { materialStructSnapshot, mergeMaterialStruct } from '../../core/shader/c
 import type { ShaderBit } from '../../core/shader/ShaderBit';
 import type { BaseMaterial3D } from '../BaseMaterial3D';
 
-/**
- * Built once per compiled shader and kept beside it, so validating a material on a cache hit stays cheap
- * @internal
- */
-export interface MaterialLayout {
+interface MaterialLayout {
   structSnapshot: string;
   textureNames: string[];
 }
@@ -40,24 +36,43 @@ export function validateMaterialStruct(layout: MaterialLayout, material: BaseMat
   }
 }
 
-/**
- * Texture names across `bits`, in the order the textures plugins number the shader's samplers
- * @internal
- */
-export function collectTextureNames(bits: readonly ShaderBit[]): string[] {
-  const names: string[] = [];
+type TextureDeclaration = NonNullable<ShaderBit['textures']>[number];
 
-  for (const bit of bits) {
-    if (!bit.textures) continue;
-    for (const name of bit.textures) names.push(name);
-  }
+/** @internal */
+export type MaterialTextureSlot = Exclude<TextureDeclaration, string>;
 
-  return names;
+/** @internal */
+export function toTextureSlot(declaration: TextureDeclaration): MaterialTextureSlot {
+  return typeof declaration === 'string' ? { name: declaration, type: 'texture_2d<f32>' } : declaration;
 }
 
 /**
- * Throws unless the shader's texture order matches the material's slots, which its bind groups bind
- * by position
+ * Texture slots across `bits`, each name once at its first place, in the order the textures plugins number the
+ * shader's samplers
+ * @internal
+ */
+export function collectTextures(bits: readonly ShaderBit[]): MaterialTextureSlot[] {
+  const slots: MaterialTextureSlot[] = [];
+
+  for (const bit of bits) {
+    if (!bit.textures) continue;
+    for (const declaration of bit.textures) {
+      const slot = toTextureSlot(declaration);
+      if (!slots.some((s) => s.name === slot.name)) slots.push(slot);
+    }
+  }
+
+  return slots;
+}
+
+/** @internal */
+export function collectTextureNames(bits: readonly ShaderBit[]): string[] {
+  return collectTextures(bits).map((slot) => slot.name);
+}
+
+/**
+ * Throws unless the shader's texture order matches the material's slots. The material's bind groups bind by slot
+ * position, and the textures plugins index `textureUvSets` by it
  * @internal
  */
 export function validateMaterialTextureSlots(layout: MaterialLayout, material: BaseMaterial3D): void {

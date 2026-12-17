@@ -7,6 +7,8 @@ import { integerFieldsBit } from '~/core/shader/__tests__/integerFieldsBit';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Material3D } from '~/materials/pbr/Material3D';
+import { meshShaderBitsGpu, meshPipePluginsGpu } from '~/pipes/mesh/gpu/bits/meshPipeBitGpu';
+import { meshShaderInputs } from '~/pipes/mesh/MeshPipe';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
 
@@ -29,17 +31,22 @@ describe('material data from the data texture in both stages, never a storage bu
 
       expect(captureWarnings(() => app.render()).filter((w) => w.includes('[compileShader]'))).toEqual([]);
 
-      const material3d = app.renderer.material3d;
-      const direct = [...material3d._shaderCache.values()];
+      const materialSystem = app.renderer.material3d;
+      const direct = [...materialSystem._shaderCache.values()];
       expect(
         direct.some((s) => s.shader.gpuProgram.fragment?.source.includes('getMaterial(')),
         'a scene that never merges compiles no merged shader',
       ).toBe(false);
 
-      const merged = material3d.ensureMergedShader(mesh, view3d._sceneBatch, view3d);
-      expect(material3d.ensureMergedShader(mesh, view3d._sceneBatch, view3d), 'cached on the pass entry').toBe(merged);
-      expect(mesh._passCache[mesh.material._passBit].mergedShader).toBe(merged);
-      expect(material3d._shaderCache.size).toBe(direct.length + 1);
+      const bit = mesh.material._passBit;
+      const merged = (mesh._passCache[bit].mergedShader ??= materialSystem.compilePassShader(
+        mesh.material,
+        view3d.passByBit[bit],
+        view3d,
+        meshShaderBitsGpu(mesh),
+        { inputs: meshShaderInputs(mesh), form: 'merged', bind: false, plugins: meshPipePluginsGpu },
+      ).shader);
+      expect(materialSystem._shaderCache.size).toBe(direct.length + 1);
 
       const lit = merged.gpuProgram;
       const source = lit.fragment!.source;
@@ -56,7 +63,7 @@ describe('material data from the data texture in both stages, never a storage bu
       const pipe = app.renderer.renderPipes.view3d;
       const bound = view3d._gpuData[app.renderer.uid].globalBindGroup.getResource('uMaterialStorage');
       expect(bound, 'the global group binds the store texture, not its buffer').toBe(
-        pipe.materialStoreBuffer.texture.source,
+        pipe.renderer.material3d.materialStoreBuffer.texture.source,
       );
 
       mesh.material.textures.baseColor = Texture.EMPTY;

@@ -21,7 +21,7 @@ describe('BatchedMesh3D options', () => {
     const batched = new BatchedMesh3D({ size: 1, parent: view.root });
 
     expect(batched.view3d).toBe(view);
-    expect(view._meshBatches).toContain(batched.batch);
+    expect(view._meshPipe.batches).toContain(batched.batch);
 
     view.destroy();
   });

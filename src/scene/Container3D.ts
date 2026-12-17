@@ -327,6 +327,12 @@ export interface Container3DOptions extends PixiMixins.Container3DOptions {
    */
   children?: Container3D[];
   /**
+   * The {@link DrawPipe#id | id} of the view's pipe that draws the node; see {@link Container3D#renderPipeId}
+   * @default null
+   * @advanced
+   */
+  renderPipeId?: string | null;
+  /**
    * Parent to add this node to, once everything else is applied
    * @example
    * ```ts
@@ -425,9 +431,9 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
    * World transform: the parent's world transform times this node's
    * {@link Container3D.localTransform | localTransform}
    *
-   * The view updates it once per frame, before drawing, for visible nodes only, and not at all
-   * while the view holds no mesh. So it can be out of date after a change this frame or while the
-   * node or an ancestor is hidden, and a node outside any view keeps the identity matrix.
+   * The view updates it once per frame, before drawing, for visible nodes only. So it can be out
+   * of date after a change this frame or while the node or an ancestor is hidden, and a node
+   * outside any view keeps the identity matrix.
    * {@link Container3D.getGlobalTransform | getGlobalTransform} always works out a current one.
    */
   // oxlint-disable-next-line pixijs-3d/require-standard-example -- rebuilt by the view, never set by hand
@@ -438,8 +444,8 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   private readonly _rotation = new ObservableVector3(this, 0, 0, 0);
   private readonly _quaternion = new ObservableQuaternion(this, 0, 0, 0, 1);
   private _angle: EulerDegrees | null = null;
-  /** `null` until {@link Container3D.origin} is first read, so a node without one skips the origin maths */
-  protected _origin: ObservableVector3 | null = null;
+  /** `null` until {@link Container3D.origin} is first read, so a node without one skips the origin maths @internal */
+  public _origin: ObservableVector3 | null = null;
 
   /**
    * Child nodes
@@ -460,6 +466,16 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
 
   /** @internal */
   public _view3d: View3D | null = null;
+
+  /**
+   * The {@link DrawPipe#id | id} of the view's pipe that draws this node, or `null` when the node draws nothing itself
+   *
+   * Set once, from the {@link Container3DOptions#renderPipeId | renderPipeId} option. A {@link Mesh3D} and a
+   * {@link BatchedMesh3D} have `'mesh'`, the view's own mesh pipe, and a mesh can name another pipe. A node whose id
+   * names no pipe of its view stays in the scene and draws nothing, and the view warns once.
+   * @advanced
+   */
+  public readonly renderPipeId: string | null = null;
 
   /**
    * A fixed local-space box measured in place of this container and its subtree, or `null` to
@@ -502,13 +518,6 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
 
   /** @internal */
   public _relativeSceneDepth = 0;
-
-  /**
-   * Whether the scene update rewrites this node's whole store row; a move or a visibility flip
-   * doesn't need it, since the transform pass writes those lanes
-   * @internal
-   */
-  public _storeDirty = false;
 
   /** Bumped each time {@link Container3D.worldTransform} is recomputed @internal */
   public _worldTransformId = 0;
@@ -1780,6 +1789,7 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
     this.removeChildren(0, this.children.length);
 
     this.removeFromParent();
+    if (this._view3d?.root === this) this._view3d._detach(this);
 
     this.emit('destroyed', this);
     this.removeAllListeners();

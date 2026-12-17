@@ -81,4 +81,19 @@ describe("resolution: 'inherit' follows RenderGraph.resolution", () => {
     }
     expect(sizeOf(g, g.createColor({ resolution: 2 })), 'a number stays absolute').toEqual([400, 300]);
   });
+
+  it('resolutionScale multiplies the resolution, inherited or absolute, and follows RenderGraph.resolution', () => {
+    const g = makeGraph();
+    const half = g.createColor({ resolutionScale: 0.5 });
+    expect(sizeOf(g, half)).toEqual([200, 150]);
+
+    g.resolution = 1;
+    expect(sizeOf(g, half), 'the same handle follows the new resolution').toEqual([100, 75]);
+    expect(sizeOf(g, g.createColor({ resolution: 1, resolutionScale: 0.5 })), 'a number is scaled too').toEqual([
+      100, 75,
+    ]);
+
+    // @ts-expect-error the scene pair is sized at RenderGraph.resolution, unscaled
+    makeGraph({ sceneColor: { resolutionScale: 0.5 }, sceneDepth: {} });
+  });
 });

@@ -7,8 +7,6 @@ import type {
   RenderTarget,
   RgbaArray,
   TEXTURE_FORMATS,
-  WebGLRenderer,
-  WebGPURenderer,
   TextureSource,
 } from 'pixi.js';
 
@@ -172,9 +170,9 @@ export interface RenderGraphOptions {
    * A pass must then draw it onto {@link RenderGraph#defaultColor}, as an {@link OutputPass} does.
    * Leave it and `sceneDepth` out to draw the scene straight into the view's target.
    */
-  sceneColor?: Omit<TransientTextureOptions, 'resolution'>;
+  sceneColor?: Omit<TransientTextureOptions, 'resolution' | 'resolutionScale'>;
   /** Depth for {@link RenderGraphOptions#sceneColor}; give both or neither, with the same size and `antialias` */
-  sceneDepth?: Omit<TransientTextureOptions, 'resolution'>;
+  sceneDepth?: Omit<TransientTextureOptions, 'resolution' | 'resolutionScale'>;
   /**
    * Scene outputs the scene passes write beside the scene colour, at its size; passes reach them
    * with {@link RenderGraph#getSceneOutput}. Needs `sceneColor`, or the constructor throws. With a
@@ -258,7 +256,7 @@ export class RenderGraph {
   private readonly _sceneOutputsByName = new Map<string, SceneOutputEntry>();
   private readonly _clearValueById: Record<number, RgbaArray> = Object.create(null);
   /** `null` when the scene draws straight into the view's target */
-  private readonly _sceneColorOptions: Omit<TransientTextureOptions, 'resolution'> | null;
+  private readonly _sceneColorOptions: Omit<TransientTextureOptions, 'resolution' | 'resolutionScale'> | null;
   /** The colour of the target the view draws into, such as the canvas: where the final picture goes */
   public readonly defaultColor: ColorHandle;
   /** Depth paired with {@link RenderGraph#defaultColor} */
@@ -581,6 +579,7 @@ export class RenderGraph {
   private _describe(type: ResourceKind, options: TransientTextureOptions): (s: RenderSession) => ResourceDescriptor {
     const depth = type === 'depth';
     const scaleMode = options.scaleMode ?? (depth ? 'nearest' : undefined);
+    const resolutionScale = options.resolutionScale ?? 1;
     const descriptor: ResourceDescriptor = {
       width: 0,
       height: 0,
@@ -592,7 +591,7 @@ export class RenderGraph {
     if (options.antialias) descriptor.antialias = true;
     return (s: RenderSession) => {
       const resolution = typeof options.resolution === 'number' ? options.resolution : this.resolution;
-      this._contentSize(options, resolution, s, descriptor);
+      this._contentSize(options, resolution * resolutionScale, s, descriptor);
       descriptor.format =
         options.format ?? (depth ? DEPTH_FORMAT : (s.defaultTarget.colorTexture.source.format ?? 'bgra8unorm'));
       return descriptor;
@@ -946,8 +945,8 @@ export class RenderGraph {
   public execute(session: RenderSession): void {
     this._maybeResetRenderTargetCache(session);
     this._prepareDefaultTarget(session);
-    const renderer = session.renderer as WebGLRenderer | WebGPURenderer;
-    const pipe = renderer.renderPipes.view3d;
+    const renderer = session.renderer;
+    const viewPipe = renderer.renderPipes.view3d;
 
     const savedBind = (this._savedBind = renderer.renderTarget.getBindState(this._savedBind));
     const defaultSurface = savedBind.target;
@@ -1027,11 +1026,8 @@ export class RenderGraph {
         if (sourceUid !== lastSampleSourceUids[j]) {
           lastSampleSourceUids[j] = sourceUid;
           if (renderer.type === RendererType.WEBGPU && pass.bit !== undefined) {
-            const batches = session.view3d._meshBatches;
-            for (let b = 0; b < batches.length; b++) {
-              const list = batches[b].drawLists[pass.bit];
-              if (list) list.gpuData.bundleDirtyId++;
-            }
+            const pipes = session.view3d._pipes;
+            for (let p = 0; p < pipes.length; p++) pipes[p].invalidateBundleCaches?.(pass.bit);
           }
         }
       }
@@ -1045,23 +1041,23 @@ export class RenderGraph {
       } else if (passViewport) {
         const restore = session.activeViewport;
 
-        pipe.setViewport(passViewport);
+        viewPipe.setViewport(passViewport);
         session.activeViewport = passViewport;
 
         pass.render(session);
 
         session.activeViewport = restore;
-        pipe.setViewport(restore);
+        viewPipe.setViewport(restore);
       }
 
       const depthResolves = ap.depthResolves;
       for (let k = 0; k < depthResolves.length; k++) {
-        this._resolveDepth(ap, depthResolves[k], target, pipe, session);
+        this._resolveDepth(ap, depthResolves[k], target, viewPipe, session);
       }
 
       let colorResolved = depthResolves.length > 0;
       if (!colorResolved && ap.resolvesColor) {
-        pipe.resolveColor();
+        viewPipe.resolveColor();
         colorResolved = true;
       }
       const copyCameras = ap.copyCameras;
@@ -1071,13 +1067,13 @@ export class RenderGraph {
         const drawTarget = this._drawTarget(camera, session);
         const format = renderTexture.source.format;
         if (this._cameraTargetFormat(camera) === format) {
-          pipe.copyColor(drawTarget, renderTexture, session);
+          viewPipe.copyColor(drawTarget, renderTexture, session);
         } else {
           if (!colorResolved && drawTarget.target.colorTexture.source.antialias) {
-            pipe.resolveColor();
+            viewPipe.resolveColor();
             colorResolved = true;
           }
-          pipe.outputColor(
+          viewPipe.outputColor(
             drawTarget,
             renderTexture,
             session,
@@ -1096,10 +1092,10 @@ export class RenderGraph {
           this._resources[handle._id].kind === 'transient' &&
           !this._cameraTargetColors.has(handle._id)
         ) {
-          pipe.resolveColor();
+          viewPipe.resolveColor();
           colorResolved = true;
         }
-        if (source.autoGenerateMipmaps) pipe.generateMips(handle, session);
+        if (source.autoGenerateMipmaps) viewPipe.generateMips(handle, session);
       }
 
       const toRelease = this._releaseAt[i];
@@ -1238,7 +1234,7 @@ export class RenderGraph {
 
   /** Runs before the frame takes any pooled texture, so a view over the limit throws holding nothing */
   private _assertAttachmentLimits(session: RenderSession): void {
-    const renderer = session.renderer as WebGLRenderer | WebGPURenderer;
+    const renderer = session.renderer;
     for (let i = 0; i < this._passes.length; i++) {
       const ap = this._passes[i];
       if (ap.colorHandles.length < 2) continue;

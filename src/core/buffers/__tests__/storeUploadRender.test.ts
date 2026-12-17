@@ -2,11 +2,9 @@ import { getApp, renderFrame } from '@test-utils';
 import type { Application, BufferResource, Renderer, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { MERGE_THRESHOLD } from '~/core/batcher/batchConstants';
 import { DATA_TEXTURE_WIDTH } from '~/core/buffers/dataTextureLayout';
 import { BUFFER_CALL_BYTES } from '~/core/buffers/DirtySlots';
 import type { MaterialDataStoreBuffer } from '~/core/buffers/MaterialDataStoreBuffer';
-import { MESH3D_STORE_STRIDE } from '~/core/buffers/Mesh3DDataStoreBuffer';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
@@ -14,6 +12,8 @@ import { Geometry3D } from '~/geometry/Geometry3D';
 import type { BaseMaterial3D } from '~/materials/BaseMaterial3D';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Matrix4 } from '~/math/matrix/Matrix4';
+import { MERGE_THRESHOLD } from '~/pipes/mesh/batch/batchConstants';
+import { MESH3D_STORE_STRIDE } from '~/pipes/mesh/stores/Mesh3DDataStoreBuffer';
 import { BatchedMesh3D } from '~/scene/BatchedMesh3D';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { Skeleton } from '~/scene/Skeleton';
@@ -84,7 +84,7 @@ function skinnedQuad(jointCount: number, color: number): Mesh3D {
 }
 
 function materialStore(app: Application<Renderer>): MaterialDataStoreBuffer {
-  return (app.renderer as WebGLRenderer | WebGPURenderer).renderPipes.view3d.materialStoreBuffer;
+  return (app.renderer as WebGLRenderer | WebGPURenderer).material3d.materialStoreBuffer;
 }
 
 function boundRow(material: BaseMaterial3D): BufferResource {
@@ -142,76 +142,42 @@ for (const preference of ['webgpu', 'webgl'] as const) {
   describe(`store uploads reach the GPU (${preference})`, () => {
     const appOptions = { preference, width: SIZE, height: SIZE, resolution: 1, backgroundColor: 0x000000 };
 
-    it.runIf(preference === 'webgpu')(
-      'a material changed after the first frame reaches the GPU through its row, and its neighbour keeps its row',
-      async () => {
-        const app = await getApp({ id: `store-upload-material-${preference}`, appOptions });
+    it('a material changed after the first frame reaches the GPU through its row, and its neighbour keeps its row', async () => {
+      const app = await getApp({ id: `store-upload-material-${preference}`, appOptions });
 
-        try {
-          const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE });
-          app.stage.addChild(view3d);
-          const { left, right } = twoCubes(view3d);
+      try {
+        const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE });
+        app.stage.addChild(view3d);
+        const { left, right } = twoCubes(view3d);
 
-          let pixels = await renderFrame(app);
-          expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
-          expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 0, 255]);
+        let pixels = await renderFrame(app);
+        expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
+        expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 0, 255]);
 
-          const store = materialStore(app);
-          const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
-          const commands = opaque.commands.slice(0, opaque.count);
-          expect(
-            commands.filter((cmd) => cmd.batchBindGroup === right._getBindGroup()).length,
-            'one command binds the material',
-          ).toBe(1);
-          expect(boundRow(right), "the command's group binds the store's row for it").toBe(
-            store.uniformResource(right),
-          );
-          expect(boundRow(left)).toBe(store.uniformResource(left));
-          expect(boundRow(left)).not.toBe(boundRow(right));
+        const store = materialStore(app);
+        const opaque = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
+        const commands = opaque.commands.slice(0, opaque.count);
+        expect(
+          commands.filter((cmd) => cmd.batchBindGroup === right._getBindGroup()).length,
+          'one command binds the material',
+        ).toBe(1);
+        expect(boundRow(right), "the command's group binds the store's row for it").toBe(store.uniformResource(right));
+        expect(boundRow(left)).toBe(store.uniformResource(left));
+        expect(boundRow(left)).not.toBe(boundRow(right));
 
-          right.baseColor = 0x00ff00;
-          pixels = await renderFrame(app);
+        right.baseColor = 0x00ff00;
+        pixels = await renderFrame(app);
 
-          expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
-          expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 255, 0]);
-          expect(bufferRow(boundRow(right), right), 'the row holds the change').toEqual(Array.from(right.data._f32));
-          expect(bufferRow(boundRow(left), left)).toEqual(Array.from(left.data._f32));
+        expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
+        expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 255, 0]);
+        expect(bufferRow(boundRow(right), right), 'the row holds the change').toEqual(Array.from(right.data._f32));
+        expect(bufferRow(boundRow(left), left)).toEqual(Array.from(left.data._f32));
 
-          view3d.destroy({ children: true });
-        } finally {
-          app.destroy();
-        }
-      },
-    );
-
-    it.runIf(preference === 'webgl')(
-      'a material changed after the first frame reaches the GPU through the store texture of a merged draw',
-      async () => {
-        const app = await getApp({ id: `store-upload-material-merged-${preference}`, appOptions });
-
-        try {
-          const view3d = new View3D({ toneMapping: 'none', width: SIZE, height: SIZE });
-          app.stage.addChild(view3d);
-          const { right } = twoCubes(view3d);
-
-          let pixels = await renderFrame(app);
-          expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
-          expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 0, 255]);
-          const opaque = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList;
-          expect(opaque.count, 'both materials draw as one merged command').toBe(1);
-
-          right.baseColor = 0x00ff00;
-          pixels = await renderFrame(app);
-
-          expect(rgbAt(pixels, SIZE, 21, 32), 'the neighbour keeps its row').toEqual([255, 0, 0]);
-          expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 255, 0]);
-
-          view3d.destroy({ children: true });
-        } finally {
-          app.destroy();
-        }
-      },
-    );
+        view3d.destroy({ children: true });
+      } finally {
+        app.destroy();
+      }
+    });
 
     it('growth after the first frame keeps what the stores held and takes new writes', async () => {
       const app = await getApp({ id: `store-upload-growth-${preference}`, appOptions });
@@ -225,13 +191,13 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
         expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 0, 255]);
 
-        const meshVersion = view3d._sceneBatch.storeBuffer.bufferVersion;
+        const meshVersion = view3d._meshPipe.sceneBatch.storeBuffer.bufferVersion;
         const materialVersion = materialStore(app).bufferVersion;
         addOffscreen(view3d, materialStore(app));
         right.baseColor = 0x00ff00;
         pixels = await renderFrame(app);
 
-        expect(view3d._sceneBatch.storeBuffer.bufferVersion).toBeGreaterThan(meshVersion);
+        expect(view3d._meshPipe.sceneBatch.storeBuffer.bufferVersion).toBeGreaterThan(meshVersion);
         expect(materialStore(app).bufferVersion).toBeGreaterThan(materialVersion);
         expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
         expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 255, 0]);
@@ -332,10 +298,10 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         const second = skinnedQuad(300, 0x0000ff);
         second.position.set(1.2, 0, 0);
         view3d.root.addChild(second);
-        const version = view3d._bonePit.bufferVersion;
+        const version = view3d._meshPipe.bonePit.bufferVersion;
         pixels = await renderFrame(app);
 
-        expect(view3d._bonePit.bufferVersion).toBeGreaterThan(version);
+        expect(view3d._meshPipe.bonePit.bufferVersion).toBeGreaterThan(version);
         expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 0, 0]);
         expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([0, 0, 255]);
 
@@ -577,7 +543,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         }
 
         let pixels = await renderFrame(app);
-        const texelOf = (field: Float32Array): number => crossing._materialIndex + field.byteOffset / 16;
+        const texelOf = (field: Float32Array): number => crossing.materialIndex + field.byteOffset / 16;
         expect(texelOf(crossing.data.baseColor!), 'baseColor before the row ends').toBeLessThan(DATA_TEXTURE_WIDTH);
         expect(texelOf(crossing.data.tint as Float32Array), 'tint after it').toBeGreaterThanOrEqual(DATA_TEXTURE_WIDTH);
         expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([255, 255, 0]);
@@ -603,7 +569,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 }
 
 describe('uniform rows on WebGL', () => {
-  it('two materials dirty in one frame mark one span but never reach a GL uniform buffer, and draw their new colours from the store texture', async () => {
+  it('two materials dirty in one frame upload their rows as one span to the GL uniform buffer, and draw their new colours', async () => {
     const app = await getApp<WebGLRenderer>({
       id: 'store-upload-gl-row-span',
       appOptions: { preference: 'webgl', width: SIZE, height: SIZE, resolution: 1, backgroundColor: 0x000000 },
@@ -635,8 +601,8 @@ describe('uniform rows on WebGL', () => {
       expect(update.mock.calls, 'one span from the lower row to the end of the higher').toEqual([[span, low]]);
       expect(
         sub.mock.calls.filter((call) => call[0] === gl.UNIFORM_BUFFER && call[1] === low && call[4] === span / 4),
-        'nothing binds the rows as a uniform block on WebGL, so nothing uploads them',
-      ).toHaveLength(0);
+        'both rows upload as one span',
+      ).toHaveLength(1);
       expect(rgbAt(pixels, SIZE, 21, 32)).toEqual([0, 255, 0]);
       expect(rgbAt(pixels, SIZE, 43, 32)).toEqual([255, 255, 0]);
 
@@ -712,7 +678,7 @@ describe('store uploads are partial (webgl)', () => {
       app.stage.addChild(view3d);
       const { right } = mergedRun(view3d);
       app.render();
-      expect(view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList.count, 'one merged draw').toBe(1);
+      expect(view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE].commandList.count, 'one merged draw').toBe(1);
 
       const gl = app.renderer.gl;
       const sub = vi.spyOn(gl, 'texSubImage2D');
@@ -722,7 +688,7 @@ describe('store uploads are partial (webgl)', () => {
       app.render();
 
       const sizes = sub.mock.calls.filter((call) => call[6] === gl.RGBA_INTEGER).map((call) => [call[4], call[5]]);
-      const wholeTexels = app.renderer.renderPipes.view3d.materialStoreBuffer.data.length / 4;
+      const wholeTexels = app.renderer.material3d.materialStoreBuffer.data.length / 4;
       const materialTexels = right.data._f32.length / 4;
 
       expect(sizes.some(([width, height]) => width === materialTexels && height === 1)).toBe(true);

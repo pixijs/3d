@@ -459,6 +459,20 @@ describe('View3D dispatcher — hit3D is the pick under the pointer, whatever th
     expect(outHit).toBe(b);
   });
 
+  test("hit3D.node names the 'passive' mesh the ray hit when the event goes to its group", () => {
+    const { view3d, group, a } = makeScene();
+    a.eventMode = 'passive';
+    let struck: unknown = 'unset';
+    group.on('pointerdown', (e: Pointer3DEvent) => {
+      struck = e.hit3D?.node;
+    });
+
+    hitAt(view3d, AT_A, group);
+    view3d.emit('pointerdown', makeEvent('pointerdown'));
+
+    expect(struck).toBe(a);
+  });
+
   test('the View-exit pointerout carries no hit: pixi cast no ray for it', () => {
     const { view3d, a } = makeScene();
     let outHit: unknown = 'unset';

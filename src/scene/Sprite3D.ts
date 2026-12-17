@@ -179,10 +179,10 @@ export interface Sprite3DOptions extends Omit<Mesh3DOptions, 'geometry' | 'mater
   /**
    * Whether the sprite casts shadows
    *
-   * Off by default because a billboarded sprite casts the shadow of its unturned quad, which
-   * doesn't turn with the camera and can thin to a sliver. In `'none'` mode a sprite casts once it's
-   * `'opaque'` or `'mask'` and its front faces the light, though a masked one's shadow doesn't show
-   * its holes yet. A blended one, the default, casts nothing.
+   * Off by default because a billboarded sprite turns to face the light in the shadow pass, so it
+   * casts the whole quad however it looks from the camera. A sprite casts once it's `'opaque'` or
+   * `'mask'`, a masked one with its holes, and in `'none'` mode only while its front faces the
+   * light. A blended one, the default, casts nothing.
    * @default false
    * @example
    * ```ts
@@ -220,9 +220,9 @@ export interface Sprite3DOptions extends Omit<Mesh3DOptions, 'geometry' | 'mater
  * ## Batching
  *
  * Sprites that share a material type, billboard mode, alpha mode and image source, such as the
- * frames of one sprite sheet, draw together as one instanced draw. On WebGPU, sprites with
- * materials of their own, as each sprite makes by default, need more than 16 in a row for that;
- * 16 or fewer draw one each. Switching frames within a sheet costs almost nothing. The opaque pass
+ * frames of one sprite sheet, draw together as one instanced draw. Sprites with materials of their
+ * own, as each sprite makes by default, need more than 16 in a row for that; 16 or fewer draw one
+ * each. Switching frames within a sheet costs almost nothing. The opaque pass
  * (`'mask'` and `'opaque'`) groups mixed modes and sources well. The transparent pass (`'blend'`)
  * sorts back to front, so every change of mode or source along that order starts a new draw: give
  * each blended effect one mode and one sprite sheet. Tint, alpha, size and position can vary

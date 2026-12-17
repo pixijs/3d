@@ -64,7 +64,7 @@ Methods take an optional `out`; without it they change `this`.
 | Three.js                                                | @pixi/3d                                                                                  | note                                                                   |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | `new BufferGeometry()` + `setAttribute(...)`            | `new Geometry3D({ positions, normals, uvs, tangents, colors, joints, weights, indices })` | Item sizes fixed: 3, 3, 2, 4, 4, 4, 4. Colours are RGBA.               |
-| attribute `position`, `normal`, `uv`, `color`           | `aPosition`, `aNormal`, `aUV`, `aColor`                                                   |                                                                        |
+| attribute `position`, `normal`, `uv`, `uv1`, `color`    | `aPosition`, `aNormal`, `aUV`, `aUV1`, `aColor`                                           | Pass `uv1` as the `uvs1` option, two per vertex.                       |
 | setIndex([...])                                         | `indices: Uint16Array \| Uint32Array`                                                     | Plain arrays aren't accepted.                                          |
 | attr.needsUpdate = true, DynamicDrawUsage               | `dynamic: true` at construction, then `geometry.attributes.aPosition.buffer.update()`     | Edits to a non-dynamic geometry never show. [geometry](../geometry.md) |
 | setDrawRange(0, count)                                  | `indexCount` on a dynamic geometry                                                        |                                                                        |
@@ -107,12 +107,13 @@ All take one options object.
 
 ## Points and lines
 
-| Three.js                            | @pixi/3d                                                                                 | note                                                         |
-| ----------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| LineSegments + LineBasicMaterial    | `Mesh3D` + `Geometry3D({ topology: 'line-list' })` + `FlatMaterial`, `castShadow: false` | 1 px.                                                        |
-| `Line`                              | `topology: 'line-strip'`                                                                 |                                                              |
-| LineLoop                            | `'line-strip'` with the first vertex repeated                                            |                                                              |
-| `Points` + PointsMaterial({ size }) | `ParticleContainer3D`, below; `ParticleSystem3D` (extras) for emitters                   | `'point-list'` draws 1 px dots. [particles](../particles.md) |
+| Three.js                            | @pixi/3d                                                                                    | note                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| LineSegments + LineBasicMaterial    | `Mesh3D` + `Geometry3D({ topology: 'line-list' })` + `FlatMaterial`, `castShadow: false`    | 1 px.                                                        |
+| `Line`                              | `topology: 'line-strip'`                                                                    |                                                              |
+| Line2 + LineMaterial({ linewidth }) | `Mesh3D` + `RibbonGeometry({ points, width, widthUnits: 'pixels' })` (extras), any material | worldUnits: true is `widthUnits: 'world'`, the default.      |
+| LineLoop                            | `'line-strip'` with the first vertex repeated                                               |                                                              |
+| `Points` + PointsMaterial({ size }) | `ParticleContainer3D`, below; `ParticleSystem3D` (extras) for emitters                      | `'point-list'` draws 1 px dots. [particles](../particles.md) |
 
 `Points` with a ShaderMaterial carrying per-particle size, colour and alpha ports to `ParticleContainer3D` with no shader:
 
@@ -134,14 +135,17 @@ All take one options object.
 | Three.js                                       | @pixi/3d                                                                                     | note                                                                                                                                                                    |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | raycaster.setFromCamera(ndc, camera)           | `view.screenToRay(px)`                                                                       | Pixels in global space (`event.global`), not NDC.                                                                                                                       |
-| intersectObjects(list, true)[0]                | `view.raycast(px)` → `RaycastHit3D \| null`                                                  | Closest hit only, among interactive nodes only.                                                                                                                         |
+| intersectObjects(scene.children, true)         | `view.raycastAll(ray, hits, { layers, filter, maxDistance }?)` → count                       | Every visible mesh, any `eventMode`, except billboards (`Sprite3D`), particles and `BatchedMesh3D` slots; nearest first. Reuse `hits` and read only the first `count`.  |
+| raycaster.layers, object.layers                | `{ layers }` option, `mesh.layers`                                                           | Bit masks. A mesh starts at 1 and the option at every bit; three tests layer 0 only by default. Only `raycastAll` reads `mesh.layers`; drawing ignores it.              |
+| raycaster.far                                  | `{ maxDistance }`                                                                            | World units.                                                                                                                                                            |
+| intersectObjects(list, true)[0]                | `view.raycast(px)` → `RaycastHit3D \| null`                                                  | Closest hit only, among interactive nodes and the meshes under them.                                                                                                    |
 | a `pointerdown` listener + raycast             | `mesh.on('pointerdown' \| 'pointertap' \| 'pointerover', e => …)` with `eventMode: 'static'` | Default `eventMode` is `'passive'`, which neither hits nor blocks hits behind it. `e.hit3D` is reused; copy what you keep. [picking-and-input](../picking-and-input.md) |
 | one listener for the whole scene               | `view.on('pointermove' \| 'pointertap', e => …)` reading `e.target3D`                        | Use `view.on`: the view's own `onpointermove`-style handlers run before the 3D dispatch.                                                                                |
 | a DOM `click` (primary button)                 | `pointertap`                                                                                 | Fires for every button: check `e.button === 0`.                                                                                                                         |
-| `hit.object`                                   | `hit.target`                                                                                 | The nearest interactive ancestor.                                                                                                                                       |
+| `hit.object`                                   | `hit.node`                                                                                   | The mesh struck. From `raycast` and events, `hit.target` is the struck node if it's interactive, else its nearest interactive ancestor.                                 |
 | `hit.point`, `distance`, `uv`                  | `point`, `distance`, `uv`, `localPoint`                                                      |                                                                                                                                                                         |
 | `face.normal`, faceIndex                       | `normal` (flat, **world** space), `triangleIndex`                                            | Zero and −1 for box or sphere hits.                                                                                                                                     |
-| triangle-accurate                              | bounding box by default                                                                      | `hitVolume: 'geometry'` for triangles; also `'box'`, a `Box`, a `Sphere`, a proxy geometry.                                                                             |
+| triangle-accurate                              | `raycastAll`: triangles. Events and `raycast`: bounding box by default                       | `hitVolume: 'geometry'` for triangles; also `'box'`, a `Box`, a `Sphere`, a proxy geometry.                                                                             |
 | invisible objects still hit; back faces culled | hidden nodes skipped; back faces hit                                                         |                                                                                                                                                                         |
 | three-mesh-bvh computeBoundsTree, boundsTree   | `geometry.buildBvh()`, `geometry.bvh`                                                        | `bvh` builds on first read, and `hitVolume: 'geometry'` reads it on non-dynamic geometry of 64 triangles or more, so acceleratedRaycast needs no port.                  |
 | three-mesh-bvh refit                           | `bvh.update()`                                                                               | `geometry.bvh` refits itself on the next read after `unload()` or a position buffer `update()`.                                                                         |
@@ -200,7 +204,7 @@ All take one options object.
 - matrixAutoUpdate = false, `applyMatrix4`: decompose into position, quaternion and scale.
 - toNonIndexed, mergeVertices, geometry transforms: do it in JS before constructing.
 - Circle, Ring, Lathe, Tube, Extrude, Shape, other polyhedra, EdgesGeometry, WireframeGeometry: a custom `Geometry3D`.
-- Sized points, fat lines: particles, `Sprite3D`, ribbon geometry.
+- Sized points: particles, `Sprite3D`.
 - getMatrixAt: keep your own matrices.
 - `LOD`: swap `mesh.geometry` by camera distance ([instancing](../instancing.md#level-of-detail)).
 - Every hit from a ray, or a ray from any origin into the scene: `Ray` maths against your own shapes.

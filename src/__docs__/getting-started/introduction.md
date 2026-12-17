@@ -6,7 +6,15 @@ category: getting-started
 
 # Introduction
 
-PixiJS 3D, the `@pixi/3d` package, draws 3D scenes in a PixiJS application. A {@link View3D} holds the scene. It's a display object you add to the stage like a sprite. [Hello cube](/3d/examples?example=start_hello-cube) shows the smallest scene, a cube and a light in a view.
+PixiJS 3D, the `@pixi/3d` package, is a 3D renderer for the web built for speed. It draws with WebGPU or WebGL2 inside a PixiJS application. A {@link View3D} holds the scene, and you add it to the stage like a sprite. [Hello cube](/3d/examples?example=start_hello-cube) shows the smallest scene, a cube and a light in a view.
+
+Coming from Three.js? [Porting from Three.js](./porting-from-threejs.md) covers how the APIs differ, starting with the changes that alter the picture without an error.
+
+## Fast by default
+
+You don't set up batching or culling. Meshes that share a geometry, a shader and textures draw together in instanced draw calls, one request to the GPU for many copies. Culling is on by default too: the view skips what lies outside the camera's view before it draws.
+
+[Performance](../concepts/performance.md) explains what puts meshes in one draw call, which meshes the view doesn't cull, and has a checklist for phones. [WebGL and WebGPU](../concepts/webgl-and-webgpu.md) covers choosing a renderer.
 
 ## How 2D and 3D fit together
 
@@ -37,15 +45,10 @@ Some parts come from `@pixi/3d/extras`, another entry point that [Installation](
 
 There's no physics engine; bring your own.
 
-## Renderers and performance
-
-PixiJS 3D draws with WebGPU or WebGL2. [WebGL and WebGPU](../concepts/webgl-and-webgpu.md) covers choosing one.
-
-[Performance](../concepts/performance.md) explains what keeps a frame cheap and has a checklist for phones.
-
 ## Next steps
 
 - [Installation](./installation.md): install `@pixi/3d` and the `pixi.js` version it needs.
 - [Quick start](./quick-start.md): build a first scene step by step, then load a model into it.
+- [Performance](../concepts/performance.md): what puts meshes in one draw call, and a checklist for phones.
 - [View3D and 2D content](../concepts/view3d.md): size a view and mix it with 2D content.
 - [Scene graph and transforms](../concepts/scene-graph.md): the axes and units, and where 3D differs from 2D.

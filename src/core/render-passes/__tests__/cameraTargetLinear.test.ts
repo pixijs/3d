@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { RenderGraph } from '~/core/render-graph/RenderGraph';
 import { CopyOpaquePass } from '~/core/render-passes/copy-opaque/CopyOpaquePass';
-import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
+import { ShadedRenderPass } from '~/core/render-passes/ShadedRenderPass';
 import { TransmissionRenderPass } from '~/core/render-passes/transmission/TransmissionRenderPass';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
@@ -37,7 +37,7 @@ class FeedPass extends Pass3D {
   public build(graph: RenderGraph, ctx: PassContext): void {
     const { renderer } = ctx;
     const camera = this._camera;
-    graph.addPass(new ForwardRenderPass({ renderer, name: 'opaque', sort: 'key', camera }));
+    graph.addPass(new ShadedRenderPass({ renderer, name: 'opaque', sort: 'key', camera }));
     if (!this._copyItsColour) return;
     const opaqueColorHandle = graph.createColor({ autoGenerateMipmaps: true, label: 'feedOpaqueColor' });
     graph.addPass(new CopyOpaquePass({ renderer, camera, opaqueColorHandle }));

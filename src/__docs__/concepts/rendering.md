@@ -2,6 +2,8 @@
 title: How a frame renders
 description: The passes a view runs each frame, which of them draw a mesh, and the settings that make the view compile new shaders.
 category: core-concepts
+children:
+  - ./pipes.md
 ---
 
 # How a frame renders
@@ -21,7 +23,7 @@ The view draws each frame in passes, and each pass draws one part of the picture
 7. **`'afterTransparent'` items.** They run after every mesh in the scene and before any post effect.
 8. **Post effects.** The `'beforeToneMapping'` effects run first. Then comes the view's {@link View3D#toneMapping | tone mapping}, which turns the scene's light into the colours the screen shows, and then the `'afterToneMapping'` effects.
 
-The view skips the shadow pass while no light casts shadows. It also skips a pass that draws meshes while no mesh in the scene belongs to it, so a scene without shadows or glass pays nothing for them. Hiding a mesh or a light, or moving a mesh off-screen, doesn't skip its passes. A pass whose meshes are all hidden still runs until you remove them from the scene.
+The view skips the shadow pass while no light casts shadows. It also skips a pass that draws meshes while no mesh in the scene belongs to it and no [draw pipe](./pipes.md) has anything to draw in it, so a scene without shadows or glass pays nothing for them. Hiding a mesh or a light, or moving a mesh off-screen, doesn't skip its passes. A pass whose meshes are all hidden still runs until you remove them from the scene.
 
 Each item in `view3d.passes` runs at the step its {@link Pass3D#stage | stage} names, wherever it sits in the array. [Post-processing](../../post-processing/__docs__/post-processing.md) covers that list, the built-in effects and how to write your own effect.
 
@@ -68,7 +70,7 @@ The first frame that needs a new combination compiles it, and that frame can sta
 A mesh also gets a new shader in these cases:
 
 - You change its {@link Mesh3D#billboardMode | billboardMode}.
-- You give it a geometry that carries different data, such as one without UVs (texture coordinates). A sphere in place of a cube carries the same data and compiles nothing.
+- You give it a geometry that carries different data, such as one without UVs (texture coordinates), or different shader code in its {@link Geometry3DOptions#extraBits | extraBits}. A sphere in place of a cube carries the same data and compiles nothing.
 - It joins an extra pass that draws with a shader of its own, such as an {@link OutlinePass}, for the first time. So an outline that {@link Mesh3D#enablePass | enablePass} turns on when the pointer enters a mesh can stall that first hover.
 
 [Materials](../../materials/__docs__/materials.md#changing-a-material-that-has-rendered) covers what a change to a material needs.
@@ -88,6 +90,7 @@ const view3d = new View3D({
 
 ## Next steps
 
+- [Draw pipes](./pipes.md): drawing what meshes can't, such as grass, in the same passes.
 - [Performance](./performance.md): draw calls, culling and a checklist for phones.
 - [Debugging](../../extras/__docs__/debugging.md#recording-frames): recording a view's frames to see its passes and draws.
 - [WebGL and WebGPU](./webgl-and-webgpu.md): where the two backends differ.

@@ -1,8 +1,8 @@
 import { Buffer, BufferUsage } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import { GEOMETRY_DATA_STRIDE, GeometryDataStoreBuffer } from '~/core/buffers/GeometryDataStoreBuffer';
 import { Geometry3D } from '~/geometry/Geometry3D';
+import { GEOMETRY_DATA_STRIDE, GeometryDataStoreBuffer } from '~/pipes/mesh/stores/GeometryDataStoreBuffer';
 
 const MORPH_COUNT_LANE = 5;
 

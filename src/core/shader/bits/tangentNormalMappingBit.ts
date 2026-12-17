@@ -31,7 +31,7 @@ export const tangentNormalMappingBit: ShaderBit = {
     },
     fragment: {
       material: `
-  let normalMapSample = sampleNormal(input.vUV).rgb;
+  let normalMapSample = sampleNormal(normalUV).rgb;
   var tangentNormal = normalMapSample * 2.0 - 1.0;
   tangentNormal = vec3<f32>(tangentNormal.xy * material.normalScale, tangentNormal.z);
   let tbnMatrix = mat3x3<f32>(
@@ -58,7 +58,7 @@ export const tangentNormalMappingBit: ShaderBit = {
     },
     fragment: {
       material: `
-  vec3 normalMapSample = sampleNormal(vUV).rgb;
+  vec3 normalMapSample = sampleNormal(normalUV).rgb;
   vec3 tangentNormal = normalMapSample * 2.0 - 1.0;
   tangentNormal.xy *= material.normalScale;
   mat3 tbnMatrix = mat3(

@@ -2,9 +2,11 @@ import { RendererType } from 'pixi.js';
 import type { Texture } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import type { Mesh3DData, MeshPassCache } from '~/core/batcher/Mesh3DData';
-import { MESH3D_LANE_VISIBILITY } from '~/core/buffers/Mesh3DDataStoreBuffer';
+import { DrawModeBit } from '~/core/DrawPipe';
+import type { PipeDrawOptions } from '~/core/DrawPipe';
 import type { GraphRenderPass } from '~/core/render-graph/GraphRenderPass';
+import type { Mesh3DData, MeshPassCache } from '~/pipes/mesh/batch/Mesh3DData';
+import { MESH3D_LANE_VISIBILITY } from '~/pipes/mesh/stores/Mesh3DDataStoreBuffer';
 import type { CullMode, View3D } from '~/scene/View3D';
 
 import { RenderGraphDebugger } from '../GraphDebugSnapshot';
@@ -49,8 +51,8 @@ describe('RenderGraphDebugger', () => {
     const snapshot = debug.capture((geometry) => capturedGeometries.push(geometry))!;
 
     expect(snapshot.captureId).toBe(1);
-    expect(snapshot.version).toBe(4);
-    expect(snapshot.graph.passes[0].sceneWorkload).toBe('forward');
+    expect(snapshot.version).toBe(5);
+    expect(snapshot.graph.passes[0].sceneWorkload).toBe('shaded');
     expect(snapshot.graph.passes[0].description).toBe('Draws the fixture scene workload.');
 
     expect(snapshot.summary).toEqual({
@@ -111,9 +113,9 @@ describe('RenderGraphDebugger', () => {
 
   it("names a user batch by its owner's label, and by its index without one", () => {
     const fixture = makeFixture();
-    const views = fixture.view as unknown as { _meshBatches: object[] };
+    const view = fixture.view as unknown as { _meshPipe: { batches: object[] } };
 
-    views._meshBatches = [
+    view._meshPipe.batches = [
       fixture.batch,
       { ...fixture.batch, uid: 51, renderData: { label: 'trees' } },
       { ...fixture.batch, uid: 52, renderData: {} },
@@ -175,7 +177,7 @@ describe('RenderGraphDebugger', () => {
 
   it('excludes non-scene pass state from workload totals', () => {
     const fixture = makeFixture();
-    delete (fixture.pass as unknown as { _forward?: unknown })._forward;
+    delete (fixture.pass as unknown as { _drawOptions?: unknown })._drawOptions;
 
     const snapshot = new RenderGraphDebugger({ view: fixture.view }).capture()!;
 
@@ -343,10 +345,11 @@ describe('RenderGraphDebugger', () => {
 
   it('classifies a key-sorted pass that never caches as dynamic', () => {
     const fixture = makeFixture();
-    (fixture.pass as unknown as { _forward: { bit: number; sort: string; cache: string } })._forward = {
-      bit: PASS_BIT,
+    (fixture.pass as unknown as { _drawOptions: Partial<PipeDrawOptions> })._drawOptions = {
+      passBit: PASS_BIT,
+      mode: DrawModeBit.SHADED,
       sort: 'key',
-      cache: 'never',
+      cacheable: false,
     };
     const debug = new RenderGraphDebugger({ view: fixture.view });
     debug.capture();
@@ -368,9 +371,11 @@ describe('RenderGraphDebugger', () => {
 
   it('reports a distance-sorted pass as reused while its order holds, and rebuilt when the order moves', () => {
     const fixture = makeFixture();
-    (fixture.pass as unknown as { _forward: { bit: number; sort: string } })._forward = {
-      bit: PASS_BIT,
+    (fixture.pass as unknown as { _drawOptions: Partial<PipeDrawOptions> })._drawOptions = {
+      passBit: PASS_BIT,
+      mode: DrawModeBit.SHADED,
       sort: 'distance',
+      cacheable: false,
     };
     const debug = new RenderGraphDebugger({ view: fixture.view });
     debug.capture();
@@ -452,9 +457,8 @@ function makeFixture(): Fixture {
     name: 'opaque',
     description: 'Draws the fixture scene workload.',
     bit: PASS_BIT,
-    _forward: { bit: PASS_BIT, sort: 'key' },
+    _drawOptions: { passBit: PASS_BIT, mode: DrawModeBit.SHADED, sort: 'key', cacheable: true },
     pipe: { renderer: { type: RendererType.WEBGPU } },
-    cullResults: { get: () => result },
     setup() {},
     render() {},
   } as unknown as GraphRenderPass;
@@ -490,7 +494,8 @@ function makeFixture(): Fixture {
   const frustum = { planesData: planes };
   const view = {
     _graph: graph,
-    _meshBatches: [batch],
+    _meshPipe: { batches: [batch], adaptor: { cullResultFor: () => result } },
+    _pipes: [],
     camera: { frustum, cullFrustum: frustum },
   } as unknown as View3D;
 

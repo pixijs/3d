@@ -207,10 +207,14 @@ interface AtlasProbe {
 }
 
 interface PipeProbe {
-  materialStoreBuffer: MaterialStoreProbe;
-  geometryDataStoreBuffer: StoreProbe;
-  _morphStoreBuffer: MorphStoreProbe;
-  atlasPool: { _atlases: Record<string, AtlasProbe[]> };
+  renderer: {
+    material3d: { materialStoreBuffer: MaterialStoreProbe };
+    mesh3d: {
+      geometryDataStoreBuffer: StoreProbe;
+      morphStoreBuffer: MorphStoreProbe;
+      atlasPool: { _atlases: Record<string, AtlasProbe[]> };
+    };
+  };
   _managedViews: { _managedViews: { items: Record<number, unknown> } };
 }
 
@@ -274,25 +278,25 @@ function sample(app: Application<Renderer>, resident: View3D): Sample {
   info['gc.tombstones'] = tombstones;
   flat['pipe.managedViews'] = liveEntries(pipe._managedViews._managedViews.items);
 
-  const material = pipe.materialStoreBuffer;
+  const material = pipe.renderer.material3d.materialStoreBuffer;
   const freedTexels = sumOver(material._freePlaces.entries(), ([length, places]) => length * places.length);
   flat['store.material.live'] = material._end - freedTexels;
   flat['store.material.highWater'] = material._end;
   info['store.material.bufferVersion'] = material.bufferVersion;
 
-  const geometry = pipe.geometryDataStoreBuffer;
+  const geometry = pipe.renderer.mesh3d.geometryDataStoreBuffer;
   flat['store.geometry.live'] = geometry._count - geometry._freeCount;
   flat['store.geometry.highWater'] = geometry._count;
   info['store.geometry.bufferVersion'] = geometry.bufferVersion;
 
-  const morph = pipe._morphStoreBuffer;
+  const morph = pipe.renderer.mesh3d.morphStoreBuffer;
   flat['store._morph.deltaCursor'] = morph._deltaCursor;
   flat['store._morph.weightCursor'] = morph._weightCursor;
   flat['store._morph.freeSlots'] = sumOver(morph._freeSlots.values(), (list) => list.length);
   flat['store._morph.freeDeltaBlocks'] = sumOver(morph._freeDeltaBlocks.values(), (list) => list.length);
   info['store._morph.bufferVersion'] = morph.bufferVersion;
 
-  const atlases = Object.values(pipe.atlasPool._atlases).flat();
+  const atlases = Object.values(pipe.renderer.mesh3d.atlasPool._atlases).flat();
   flat['atlas.count'] = atlases.length;
   flat['atlas.liveAllocations'] = sumOver(atlases, (atlas) => atlas._liveAllocations.length);
   info['atlas.vertexHighWater'] = sumOver(atlases, (atlas) => atlas._vertexCount);

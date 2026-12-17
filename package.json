@@ -1,7 +1,17 @@
 {
   "name": "@pixi/3d",
   "version": "0.1.0",
-  "description": "A 3D extension for PixiJS",
+  "description": "The fastest 3D renderer for the web, built on PixiJS",
+  "keywords": [
+    "3d",
+    "game",
+    "gltf",
+    "pixi",
+    "pixijs",
+    "renderer",
+    "webgl",
+    "webgpu"
+  ],
   "homepage": "https://github.com/pixijs/3d#readme",
   "bugs": {
     "url": "https://github.com/pixijs/3d/issues"
@@ -54,6 +64,7 @@
   "scripts": {
     "prepare": "husky && node scripts/repos/sync.mts --existing",
     "start": "npm run dev --prefix playground --",
+    "shot": "node scripts/test/shot.mts",
     "clean": "rm -rf dist .pr_uploads .s3_uploads",
     "build": "npm run build:lib && npm run build:cdn",
     "build:lib": "tsdown",

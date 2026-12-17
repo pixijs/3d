@@ -111,7 +111,7 @@ fn evalIridescence(outsideIor: f32, iridescenceIor: f32, cosTheta: f32,
     fragment: {
       material: /*wgsl*/ `
   {
-    let iridTex = sampleIridescence(input.vUV);
+    let iridTex = sampleIridescence(iridescenceUV);
     let iridescenceFactor = material.transmissionVolume.w * iridTex.r;
     let iridescenceIor = material.attenuationColorIrid.w;
     let iridThickness = mix(
@@ -220,7 +220,7 @@ vec3 evalIridescence(float outsideIor, float iridescenceIor, float cosTheta,
     fragment: {
       material: /*glsl*/ `
   {
-    vec4 iridTex = sampleIridescence(vUV);
+    vec4 iridTex = sampleIridescence(iridescenceUV);
     float iridescenceFactor = material.transmissionVolume.w * iridTex.r;
     float iridescenceIor = material.attenuationColorIrid.w;
     float iridThickness = mix(

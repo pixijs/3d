@@ -21,7 +21,7 @@ interface AtlasProbe {
 
 interface RendererProbe {
   geometry: { _managedGeometries: { items: Record<string, unknown> } };
-  renderPipes: { view3d: { atlasPool: { _atlases: Record<string, AtlasProbe[]> } } };
+  mesh3d: { atlasPool: { _atlases: Record<string, AtlasProbe[]> } };
 }
 
 interface PassProbe {
@@ -103,7 +103,7 @@ describe('pass- and atlas-owned geometries leave the WebGL geometry hash when de
       app.render();
       app.render();
 
-      const atlases = Object.values(renderer.renderPipes.view3d.atlasPool._atlases).flat();
+      const atlases = Object.values(renderer.mesh3d.atlasPool._atlases).flat();
       const retired = atlases.map((atlas) => atlas.geometry!.uid);
 
       for (let i = 0; i < CUBES_PAST_ATLAS_CAPACITY; i++) view3d.root.addChild(cubeMesh(material));

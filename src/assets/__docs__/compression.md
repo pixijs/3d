@@ -56,6 +56,8 @@ const blueFox = new Model3D({
 });
 ```
 
+A material's `uvTransform` moves only a mesh's first set of texture coordinates, though. Some models have a second set, such as one for a baked occlusion map. gltfpack quantizes that set too, and gives the textures that use it a transform the loader can't apply. Those textures show the wrong part of their image, and the loader warns. Pack such a model from its original with `-vtf`, which keeps texture coordinates as floats. It made four Khronos sample models at most 0.5% bigger.
+
 ## Compressing your own models
 
 [gltfpack](https://meshoptimizer.org/gltf/), from the meshoptimizer project, compresses a glTF or GLB file with meshopt and quantizes it in one command:
@@ -68,7 +70,7 @@ npx gltfpack -i model.glb -o model-packed.glb -cc
 
 - It merges meshes and materials, and drops the nodes it doesn't need. A node is the 3D counterpart of a 2D container. These changes can remove a name your code looks up with {@link Container3D#getChildByLabel | getChildByLabel} or {@link Scene3DSource#material | source.material}. `-kn` keeps named nodes, and `-km` keeps named materials. gltfpack drops every mesh and texture name whatever the flags, so {@link Scene3DSource#geometry | source.geometry} and {@link Scene3DSource#texture | source.texture} come back empty. Reach a mesh through its node and a texture through its material instead.
 - With integer positions, it can move a mesh to an unnamed child of the node `-kn` keeps, so `getChildByLabel` returns a {@link Container3D} rather than the {@link Mesh3D}. `-vpf` keeps positions as floats and each mesh on its named node. Per-triangle hit tests need `-vpf` too.
-- `-vtf` keeps texture coordinates as floats, for a hit's `uv`.
+- `-vtf` keeps texture coordinates as floats, for a hit's `uv` and for textures on a second set of texture coordinates, as [Mesh quantization](#mesh-quantization) explains.
 - The loader skips morph target data stored as integers, so add `-vpf -vnf` for a model that has morph targets.
 
 If your code looks up parts of a model by name or hit-tests it per triangle, compress it with a command like this one:

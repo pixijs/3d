@@ -97,9 +97,9 @@ export type StructDefinition = Record<string, UNIFORM_TYPES | 'u32'>;
  * `vec4` columns, and arrays of 16-byte elements, and the GLSL compile refuses any other field.
  *
  * Only a bind group your own pass builds can hold one. One declared in the engine's `global`,
- * `camera` or `batch` group is never bound: WebGL skips the draw and WebGPU throws at the first
- * draw. Put per-material values in the bit's `material` fields instead, and read them through the
- * `material` local, never `uMaterial`, which a draw that merges materials doesn't declare.
+ * `camera`, `pipe` or `batch` group is never bound: WebGL skips the draw and WebGPU throws at the
+ * first draw. Put per-material values in the bit's `material` fields instead, and read them through
+ * the `material` local, never `uMaterial`, which a draw that merges materials doesn't declare.
  * @category rendering
  * @advanced
  */
@@ -151,7 +151,8 @@ export type BindingSpec =
  * whatever the template's `ubo` says.
  *
  * Only a bind group your own pass builds can hold one. One declared in the engine's `global`,
- * `camera` or `batch` group is never bound: WebGL reads zeros and WebGPU throws at the first draw.
+ * `camera`, `pipe` or `batch` group is never bound: WebGL reads zeros and WebGPU throws at the
+ * first draw.
  * @category rendering
  * @advanced
  */
@@ -205,6 +206,33 @@ export type ShaderOverrideDef<T extends ShaderOverrideType = ShaderOverrideType>
       /** Not allowed alongside `required` */
       default?: never;
     };
+
+/**
+ * What a shader bit does to the mesh it draws: which of three questions about the surface it
+ * helps answer
+ *
+ * - `'shape'`: where is the surface? The bit moves vertices, as a wobble or a billboard does, or
+ *   decodes a vertex attribute they read.
+ * - `'cutout'`: which of its pixels exist? The bit discards pixels, as an alpha mask does.
+ * - `'color'`: what colour are they? Everything else.
+ *
+ * Each question needs the one before it answered, so the levels are ordered. A render pass names
+ * the last question it asks, as its {@link RenderPassOptions#level}, and draws each material with
+ * its bits up to that level. An outline asks where a surface is and never what colour it is.
+ * @category rendering
+ * @advanced
+ */
+export type ShaderBitLevel = 'shape' | 'cutout' | 'color';
+
+const BIT_LEVEL_ORDER: Record<ShaderBitLevel, number> = { shape: 0, cutout: 1, color: 2 };
+
+/**
+ * Whether a shader compiled at `level` keeps `bit`; a bit with no `level` counts as `'color'`
+ * @internal
+ */
+export function isBitInLevel(bit: ShaderBit, level: ShaderBitLevel): boolean {
+  return BIT_LEVEL_ORDER[bit.level ?? 'color'] <= BIT_LEVEL_ORDER[level];
+}
 
 /**
  * One piece of a shader: the attributes, varyings, bindings and code it adds to a template
@@ -301,46 +329,70 @@ export type ShaderBit<
    * Fields in the `instance` group are the per-slot values of a {@link BatchedMesh3D}, read as
    * `instance.<name>` in the same slots. Each must match a field of the batch's `instanceData`
    * option by name and type. A custom template adds `{{vertexStoreAccess}}` and
-   * `{{fragmentStoreAccess}}` to its WGSL, the vertex one after it declares `inst` as the engine's
-   * template does, and `{{storeAccess}}` to each GLSL stage, after the vertex `{{input}}`. A pass's
-   * descriptor also lists {@link instanceFetchBitGl} in its `bitsGl`.
+   * `{{fragmentStoreAccess}}` to its WGSL, the vertex one after `{{vertexFetch}}`, whose code declares `inst`, and
+   * `{{storeAccess}}` to each GLSL stage, after the vertex `{{input}}`.
    *
-   * Don't add fields of your own to `global` or `camera`, which the engine fills from fixed
-   * buffers, or the draw can fail. A material's shader always has the engine's fields there, so
-   * a bit reads them without declaring them, as `camera.uCameraPosition` in WGSL or
-   * `uCameraPosition` in GLSL.
+   * Don't add bindings of your own to `global` or `camera`, which the engine fills from fixed
+   * buffers, or the draw can fail. The `pipe` group belongs to the {@link DrawPipe} that draws: a pipe of your own
+   * puts its own values there, as grass does, and binds the group itself. A material's shader always
+   * has the engine's fields in `global` and `camera`, so a bit reads them without declaring them,
+   * as `camera.uCameraPosition` in WGSL or `uCameraPosition` in GLSL.
    */
   bindings?: Partial<Record<BIND_GROUPS[number], BindingGroup>>;
   /** Specialization constants, keyed by name; see {@link ShaderOverrideType} */
   overrideDefs?: Record<string, ShaderOverrideDef>;
   /**
-   * The textures this bit samples, as camelCase names such as `'transmission'`
+   * The textures this bit samples, as camelCase names such as `'transmission'`, or as `{ name, type }`
+   * for a slot whose type isn't `'texture_2d<f32>'`
    *
-   * In a material's shader, each name gets two helpers in both languages, which
-   * {@link BaseMaterial3DOptions#textures} fills by name. `sampleX(uv)`, such as
-   * `sampleTransmission(uv)`, picks its mip level from the fragment's derivatives, so it works in
-   * the fragment stage only, and `sampleXDirect(uv)` reads mip 0 in either stage. Pixi uploads
+   * Each name gets a slot, which {@link BaseMaterial3DOptions#textures} fills, and four generated
+   * names in both languages, here for `'transmission'`:
+   * - `sampleTransmission(uv)`: a sample whose mip level comes from the fragment's derivatives, so
+   *   fragment stage only
+   * - `sampleTransmissionDirect(uv)`: a sample of mip 0, in either stage
+   * - `sampleTransmissionGrad(uv, ddx, ddy)`: a sample whose mip level comes from the UV
+   *   derivatives you pass, in either stage. Inside an `if` that differs from pixel to pixel,
+   *   `sampleTransmission` can pick the wrong mip; take `dpdx(uv)` and `dpdy(uv)` (`dFdx` and
+   *   `dFdy` in GLSL) before the `if` and sample with this inside it
+   * - `transmissionUV`: in the fragment stage, the mesh UV to sample the texture at, from the set it's
+   *   paired with (see {@link TextureWithUvSet})
+   *
+   * Don't declare `transmissionUV` yourself, or the shader fails to compile; a pass's shader with a
+   * template of its own has it only when one of its bits declares `vUV` in `interStage`. Pixi uploads
    * images with their alpha premultiplied by default, so divide a sample's `rgb` by its `a`, as in
    * `c.rgb / max(c.a, 0.001)`, to read the colour the image stores.
+   *
+   * A `'texture_2d_array<f32>'` slot takes only a 2D array texture, such as one whose source has
+   * `arrayLayerCount: 4`. Its sample functions take the layer as an `i32` (`int` in GLSL) after `uv`,
+   * as in `sampleMyLayers(uv, layer)`. A one-layer array needs `viewDimension: '2d-array'` on its
+   * source.
    * @example
    * ```ts
    * const myBit: ShaderBit = {
    *   name: 'myFeature',
-   *   textures: ['myCustomMap'],
-   *   gpu: { fragment: { material: 'let color = sampleMyCustomMap(input.vUV);' } }
+   *   textures: ['myCustomMap', { name: 'myLayers', type: 'texture_2d_array<f32>' }],
+   *   gpu: { fragment: { material: 'let color = sampleMyCustomMap(myCustomMapUV) * sampleMyLayers(myLayersUV, 2);' } }
    * }
    * ```
    */
-  textures?: string[];
+  textures?: (
+    | string
+    | {
+        /** The slot's camelCase name */
+        name: string;
+        /** The WGSL type of the slot's texture */
+        type: 'texture_2d<f32>' | 'texture_2d_array<f32>';
+      }
+  )[];
   /**
    * Other bits this bit needs in the shader, such as one that declares a helper function it calls
    *
    * The compiler adds each required bit once, just ahead of the first bit that requires it, so two
    * bits can share a helper without declaring it twice. A material need not list them.
    *
-   * A required bit should hold only shader code, such as helpers and constants: one the material
-   * doesn't list can't add texture slots, `material` fields or `instance` fields. Declare those on
-   * a listed bit, and list it ahead of any bit that requires it.
+   * A material lays out a required bit's texture slots and `material` fields with its own, so a
+   * bit can require the one that declares the texture it samples. A required bit's `instance`
+   * fields are not read: declare those on a listed bit.
    * @example
    * ```ts
    * const luminanceBit: ShaderBit = {
@@ -358,6 +410,15 @@ export type ShaderBit<
    * ```
    */
   requires?: ShaderBit[];
+  /**
+   * What this bit does to the mesh, `'color'` when left out
+   *
+   * A bit that does more than one job takes the earliest level it is needed at, and is kept or
+   * dropped whole: one that moves vertices and also tints them is `'shape'`. A pass at a lower
+   * level drops the material's colour bits, so a bit with a level can use the template's locals
+   * only, unless it requires the bit that declares the local.
+   */
+  level?: ShaderBitLevel;
   /**
    * The WGSL code for WebGPU; {@link ShaderBitTemplate} says which slot each key fills
    *
@@ -387,4 +448,9 @@ export type ShaderBit<
   _identityChecked?: boolean;
   /** @internal */
   _contentSnapshot?: string;
+  /**
+   * `firstBitReadingMaterial`'s cached answer, `requires` included
+   * @internal
+   */
+  _readsMaterial?: boolean;
 };

@@ -53,8 +53,7 @@ export interface SampleRow {
  * constructor option
  */
 export function createSampleRow({ material, specular, parent }: SampleRowOptions): SampleRow {
-  // One geometry and the same option groups, so the five share a shader and draw back to back: one draw on WebGL, one a
-  // sphere on WebGPU.
+  // One geometry and the same option groups, so the five share a shader and draw back to back: one draw a sphere.
   const sphere = new SphereGeometry({ radius: SAMPLE_RADIUS, widthSegments: 48, heightSegments: 24 });
   const { baseColor, metallic, roughness } = material;
   const { factor, color } = specular;

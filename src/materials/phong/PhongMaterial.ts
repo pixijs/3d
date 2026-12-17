@@ -2,6 +2,8 @@ import { Color } from 'pixi.js';
 import type { ColorSource, Texture, TextureDestroyOptions, TypeOrBool } from 'pixi.js';
 
 import { alphaMaskBit } from '../../core/shader/bits/alphaMaskBit';
+import { baseAlphaBit } from '../../core/shader/bits/baseAlphaBit';
+import { baseColorTextureBit } from '../../core/shader/bits/baseColorTextureBit';
 import { emissiveBit } from '../../core/shader/bits/emissiveBit';
 import { uvTransformBit } from '../../core/shader/bits/uvTransformBit';
 import type { ShaderBit } from '../../core/shader/ShaderBit';
@@ -9,7 +11,7 @@ import { ShaderDescriptor } from '../../core/shader/ShaderDescriptor';
 import { NORMAL_MAP } from '../../core/textures/DefaultTextures';
 import type { View3D } from '../../scene/View3D';
 import { BaseMaterial3D, writeLinearRgb } from '../BaseMaterial3D';
-import type { BaseMaterial3DOptions } from '../BaseMaterial3D';
+import type { BaseMaterial3DOptions, TextureInput } from '../BaseMaterial3D';
 import { readFeatureProps } from '../utils/createFeaturePropsClass';
 import type { MaterialData } from '../utils/createMaterialDataClass';
 import type { MaterialTextures } from '../utils/createMaterialTexturesClass';
@@ -69,7 +71,7 @@ export interface PhongMaterialOptions extends Omit<BaseMaterial3DOptions, 'descr
    * const tiles = new PhongMaterial({ baseColorTexture: tilesTexture, specularTexture: groutMask });
    * ```
    */
-  specularTexture?: Texture;
+  specularTexture?: TextureInput;
   /**
    * Tangent-space normal map with green pointing up the image, as glTF and OpenGL use
    *
@@ -80,7 +82,7 @@ export interface PhongMaterialOptions extends Omit<BaseMaterial3DOptions, 'descr
    * const stone = new PhongMaterial({ baseColorTexture: stoneTexture, normalTexture: stoneNormals });
    * ```
    */
-  normalTexture?: Texture;
+  normalTexture?: TextureInput;
   /**
    * Strength of the normal map's bumps; no effect without a map
    * @default 1
@@ -220,7 +222,7 @@ export class PhongMaterial extends BaseMaterial3D<PhongData, PhongMaterialTextur
 
     super(options);
 
-    const textures: Record<string, Texture | undefined> = {
+    const textures: Record<string, TextureInput | undefined> = {
       baseColor: options.baseColorTexture,
       normal: normalTexture ?? NORMAL_MAP,
       ...options.textures,
@@ -234,7 +236,10 @@ export class PhongMaterial extends BaseMaterial3D<PhongData, PhongMaterialTextur
       this._featureBits.push(emissiveBit);
     }
 
-    this._deriveLayoutFromBits([phongMaterialBit, uvTransformBit, ...this._featureBits, ...this.extraBits], textures);
+    this._deriveLayoutFromBits(
+      [uvTransformBit, baseColorTextureBit, baseAlphaBit, phongMaterialBit, ...this._featureBits, ...this.extraBits],
+      textures,
+    );
 
     this.shininess = options.shininess ?? 30;
     this.specularStrength = options.specularStrength ?? 1;
@@ -265,7 +270,7 @@ export class PhongMaterial extends BaseMaterial3D<PhongData, PhongMaterialTextur
     let descriptor = this._descriptorByEnvKey[envBit.name];
     if (descriptor) return descriptor;
 
-    const bits: ShaderBit[] = [phongMaterialBit, envBit, uvTransformBit];
+    const bits: ShaderBit[] = [uvTransformBit, baseColorTextureBit, baseAlphaBit, phongMaterialBit, envBit];
     for (let i = 0; i < this._featureBits.length; i++) bits.push(this._featureBits[i]);
     for (let i = 0; i < this.extraBits.length; i++) bits.push(this.extraBits[i]);
     bits.push(phongLightingBit);
@@ -282,7 +287,7 @@ export class PhongMaterial extends BaseMaterial3D<PhongData, PhongMaterialTextur
    * @advanced
    */
   protected override _toOptions(): PhongMaterialOptions {
-    const { emissive, textures } = this;
+    const { emissive } = this;
 
     return {
       ...super._toOptions(),
@@ -290,8 +295,8 @@ export class PhongMaterial extends BaseMaterial3D<PhongData, PhongMaterialTextur
       shininess: this.shininess,
       specularStrength: this.specularStrength,
       normalScale: this.normalScale,
-      specularTexture: textures.specular,
-      normalTexture: textures.normal,
+      specularTexture: this._textureInput('specular'),
+      normalTexture: this._textureInput('normal'),
       emissive: emissive && readFeatureProps(emissive),
     };
   }

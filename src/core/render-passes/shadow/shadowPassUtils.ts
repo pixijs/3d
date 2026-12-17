@@ -4,7 +4,6 @@ import type { Matrix4 } from '../../../math/matrix/Matrix4';
 import type { Light } from '../../../scene/lights/Light';
 import type { SpotLight } from '../../../scene/lights/SpotLight';
 import type { CameraData } from '../../CameraData';
-import type { ShadowDataGpu } from '../../gpu/ShadowRenderPassGpu';
 import { MAX_CASCADES } from './csmUtils';
 
 const MAX_SHADOW_LIGHTS = 4;
@@ -40,7 +39,9 @@ export const SHADOW_QUALITY_SIZE: Record<ShadowQuality, number> = {
  * How soft shadow edges are
  *
  * A wider filter softens the edges and costs more texture reads per shadowed pixel:
- * - `'hard'`: one read; the crispest, cheapest edge, and the friendliest to mobile.
+ * - `'hard'`: one read; the crispest, cheapest edge, and the friendliest to mobile. With
+ *   {@link LightShadow.cascades | cascades}, a shadow's edge turns more jagged at the line where
+ *   one cascade ends and the next begins.
  * - `'pcf'`: four reads; smooth edges at low cost. The default.
  * - `'pcf-high'`: nine reads; the widest, softest edge, for higher-end devices.
  *
@@ -60,8 +61,12 @@ export type ShadowFilter = 'hard' | 'pcf' | 'pcf-high';
  * @internal
  */
 export interface CascadeSlot {
+  /** From the counter `ShadedRenderPass.uid` uses, so no pass and cascade share a `PipeDrawOptions.passUid` */
+  readonly uid: number;
   cameraData: CameraData;
   bias: number;
+  /** Multiplies `shadow.bias`; set with the matrices, so a cascade that skips frames keeps the scale that fits them */
+  biasScale: number;
   normalBias: number;
   mapSize: number;
   /**
@@ -81,20 +86,6 @@ export interface CascadeSlot {
  */
 export function castsShadowThisFrame(light: Light): boolean {
   return !!(light.castShadow && light._gpuShadowData && light._worldVisible && light._shadowDataIndex >= 0);
-}
-
-/**
- * Frees a light's cascade camera buffers, which pixi's GC skips on WebGPU, and pools its cull results;
- * `Light._releaseShadowState` drops the data after, so no result goes back to the pool twice
- * @internal
- */
-export function releaseShadowCascades(data: ShadowDataGpu): void {
-  const cascades = data.cascades;
-  if (cascades) {
-    for (let i = 0; i < cascades.length; i++) cascades[i]?.cameraData.destroy();
-  }
-
-  data.cullResults?.release();
 }
 
 /**
@@ -157,6 +148,9 @@ export function createShadowRenderTarget(quality: ShadowQuality, layers: number)
 /**
  * A spot light's shadow view and projection: twice its cone angle wide, from 1 world unit to its
  * `range`, or 1000 without one (issue #473)
+ *
+ * `shadowBitGpu.ts` and `shadowBitGl.ts` divide the bias by `w`, which makes it a fraction of the
+ * surface's distance only while near is 1.
  * @internal
  */
 export function updateSpotShadowMatrices(

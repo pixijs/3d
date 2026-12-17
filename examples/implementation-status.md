@@ -18,7 +18,7 @@ Each has a README and a reference image, and the visual test checks it on WebGPU
 | [instancing_lod](instancing_lod/README.md)                         | Application-level geometry choice, hysteresis, triangle and switch counts           |
 | [materials_video](materials_video/README.md)                       | One decoded video source shared by materials, playback and release/reload           |
 | [shaders_projected-textures](shaders_projected-textures/README.md) | One world-space texture crossing independent meshes, compared with mesh UVs         |
-| [post_depth-of-field](post_depth-of-field/README.md)               | Camera-depth mip blur, click-to-focus and a diagnostic focus mask                   |
+| [post_depth-of-field](post_depth-of-field/README.md)               | `DepthOfFieldEffect`, tap-to-focus, its quality and its focus zones                 |
 | [interaction_decals](interaction_decals/README.md)                 | Marks stamped where the pointer hits a surface, from a pool of planes reused        |
 
 The transmission-map lesson first failed because its renderer setup left out the documented WebGL back buffer; with
@@ -42,11 +42,11 @@ gallery.
 | animation_procedural-skeleton | WebGPU: pixi's vertex layout cache keys on attribute locations alone, so two shaders share the wrong layout |
 | shaders_refraction            | The pass-bit registry doesn't seed `blendedRefraction`, so a material that joins it gets the wrong bit      |
 | materials_procedural-textures | `FullscreenPass` can't read an imported persistent texture: `RenderGraph._inputClamp` throws                |
-| post_scene-transitions        | A `View3D` with no meshes never runs its render graph, and it hits the same imported-texture throw          |
+| post_scene-transitions        | It reads an imported persistent texture too, so `RenderGraph._inputClamp` throws as above                   |
 | sprites_lit-sprites           | Shadows ignore `alphaMode: 'mask'`: the masked wordmark cutouts cast solid quads                            |
 
 No dummy geometry, copied engine internals, alternate vertex layout or reduced-scope stand-in was used to hide a
 blocker. Resume one once its engine fix lands: bring its folder back, turn its repro into an `index.ts` if it has
 none, and give it a README and a reference image if it lacks them.
 
-Multiple UV sets and per-texture filtering parity are left out: the coverage review found them to be engine work.
+Per-texture filtering parity is left out: the coverage review found it to be engine work.

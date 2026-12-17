@@ -1,12 +1,21 @@
+import { Matrix4 } from '../../../../math/matrix/Matrix4';
+import { Quaternion } from '../../../../math/rotation/Quaternion';
+import { Vector3 } from '../../../../math/vector/Vector3';
 import type { Scene3DDescriptor, Scene3DNode } from '../../../Scene3DDescriptor';
 import type { GltfFormat } from '../GltfFormat';
+import { getBufferAsFloat32 } from '../utils/getBuffer';
+
+const _matrix = new Matrix4();
+const _position = new Vector3();
+const _quaternion = new Quaternion();
+const _scale = new Vector3();
 
 /**
  * Gives a primitive with no material the index after the file's materials, where
  * `processMaterials` adds the default one
  * @internal
  */
-export function processNodes(gltfRaw: GltfFormat, descriptor: Scene3DDescriptor): void {
+export function processNodes(gltfRaw: GltfFormat, buffers: ArrayBuffer[], descriptor: Scene3DDescriptor): void {
   if (!gltfRaw.nodes) return;
 
   descriptor.nodes = gltfRaw.nodes.map((nodeRaw, index) => {
@@ -63,6 +72,11 @@ export function processNodes(gltfRaw: GltfFormat, descriptor: Scene3DDescriptor)
       if (nodeRaw.extensions.KHR_node_visibility?.visible === false) {
         node.visible = false;
       }
+
+      const instancing = nodeRaw.extensions.EXT_mesh_gpu_instancing;
+      if (instancing && nodeRaw.mesh !== undefined && nodeRaw.skin === undefined) {
+        node.instances = readInstances(gltfRaw, buffers, instancing.attributes);
+      }
     }
 
     if (nodeRaw.skin !== undefined) {
@@ -71,6 +85,34 @@ export function processNodes(gltfRaw: GltfFormat, descriptor: Scene3DDescriptor)
 
     return node;
   });
+}
+
+function readInstances(
+  gltfRaw: GltfFormat,
+  buffers: ArrayBuffer[],
+  { TRANSLATION, ROTATION, SCALE }: GltfFormat.EXTMeshGpuInstancing['attributes'],
+): Float32Array {
+  const read = (accessor?: number) =>
+    accessor === undefined ? undefined : getBufferAsFloat32(gltfRaw, buffers, accessor);
+  const translation = read(TRANSLATION);
+  const rotation = read(ROTATION);
+  const scale = read(SCALE);
+  const count = gltfRaw.accessors![(TRANSLATION ?? ROTATION ?? SCALE)!].count;
+  const matrices = new Float32Array(count * 16);
+
+  _position.set(0);
+  _quaternion.identity();
+  _scale.set(1);
+
+  for (let i = 0; i < count; i++) {
+    if (translation) _position.fromArray(translation, i * 3);
+    if (rotation) _quaternion.fromArray(rotation, i * 4);
+    if (scale) _scale.fromArray(scale, i * 3);
+
+    matrices.set(_matrix.compose(_position, _quaternion, _scale).elements, i * 16);
+  }
+
+  return matrices;
 }
 
 function decomposeMatrix(

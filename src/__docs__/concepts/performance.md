@@ -34,7 +34,7 @@ for (let i = 0; i < 100; i++) {
 }
 ```
 
-On WebGL, a change of material never splits meshes that have all three in common. On WebGPU, each material among them takes its own call, so four materials cost four calls. They draw as one call again only once there are many materials. So share one material between meshes that look the same. To give each slot of a {@link BatchedMesh3D} its own colour in one call, give one material [a value per slot](../../scene/__docs__/batched-mesh.md#instance-data).
+Each material among meshes that have all three in common takes its own call, so four materials cost four calls. They draw as one call again only once there are many materials. So share one material between meshes that look the same. To give each slot of a {@link BatchedMesh3D} its own colour in one call, give one material [a value per slot](../../scene/__docs__/batched-mesh.md#instance-data).
 
 Blended meshes, the ones with `alphaMode: 'blend'`, draw back to front by their distance from the camera, so only meshes next to each other in that order can share a draw.
 

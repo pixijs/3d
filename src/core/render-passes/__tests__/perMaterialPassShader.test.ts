@@ -23,7 +23,11 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       });
 
       try {
-        const view3d = new View3D({ width: SIZE, height: SIZE, passes: [new MeshPass({ name: 'xray' })] });
+        const view3d = new View3D({
+          width: SIZE,
+          height: SIZE,
+          passes: [new MeshPass({ name: 'xray', level: 'shape' })],
+        });
         view3d.camera.position.set(0, 0, 10);
         app.stage.addChild(view3d);
 
@@ -42,7 +46,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
 
         expect(() => app.render()).not.toThrow();
 
-        const list = view3d._sceneBatch.drawLists[passBitRegistry.getOrAllocate('xray')];
+        const list = view3d._meshPipe.sceneBatch.drawLists[passBitRegistry.getOrAllocate('xray')];
         expect(list.commandList.count, "one geometry and one shader: the materials don't split the draw").toBe(1);
         expect(list.drawData.drawCalls[1]).toBe(MATERIALS);
         expect(

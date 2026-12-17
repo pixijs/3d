@@ -1,6 +1,5 @@
 import { definedProps } from 'pixi.js';
 
-import type { Mesh3DData, MeshPassCache } from '../core/batcher/Mesh3DData';
 import { passBitRegistry } from '../core/render-passes/passBitRegistry';
 import { RenderPassBit } from '../core/render-passes/RenderPass';
 import type { HitVolume3D } from '../events/HitResult3D';
@@ -8,6 +7,8 @@ import { resolveHitVolume } from '../events/resolveHitVolume';
 import { Geometry3D } from '../geometry/Geometry3D';
 import { BaseMaterial3D } from '../materials/BaseMaterial3D';
 import { Sphere } from '../math/shapes/Sphere';
+import type { Mesh3DBatch } from '../pipes/mesh/batch/Mesh3DBatch';
+import type { Mesh3DData, MeshPassCache } from '../pipes/mesh/batch/Mesh3DData';
 import type { Destroy3DOptions } from '../utils/Destroy3DOptions';
 import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
 import type { Container3DOptions } from './Container3D';
@@ -125,6 +126,22 @@ export interface Mesh3DOptions extends Container3DOptions {
    * ```
    */
   billboardMode?: BillboardMode;
+  /**
+   * The {@link DrawPipe#id | id} of the view's pipe that draws the mesh; see {@link Container3D#renderPipeId}
+   * @default 'mesh'
+   * @advanced
+   */
+  renderPipeId?: string | null;
+  /**
+   * Bit mask {@link View3D#raycastAll} matches against; see {@link Mesh3D#layers}
+   * @default 1
+   * @example
+   * ```ts
+   * const GIZMO = 1 << 1;
+   * const arrow = new Mesh3D({ geometry, material, layers: GIZMO });
+   * ```
+   */
+  layers?: number;
 }
 
 /**
@@ -211,6 +228,25 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    */
   public receiveShadow: boolean;
 
+  /**
+   * Bit mask that {@link View3D#raycastAll} matches against its `layers` option, to test only some
+   * meshes
+   *
+   * A mesh is tested when the two share a bit; each of the 32 bits is a layer. A parent mesh's mask
+   * doesn't pass to its children. Drawing, pointer events and {@link View3D#raycast} ignore it.
+   * @example
+   * ```ts
+   * const GIZMO = 1 << 1;
+   * gizmo.traverse((node) => {
+   *   if (node instanceof Mesh3D) node.layers = GIZMO;
+   * });
+   *
+   * const count = view3d.raycastAll(ray, hits, { layers: GIZMO }); // only the gizmo's meshes
+   * ```
+   * @default 1
+   */
+  public layers = 1;
+
   /** @internal */
   public _morph?: Morph;
 
@@ -238,18 +274,10 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    */
   public _batchDirty = true;
 
-  /**
-   * Whether the mesh is in its view's update queue
-   * @internal
-   */
-  public didRenderableUpdate = false;
-
   /** @internal */
-  // unused-internal-disable-next-line -- `Geometry3D._meshes` reads and writes it through its UnstableList index key
   public _geometryMeshIndex = -1;
 
   /** @internal */
-  // unused-internal-disable-next-line -- `BaseMaterial3D._meshes` reads and writes it through its UnstableList index key
   public _materialMeshIndex = -1;
 
   /** @internal */
@@ -271,6 +299,32 @@ export class Mesh3D extends Container3D implements Mesh3DData {
   public _allMeshIndex = -1;
 
   /**
+   * Its view's scene batch, which holds its store row; the mesh pipe sets it on attach and clears it on detach, so
+   * it is `null` for a mesh another pipe holds
+   * @internal
+   */
+  public _sceneBatch: Mesh3DBatch | null = null;
+
+  /**
+   * The mesh pipe's update queue, set on attach and cleared on detach; `null` while another pipe, or none, holds it
+   * @internal
+   */
+  public _updateQueue: { list: Mesh3D[]; index: number } | null = null;
+
+  /**
+   * Whether the mesh is in the mesh pipe's update queue
+   * @internal
+   */
+  public didRenderableUpdate = false;
+
+  /**
+   * Whether the mesh pipe's update rewrites this mesh's whole store row; a move or a visibility flip
+   * doesn't need it, since the transform pass writes those lanes
+   * @internal
+   */
+  public _storeDirty = false;
+
+  /**
    * Creates a new `Mesh3D`; add it under {@link View3D.root | view.root} to draw it
    * @example
    * ```ts
@@ -289,6 +343,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
       receiveShadow,
       billboardMode,
       weights,
+      layers,
       hitVolume,
       width,
       height,
@@ -300,7 +355,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
       ...definedProps(options),
     };
 
-    super({ label: 'Mesh3D', ...rest });
+    super({ label: 'Mesh3D', renderPipeId: 'mesh', ...rest });
 
     this._geometry = geometry;
     this._material = material;
@@ -309,6 +364,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     if (castShadow) this._enabledPassBits = RenderPassBit.SHADOW;
     this.receiveShadow = receiveShadow!;
     this._billboardMode = billboardMode!;
+    if (layers !== undefined) this.layers = layers;
     if (geometry.morphTargetCount > 0) {
       this._morph = new Morph(weights ?? new Float32Array(geometry.morphTargetCount));
     }
@@ -363,9 +419,9 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    */
   set geometry(value: Geometry3D) {
     if (this._geometry === value) return;
-    if (this._view3d) {
-      this._geometry._meshes.remove(this);
-      value._meshes.add(this);
+    if (this._geometryMeshIndex !== -1) {
+      this._geometry._meshUsers.remove(this);
+      value._meshUsers.add(this);
     }
     this._geometry = value;
     this._markBatchDirty();
@@ -386,10 +442,10 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     const morph = count > 0 ? new Morph(new Float32Array(count)) : undefined;
     this._morph = morph;
 
-    const view = this._view3d;
-    if (!view) return;
-    if (old && !morph) view._morphedMeshes.remove(this);
-    else if (!old && morph) view._morphedMeshes.add(this);
+    if (!this._sceneBatch) return;
+    const morphedMeshes = this._view3d!._meshPipe.morphedMeshes;
+    if (old && !morph) morphedMeshes.remove(this);
+    else if (!old && morph) morphedMeshes.add(this);
   }
 
   /** @internal */
@@ -419,19 +475,30 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    */
   set material(value: BaseMaterial3D) {
     if (this._material === value) return;
-    if (this._view3d) {
-      this._material._meshes.remove(this);
-      value._meshes.add(this);
+    if (this._materialMeshIndex !== -1) {
+      this._material._meshUsers.remove(this);
+      value._meshUsers.add(this);
     }
     this._material = value;
     this._markBatchDirty();
-    this._markStoreDirty();
+    if (this._storeIndex < 0) this._markStoreDirty();
     this._lastDescriptorDirtyId = -1;
     this._updatePlaceholderMask();
   }
 
   private _updatePlaceholderMask(): void {
     this._placeholderMask = this._geometry === Geometry3D.EMPTY || this._material === BaseMaterial3D.EMPTY ? 0 : ~0;
+  }
+
+  /**
+   * Puts the mesh in the mesh pipe's update queue for the next render, once
+   * @internal
+   */
+  public _queueMeshUpdate(): void {
+    const queue = this._updateQueue;
+    if (this.didRenderableUpdate || !queue) return;
+    this.didRenderableUpdate = true;
+    queue.list[queue.index++] = this;
   }
 
   /** @internal */
@@ -444,13 +511,6 @@ export class Mesh3D extends Container3D implements Mesh3DData {
   public _markStoreDirty(): void {
     this._storeDirty = true;
     this._queueMeshUpdate();
-  }
-
-  /** @internal */
-  public _queueMeshUpdate(): void {
-    if (this.didRenderableUpdate || !this._view3d) return;
-    this.didRenderableUpdate = true;
-    this._view3d._onRenderableUpdate(this);
   }
 
   /**
@@ -530,9 +590,10 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    *
    * Local `+Z` turns to face the viewer, so author a card facing `+Z`; any material works, lit or
    * unlit. A solid mesh keeps its depth and the scale along each axis as it turns, but loses the
-   * shear of a non-uniformly scaled parent under a rotation. Its shadow and its culling use the
-   * unturned mesh, so geometry off-centre from its origin can be culled while on screen, and meshes
-   * with different modes don't share a draw.
+   * shear of a non-uniformly scaled parent under a rotation. Its culling uses the unturned mesh, so
+   * geometry off-centre from its origin can be culled while on screen; a spherical one's shadow
+   * faces the light and a cylindrical one's turns about its up axis toward it, and meshes with
+   * different modes don't share a draw.
    * @example
    * ```ts
    * card.billboardMode = 'cylindrical';
@@ -616,6 +677,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    * ```
    */
   public invalidate(): void {
+    for (const bit in this._passCache) this._passCache[bit].markStale();
     this._markBatchDirty();
   }
 
@@ -646,6 +708,8 @@ export class Mesh3D extends Container3D implements Mesh3DData {
 
   /** @internal */
   public override _storeWorldTransform(): void {
+    const batch = this._sceneBatch;
+    if (!batch) return;
     const index = this._storeIndex;
 
     if (index < 0) {
@@ -654,7 +718,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
       return;
     }
 
-    const store = this._view3d!._sceneBatch.storeBuffer;
+    const store = batch.storeBuffer;
     const worldTransform = this.worldTransform;
     store.writeWorldTransform(index, worldTransform.elements64);
     if (store.writesSpheres) {
@@ -671,9 +735,9 @@ export class Mesh3D extends Container3D implements Mesh3DData {
 
   /** @internal */
   public override _storeWorldVisible(): void {
-    if (this._worldVisible === this._lastWorldVisible) return;
+    const batch = this._sceneBatch;
+    if (!batch || this._worldVisible === this._lastWorldVisible) return;
     this._lastWorldVisible = this._worldVisible;
-    const batch = this._view3d!._sceneBatch;
     if (this._storeIndex < 0) this._markStoreDirty();
     else batch.storeBuffer.writeVisibility(this._storeIndex, this._worldVisible);
     batch._visibilityDirtyId++;
@@ -701,8 +765,8 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     this._passCache = Object.create(null);
     this._storeIndex = -1;
     this._allMeshIndex = -1;
-    this._geometry._meshes.remove(this);
-    this._material._meshes.remove(this);
+    this._geometry._meshUsers.remove(this);
+    this._material._meshUsers.remove(this);
     this._skinnedMeshIndex = -1;
     this._morphedMeshIndex = -1;
 
