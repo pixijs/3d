@@ -18,12 +18,7 @@ const fill = (r: number, g: number, b: number): EffectFragment => ({
   gl: /* glsl */ `vec4 effect(vec2 uv) { return vec4(${r}.0, ${g}.0, ${b}.0, 1.0); }`,
 });
 
-/**
- * Red from the second read, green from the third, blue from the first: each read lands on its own
- * channel. Each channel subtracts another channel of the same read, so a slot left on a white or
- * a wrong texture reads 0, never 255.
- */
-const combine: EffectFragment = {
+const eachReadOnItsOwnChannel: EffectFragment = {
   gpu: /* wgsl */ `fn effect(uv: vec2<f32>) -> vec4<f32> {
   let a = sampleColor(uv);
   let b = sampleColor2(uv);
@@ -51,7 +46,7 @@ class ThreeReads extends PostEffect {
       new FullscreenPass({
         renderer,
         label: 'combine',
-        fragment: combine,
+        fragment: eachReadOnItsOwnChannel,
         reads: { color: first, color2: second, color3: third },
         writes: io.output,
       }),
@@ -68,15 +63,20 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       });
       try {
         const view3d = new View3D({ width: SIZE, height: SIZE, passes: [new ThreeReads()] });
-        /** A view with no mesh draws nothing, its effects included; a black one shows a skipped chain as black */
-        const backdrop = new Mesh3D({ geometry: new PlaneGeometry(), material: new FlatMaterial({ baseColor: 0 }) });
-        view3d.root.addChild(backdrop);
+        const blackPlaneSoTheViewDraws = new Mesh3D({
+          geometry: new PlaneGeometry(),
+          material: new FlatMaterial({ baseColor: 0 }),
+        });
+        view3d.root.addChild(blackPlaneSoTheViewDraws);
         app.stage.addChild(view3d);
         app.render();
         const { pixels, width } = app.renderer.extract.pixels(view3d);
         const at = ((SIZE / 2) * width + SIZE / 2) * 4;
 
-        expect([...pixels.subarray(at, at + 3)]).toEqual([255, 255, 255]);
+        expect(
+          [...pixels.subarray(at, at + 3)],
+          'red from sampleColor2, green from sampleColor3, blue from sampleColor; a slot left white or bound to the wrong input reads 0',
+        ).toEqual([255, 255, 255]);
 
         view3d.destroy({ children: true });
       } finally {
