@@ -20,6 +20,7 @@ export const fxhBit: ShaderBit = {
       uFxTexel: 'vec4<f32>',
       uFxInputClamp: 'vec4<f32>',
       uFxInput2Clamp: 'vec4<f32>',
+      uFxInput3Clamp: 'vec4<f32>',
     },
   },
   gpu: {
@@ -126,6 +127,34 @@ fn sampleColor2(uv: vec2<f32>) -> vec4<f32> {
     header: /* glsl */ `
 vec4 sampleColor2(vec2 uv) {
   return textureLod(uTexture2, fxInputUv(uv, uFxInput2Clamp), 0.0);
+}
+`,
+  },
+};
+
+/**
+ * Clamps with its own rect, like the second input
+ * @internal
+ */
+export const color3ReadBit: ShaderBit = {
+  name: 'effectColor3Read',
+  bindings: {
+    fx: {
+      uTexture3: 'texture_2d<f32>',
+      uTexture3Sampler: 'sampler',
+    },
+  },
+  gpu: {
+    header: /* wgsl */ `
+fn sampleColor3(uv: vec2<f32>) -> vec4<f32> {
+  return textureSampleLevel(uTexture3, uTexture3Sampler, fxInputUv(uv, fxh.uFxInput3Clamp), 0.0);
+}
+`,
+  },
+  gl: {
+    header: /* glsl */ `
+vec4 sampleColor3(vec2 uv) {
+  return textureLod(uTexture3, fxInputUv(uv, uFxInput3Clamp), 0.0);
 }
 `,
   },
