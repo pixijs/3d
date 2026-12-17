@@ -1,10 +1,11 @@
 import { Rectangle } from 'pixi.js';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { updateCameraProjectionForView } from '~/core/prepareCamera';
 import type { RaycastHit3D } from '~/events/HitResult3D';
 import { raycastMeshes } from '~/events/raycastMeshes';
 import { Geometry3D } from '~/geometry/Geometry3D';
+import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
 import { Box } from '~/math/shapes/Box';
@@ -129,7 +130,7 @@ describe('View3D.raycastAll', () => {
     expect(hits[0].distance).toBeCloseTo(1, 5);
   });
 
-  test('measures distance in world units and localPoint in the mesh own units, on a scaled mesh', () => {
+  test("on a scaled mesh, distance and maxDistance are in world units, and localPoint in the mesh's own units", () => {
     const cube = makeCube();
     cube.scale.set(2);
     const view3d = makeView(cube);
@@ -140,21 +141,25 @@ describe('View3D.raycastAll', () => {
     expect(hits[0].distance).toBeCloseTo(8, 5);
     expect(hits[1].distance).toBeCloseTo(12, 5);
     expect(hits[0].localPoint.z).toBeCloseTo(1, 5);
+    expect(view3d.raycastAll(forwardRay(), hits, { maxDistance: 10 }), 'the exit, 12 away, is past the limit').toBe(1);
   });
 
-  test('turns the normal into world space', () => {
+  test('the normal stays perpendicular to the surface on a mesh its parent stretches unevenly', () => {
+    const stretched = new Container3D();
+    stretched.scale.set(3, 1, 1);
     const cube = makeCube();
-    cube.angle.y = 90;
-    const view3d = makeView(cube);
+    cube.angle.y = 45;
+    stretched.addChild(cube);
+    const view3d = makeView(stretched);
 
     const hits: RaycastHit3D[] = [];
-    view3d.raycastAll(forwardRay(), hits);
-
-    expect(Math.abs(hits[0].normal.z), "the cube's x faces, turned to face along z").toBeCloseTo(1, 5);
-    expect(hits[0].normal.magnitude()).toBeCloseTo(1, 5);
+    expect(view3d.raycastAll(forwardRay(), hits)).toBe(2);
+    for (const hit of hits) {
+      expect(hit.normal.distanceTo(worldWindingNormal(hit)), `hit at ${hit.distance}`).toBeCloseTo(0, 5);
+    }
   });
 
-  test('the normal follows the hit triangle winding in world space, on a mirrored mesh too', () => {
+  test("the normal follows the hit triangle's winding in world space, on a mirrored mesh too", () => {
     const plain = makeCube();
     const mirrored = makeCube();
     mirrored.z = -5;
@@ -223,7 +228,7 @@ describe('View3D.raycastAll', () => {
     expect(view3d.raycastAll(forwardRay(), hits, { maxDistance: 5 })).toBe(0);
   });
 
-  test('hidden meshes, and meshes under a hidden parent, neither hit nor block', () => {
+  test('hidden meshes, and meshes under a hidden parent, never hit', () => {
     const hidden = makeCube();
     hidden.visible = false;
     const group = new Container3D();
@@ -254,15 +259,27 @@ describe('View3D.raycastAll', () => {
     const geometry = new SphereGeometry({ radius: 1, widthSegments: 16, heightSegments: 12 });
     const ball = new Mesh3D({ geometry, material: new Material3D({}) });
     const view3d = makeView(ball);
+    const bvhRead = vi.spyOn(geometry, 'bvh', 'get');
 
     const hits: RaycastHit3D[] = [];
     const count = view3d.raycastAll(forwardRay(), hits);
 
-    expect(geometry.bvh).not.toBeNull();
+    expect(bvhRead).toHaveBeenCalled();
     expect(count).toBe(2);
     expect(hits[0].distance).toBeLessThan(hits[1].distance);
     expect(hits[0].distance).toBeCloseTo(10 - Math.sqrt(1 - 0.13), 1);
     expect(hits[0].triangleIndex).not.toBe(hits[1].triangleIndex);
+  });
+
+  test('reports the uv and triangle index at the hit on a mesh tested through its bvh', () => {
+    const geometry = new PlaneGeometry({ width: 2, height: 2, widthSegments: 8, heightSegments: 6 });
+    const view3d = makeView(new Mesh3D({ geometry, material: new Material3D({}) }));
+
+    const hits: RaycastHit3D[] = [];
+    expect(view3d.raycastAll(forwardRay(), hits)).toBe(1);
+    expect(hits[0].uv.x, "the plane's uv runs 0 to 1 across its width and height").toBeCloseTo(0.65, 5);
+    expect(hits[0].uv.y).toBeCloseTo(0.4, 5);
+    expect(hits[0].triangleIndex, 'the lower triangle of the cell in column 5, row 2').toBe(42);
   });
 
   test('reuses the hits in out, and leaves entries past the count alone', () => {
@@ -277,7 +294,7 @@ describe('View3D.raycastAll', () => {
 
     expect(view3d.raycastAll(forwardRay(), hits, { maxDistance: 12 })).toBe(2);
     expect(hits).toHaveLength(4);
-    expect(new Set(hits)).toEqual(new Set(first));
+    expect(new Set([...hits, ...first]).size, 'the same four objects').toBe(4);
   });
 
   test('the nearest-only walk returns the first of all the hits', () => {

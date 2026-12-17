@@ -225,8 +225,8 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    * Bit mask that {@link View3D#raycastAll} matches against its `layers` option, to test only some
    * meshes
    *
-   * A mesh is tested when the two share a bit. Each mesh has its own, starting at 1, and a parent's
-   * doesn't pass to its children. Up to 32 layers, one per bit. Drawing and pointer events ignore it.
+   * A mesh is tested when the two share a bit; each of the 32 bits is a layer. A parent mesh's mask
+   * doesn't pass to its children. Drawing, pointer events and {@link View3D#raycast} ignore it.
    * @example
    * ```ts
    * const GIZMO = 1 << 1;

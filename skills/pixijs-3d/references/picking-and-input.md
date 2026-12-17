@@ -133,17 +133,18 @@ Use `view3d.on(...)`, not `view3d.onpointerdown`: the View's `on*` handlers run 
 
 ### A ray from anywhere, every hit: ground height, click-through
 
-`view3d.raycast` casts only from the camera and finds only interactive nodes. `view3d.raycastAll(ray, hits, options?)` takes any world ray with a unit direction, tests the triangles of every visible mesh whatever its `eventMode`, writes every triangle it crosses into `hits`, nearest first, and returns how many. A closed mesh is hit going in and again coming out. `hits` grows and is never shortened, so pass the same array each time and read only the first `count`. Each hit's `node` is the mesh struck. The options narrow it: `layers` (matched against each mesh's `layers` bit mask, default 1; the option defaults to every bit), `filter(node)` and `maxDistance` (world units):
+`view3d.raycast` casts only from the camera and finds only interactive nodes and the meshes under them. `view3d.raycastAll(ray, hits, options?)` takes any world ray with a unit direction and tests the triangles of every visible mesh, whatever its `eventMode`. It writes every triangle it crosses into `hits`, nearest first, and returns how many. A closed mesh is hit going in and again coming out. `hits` grows and is never shortened, so pass the same array each time and read only the first `count`. Each hit's `node` is the mesh struck. The options narrow it: `layers` (matched against each mesh's `layers` bit mask, default 1; the option defaults to every bit), `filter(node)` and `maxDistance` (world units):
 
 ```ts
 const TERRAIN = 1 << 1;
 terrain.layers = TERRAIN;
 const down = new Ray(new Vector3(), new Vector3(0, -1, 0)); // world space, unit direction
 const hits: RaycastHit3D[] = [];
+const groundOnly = { layers: TERRAIN, maxDistance: 10 }; // made once, like hits, so the tick allocates nothing
 
 app.ticker.add(() => {
   down.origin.set(player.position.x, player.position.y + 2, player.position.z);
-  if (view3d.raycastAll(down, hits, { layers: TERRAIN, maxDistance: 10 }) > 0) player.position.y = hits[0].point.y;
+  if (view3d.raycastAll(down, hits, groundOnly) > 0) player.position.y = hits[0].point.y;
 });
 
 // Clicking the same spot again selects the next mesh back along the ray.
@@ -159,7 +160,7 @@ view3d.on('pointertap', (e) => {
 });
 ```
 
-`raycastAll` ignores `hitVolume`, tests triangles as stored, before skinning and morph targets, and never hits billboarded meshes (a `Sprite3D` by default) or `BatchedMesh3D` slots. For one mesh in its own space, cast at its `geometry.bvh`:
+`raycastAll` ignores `hitVolume`, tests triangles as stored, before skinning and morph targets, and never hits billboarded meshes (a `Sprite3D` by default), `ParticleContainer3D` particles or `BatchedMesh3D` slots. Like `hitVolume: 'geometry'`, it never hits a geometry with quantized or `interleave: true` positions. For one mesh in its own space, cast at its `geometry.bvh`:
 
 ```ts
 const localToWorld = terrain.getGlobalTransform(); // redo both matrices if the terrain moves

@@ -13,7 +13,7 @@ const LEAF_SIZE = 4;
  */
 const SAH_MIN_TRIANGLES = 128;
 const BINS = 16;
-/** `raycast` inlines its triangle test for speed, as does `intersectRayGeometry`; keep the two copies in step */
+/** `_walkRay` inlines its triangle test for speed, as does `intersectRayGeometry.ts`; keep the two copies in step */
 const EPSILON = 1e-7;
 /** Widens a box's exit distance by its rounding error, so a ray along the edge of a zero-thickness box still enters */
 const EXIT_SCALE = 1.0000000000000007;
@@ -211,9 +211,8 @@ export class TriangleBvh {
   }
 
   /**
-   * Adds every triangle the ray crosses before `maxDistance` to `hits`, as {@link TriangleBvh#raycast} would find
-   * them one at a time; {@link TriangleBvh#triangle}, {@link TriangleBvh#u} and {@link TriangleBvh#v} keep what the
-   * last raycast set
+   * Adds every triangle the ray crosses before `maxDistance` to `hits`, in no order, and leaves `triangle`, `u` and `v`
+   * as they were
    * @internal
    */
   public _raycastAll(ray: Ray, maxDistance: number, hits: RayTriangleHits): void {

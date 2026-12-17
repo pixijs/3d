@@ -109,7 +109,7 @@ describe('intersectRayGeometry', () => {
     expect(intersectRayGeometry(new Ray(new Vector3(0.5, 0.5, 5), new Vector3(0, 0, -1)), geom, hit)).toBe(-1);
   });
 
-  test('positions with a stride of 0 are packed, as the GPU reads them', () => {
+  test('positions with a stride of 0 are read as packed', () => {
     const geom = new Geometry3D({
       attributes: {
         aPosition: {

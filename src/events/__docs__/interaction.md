@@ -68,7 +68,7 @@ target.interactiveChildren = false;
 A pointer listener on a 3D node gets a {@link Pointer3DEvent}, PixiJS's own event object with three {@link Event3DFields} added:
 
 - {@link Event3DFields#hit3D | hit3D}: what the ray hit, as a {@link RaycastHit3D}, or `null` on a miss. Its `point` is in world space, the scene's own coordinates. A per-triangle hit also has the `normal`, the direction the surface faces, and `uv`, the texture coordinate under the pointer. Box and sphere hits report zeros for both. On a model whose texture coordinates are [quantized](../../assets/__docs__/compression.md#mesh-quantization), stored as integers, {@link RaycastHit3D#uv | uv} holds the hit's place in its triangle instead, so the painting below doesn't work there.
-- {@link Event3DFields#target3D | target3D}: the 3D node the event is about. That's usually the node the ray hit or, when that node is `'passive'`, its nearest interactive ancestor. Listening on a model, {@link RaycastHit3D#node | hit3D.node} tells you which of its meshes the ray hit.
+- {@link Event3DFields#target3D | target3D}: the 3D node the event is about. That's usually the node the ray hit or, when that node is `'passive'`, its nearest interactive ancestor. When you listen on a model, {@link RaycastHit3D#node | hit3D.node} is the mesh the ray hit.
 - {@link Event3DFields#currentTarget3D | currentTarget3D}: the node whose listeners are running now.
 
 With `uv`, painting on a mesh takes a few lines. Here the mesh shows a canvas as its texture, and each move with a button or finger down draws into it:
@@ -175,7 +175,7 @@ app.ticker.add(() => {
 
 On a hit, {@link RaycastHit3D#target | aim.target} is the node an event would go to, the same node as `target3D`. A raycast tests the same nodes that events do, so in a scene with nothing interactive it always misses.
 
-`raycast` always casts from the camera and stops at the nearest hit. {@link View3D#raycastAll | raycastAll} takes any ray in world space and tests the triangles of every visible mesh, whatever its `eventMode`. It writes every triangle the ray crosses into an array, nearest first, and returns how many, so a closed mesh appears twice: where the ray goes in and where it comes out. A level editor uses it to select the next object back each time you click the same spot:
+`raycast` always casts from the camera and stops at the nearest hit. {@link View3D#raycastAll | raycastAll} takes any ray in world space and tests the triangles of every visible mesh, whatever its `eventMode`. It skips {@link BatchedMesh3D} slots, {@link ParticleContainer3D | particles}, and any mesh whose `billboardMode` isn't `'none'`, such as a {@link Sprite3D}. Like a `'geometry'` [hit volume](#hit-volumes), it never hits a model with quantized positions. It writes every triangle the ray crosses into an array, nearest first, and returns how many. A closed mesh appears twice, where the ray goes in and where it comes out. A level editor uses it to select the next object back each time you click the same spot:
 
 ```ts
 const ray = new Ray();
@@ -192,7 +192,7 @@ view3d.on('pointertap', (e) => {
 });
 ```
 
-The array keeps its hits for the next call, so read only the first `count`. To skip some meshes, give them a {@link Mesh3D#layers | layers} bit and pass a `layers` mask; {@link Raycast3DOptions} also takes a filter and a maximum distance. For a ray against one mesh in its own space, use {@link TriangleBvh#raycast} on its {@link Geometry3D#bvh | geometry.bvh}, as [Querying a mesh's triangles](../../geometry/__docs__/geometry.md#querying-a-meshs-triangles) shows.
+`raycastAll` never shortens the array, so the entries past `count` are left from earlier calls. Read only the first `count`. To skip some meshes, put them on a {@link Mesh3D#layers | layers} bit of their own and leave that bit out of the `layers` option. {@link Raycast3DOptions} also takes a filter and a maximum distance. For a ray against one mesh in its own space, use {@link TriangleBvh#raycast} on its {@link Geometry3D#bvh | geometry.bvh}, as [Querying a mesh's triangles](../../geometry/__docs__/geometry.md#querying-a-meshs-triangles) shows.
 
 ## 2D content and the view
 

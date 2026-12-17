@@ -118,26 +118,26 @@ export interface IView3DEvents {
    * Casts a world-space ray through every visible mesh and writes each triangle it crosses into
    * `out`, nearest first, like three.js's `Raycaster.intersectObjects`
    *
-   * Unlike {@link View3D#raycast}, any ray works, not only one from the camera, and a mesh needs no
-   * `eventMode`: a ray down from a character's feet, an editor click that cycles through what is
-   * under the pointer, line of sight between two points.
+   * Unlike {@link View3D#raycast}, it takes any ray, not only one from the camera, and a mesh needs
+   * no `eventMode`. Use it for a ray down from a character's feet, an editor click that cycles
+   * through what is under the pointer, or line of sight between two points.
    * @remarks
-   * - Each triangle hit is a separate entry, so a ray through a closed mesh hits it on the way in
-   *   and again on the way out, and a ray through an edge two triangles share hits both. Back
-   *   faces hit too; `normal` follows the triangle's winding, so there it points along the ray. A
-   *   negative scale reverses the winding, and the normal with it.
+   * - Each triangle hit is a separate entry. A ray through a closed mesh hits it on the way in and
+   *   again on the way out, and a ray through an edge two triangles share hits both. Back faces hit
+   *   too, and since `normal` follows the triangle's winding, on a back face it points along the
+   *   ray. A negative scale reverses the winding, and the normal with it.
    * - `out` grows as needed and is never shortened. Read the first `count` entries; the rest are
    *   spare hits it reuses next call, so passing the same array every frame makes no garbage.
    * - Every hit has a `triangleIndex`, and `target` is the same as `node`, the mesh struck.
    * - It tests each mesh's triangles as stored, as a `'geometry'` {@link HitVolume3DInput | hit volume}
-   *   does: skinning and morph targets don't move them, and a geometry that hit volume can't test,
-   *   such as one with quantised positions, never hits. The mesh's own
-   *   {@link Container3D#hitVolume | hitVolume} is ignored.
-   * - Billboarded meshes never hit, which includes a {@link Sprite3D} at its default
-   *   {@link Mesh3D#billboardMode | billboardMode}, and nor do {@link BatchedMesh3D} slots or a mesh
-   *   scaled to 0 along an axis.
+   *   does. Skinning and morph targets don't move them, and a geometry that hit volume can't test,
+   *   such as one with quantised positions, never hits. It ignores the mesh's own
+   *   {@link Container3D#hitVolume | hitVolume}.
+   * - Billboarded meshes never hit, including a {@link Sprite3D} at its default
+   *   {@link Mesh3D#billboardMode | billboardMode}. Nor do {@link BatchedMesh3D} slots, the particles
+   *   of a {@link ParticleContainer3D}, or a mesh scaled to 0 along an axis.
    * - It uses the transforms and visibility from the last render, as {@link View3D#raycast} does.
-   *   Hidden meshes neither hit nor block what is behind them.
+   *   Hidden meshes, and meshes under a hidden node, never hit.
    * - A geometry of 64 triangles or more that isn't dynamic builds its {@link Geometry3D#bvh | bvh} the
    *   first time a ray reaches its bounding box; {@link Geometry3D#buildBvh | buildBvh} builds it sooner.
    * @param {Ray} ray - World-space ray with a unit-length direction, such as one from

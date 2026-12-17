@@ -1,6 +1,5 @@
 /**
- * Every triangle a ray crosses, in the order found: four numbers per hit, the distance, the triangle, then its u and
- * v weights; `push` grows it, so one list serves every ray
+ * Holds the hits in the order found, four numbers each in `data`: the distance, the triangle, then its u and v weights
  * @internal
  */
 export class RayTriangleHits {

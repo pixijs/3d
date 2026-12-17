@@ -10,12 +10,12 @@ import type { HitResult3D } from './HitResult3D';
  * `'geometry'` bullet quotes the count
  */
 const BVH_MIN_TRIANGLES = 64;
-/** This file inlines its triangle test for speed, as does `TriangleBvh#raycast`; keep the two copies in step */
+/** This file inlines its triangle test for speed, as does `TriangleBvh#_walkRay`; keep the two copies in step */
 const EPSILON = 1e-7;
 
 /**
- * Whether the attribute's values sit one vertex after another, as the triangle loops read them, not interleaved; a
- * stride of 0 means packed, as it does to the GPU
+ * Whether the values sit one vertex after another from the buffer's first byte, as the triangle loops read them; a
+ * stride of 0 counts as packed, as `getAttributeData` reads it
  */
 function isPacked(attribute: Attribute, bytesPerVertex: number): boolean {
   return (!attribute.stride || attribute.stride === bytesPerVertex) && !attribute.offset;
@@ -32,9 +32,7 @@ export function intersectRayGeometry(localRay: Ray, geom: Geometry3D, out: HitRe
 }
 
 /**
- * As {@link intersectRayGeometry}, but finds every triangle the ray crosses before `maxT`, in no order;
- * {@link writeTriangleHit} turns each into a hit
- * @returns How many hits `hits` holds.
+ * Records in `hits` every triangle the ray crosses before `maxT`, in no order, for `writeTriangleHit` to read
  * @internal
  */
 export function intersectRayGeometryAll(localRay: Ray, geom: Geometry3D, hits: RayTriangleHits, maxT: number): number {
@@ -44,7 +42,8 @@ export function intersectRayGeometryAll(localRay: Ray, geom: Geometry3D, hits: R
 }
 
 /**
- * Fills `out`, in the geometry's space, with hit `index` of the hits {@link intersectRayGeometryAll} found
+ * Fills `out` in the geometry's space; `findTriangles` fills the nearest hit the same way, inline for speed, so keep
+ * the two copies in step
  * @internal
  */
 export function writeTriangleHit(
@@ -104,8 +103,9 @@ export function writeTriangleHit(
 }
 
 /**
- * With `out`, fills it with the nearest hit; with `hits`, records every hit there instead
- * @returns The nearest `t` with `out`, else `-1`; `-1` for a miss either way.
+ * Records every hit in `hits` when it's given, else fills `out` with the nearest the same way `writeTriangleHit` does,
+ * but inline for speed; keep the two copies in step
+ * @returns The nearest `t` when it fills `out`, else `-1`.
  */
 function findTriangles(
   localRay: Ray,

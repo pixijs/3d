@@ -150,10 +150,11 @@ export interface IHitVolume3D {
  * - Where per-triangle tests use a {@link Geometry3D#bvh | bvh}, as the `'geometry'` bullet
  *   describes, an edit made in place to the geometry's arrays shows only after
  *   {@link Geometry3D#unload | unload}.
- * - Per-triangle tests need `'triangle-list'` topology and float32 positions. Line, strip and
- *   point geometry, quantised positions (KHR_mesh_quantization), and interleaved positions
- *   (`interleave: true`, or an `attributes` layout with a stride) never hit; use `'box'` or a
- *   stand-in geometry for those.
+ * - Per-triangle tests need `'triangle-list'` topology and float32 positions packed vertex after
+ *   vertex from the start of their buffer. In an {@link Geometry3DOptions#attributes | attributes}
+ *   entry, that's a `stride` of 12 and an `offset` of 0. Line, strip and point geometry, quantised
+ *   positions (KHR_mesh_quantization), and positions mixed with other data (`interleave: true`)
+ *   never hit; use `'box'` or a stand-in geometry for those.
  * - `'geometry'` on a plain `Container3D` warns and is ignored, since it has no geometry.
  * @see {@link View3D#raycast} For querying a hit directly rather than through events
  * @category events
@@ -244,8 +245,8 @@ export function createHitResult3D(): HitResult3D {
 }
 
 /**
- * A hit in world space: what {@link View3D#raycast} returns, and what every 3D pointer event
- * carries as {@link Event3DFields#hit3D | hit3D}
+ * A hit in world space: what {@link View3D#raycast} returns, what {@link View3D#raycastAll} writes,
+ * and what every 3D pointer event carries as {@link Event3DFields#hit3D | hit3D}
  * @example
  * ```ts
  * const hit = view3d.raycast(event.global);
@@ -269,8 +270,8 @@ export interface RaycastHit3D {
    *
    * That is the node the ray struck, or its nearest interactive ancestor when the struck node
    * isn't interactive (`'auto'` or `'passive'`). The other fields still describe the struck node,
-   * {@link RaycastHit3D#node | node}. {@link View3D#raycastAll} reports to no one, so its hits have
-   * `node` here too.
+   * {@link RaycastHit3D#node | node}. {@link View3D#raycastAll} sends no events, so it sets
+   * `target` to `node`.
    * @example
    * ```ts
    * const hit = view3d.raycast(e.global);
@@ -315,9 +316,10 @@ export interface RaycastHit3D {
    */
   localPoint: Vector3;
   /**
-   * Distance from the camera to the hit along the ray, in world units
+   * Distance along the ray from its origin to the hit, in world units
    *
-   * For an orthographic camera it is measured from the camera plane.
+   * {@link View3D#raycast} and pointer events cast from the camera, or from the camera's plane for
+   * an orthographic camera.
    * @example
    * ```ts
    * if (hit && hit.distance < reach) pickUp(hit.target);

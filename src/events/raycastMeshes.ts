@@ -59,27 +59,15 @@ export interface Raycast3DOptions {
 /** `layers` matches every mesh unless the caller narrows it */
 const ALL_LAYERS = -1;
 
-/** Written after `filter` runs and read before it runs again, so a filter that raycasts can't disturb a walk */
+/** These scratch objects are written after `filter` runs and read before it runs again, so a `filter` can raycast */
 const _localRay = new Ray();
 const _localHit = createHitResult3D();
 const _triangleHits = new RayTriangleHits();
 const _normalMatrix = new Matrix4();
 
 /**
- * Tests `ray` against the triangles of every visible mesh in the view, by world distance; a node's `eventMode`
- * doesn't matter. With `nearestOnly`, writes only the nearest hit, into `out[0]`; otherwise writes every hit into
- * `out`, nearest first, growing it as needed. Entries past the returned count are spare hits for the next call.
- *
- * Billboarded meshes, whose stored triangles aren't where they draw, are skipped, and so is a mesh scaled to nothing
- * along some axis, whose world transform has no inverse. The bounding sphere's radius comes from the transform's
- * largest stretch, which a parent's uneven scale under a turn can take past its longest axis. A mesh with dynamic
- * geometry has an empty bounding sphere, so only its bounding box can reject the ray.
- * @param view3d - The view whose meshes to test, with their transforms and visibility as of the last update.
- * @param ray - The world ray, with a unit-length direction.
- * @param out - Hits to fill.
- * @param options - What to test.
- * @param nearestOnly - Whether to keep only the nearest hit.
- * @returns How many hits `out` now starts with.
+ * The sphere test's radius comes from the transform's largest stretch, which a parent's uneven scale under a turn can
+ * take past its longest axis; dynamic geometry has an empty bounding sphere, so only its bounding box can reject a ray
  * @internal
  */
 export function raycastMeshes(
@@ -151,8 +139,8 @@ export function raycastMeshes(
 }
 
 /**
- * As `Ray#applyMatrix4` into `_localRay`, returning the local length of one world unit along the ray, so a local
- * `t` divided by it is the world distance
+ * As `Ray#applyMatrix4` into `_localRay`, returning the local length of one world unit along the
+ * ray. `EventBoundary3D#_toLocalRay` does the same; keep the two copies in step
  */
 function toLocalRay(ray: Ray, inverse: Matrix4): number {
   ray.origin.applyAffineMatrix4(inverse, _localRay.origin);
@@ -167,9 +155,8 @@ function toLocalRay(ray: Ray, inverse: Matrix4): number {
 }
 
 /**
- * The matrix that turns a triangle's local normal into its world normal: the inverse transpose of the node's world
- * transform, negated when that mirrors, since a mirror reverses each triangle's winding and the normal follows the
- * winding the triangle has in the world. Every call returns the same matrix, so use it before the next call.
+ * Negated when the transform mirrors, which reverses each triangle's winding; the normal follows the winding. Every
+ * call returns the same matrix, so use it before the next call
  * @param node - The node whose triangle was hit.
  * @param determinant - The determinant of the node's world transform, not 0.
  * @internal
@@ -179,7 +166,7 @@ export function normalMatrixOf(node: Container3D, determinant: number): Matrix4 
   return determinant < 0 ? normalMatrix.multiplyScalar(-1) : normalMatrix;
 }
 
-/** Fills `hit` from `_localHit`, whose point, normal and uv are in the mesh's space */
+/** Reads `_localHit`, whose point, normal and uv are in the mesh's space; the `distance` argument is in world units */
 function writeHit(hit: RaycastHit3D, mesh: Mesh3D, ray: Ray, distance: number, normalMatrix: Matrix4): void {
   hit.target = mesh;
   hit.node = mesh;
@@ -191,7 +178,7 @@ function writeHit(hit: RaycastHit3D, mesh: Mesh3D, ray: Ray, distance: number, n
   hit.triangleIndex = _localHit.triangleIndex;
 }
 
-/** An insertion sort, stable and allocation-free; a ray rarely crosses more than a few dozen triangles */
+/** Sorts only the first `count` hits, without allocating; a ray rarely crosses more than a few dozen triangles */
 function sortByDistance(hits: RaycastHit3D[], count: number): void {
   for (let i = 1; i < count; i++) {
     const hit = hits[i];
