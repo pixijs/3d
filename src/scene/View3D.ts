@@ -14,6 +14,7 @@ import { Color, CubeTexture, definedProps, Matrix, ObservablePoint, Point, ViewC
 import type { Scene3DSource } from '../assets/Scene3DSource';
 import { DrawModeBit } from '../core/DrawPipe';
 import type { DrawPipe } from '../core/DrawPipe';
+import { USER_UNIFORM_VEC4S } from '../core/GlobalUniformGroup';
 import { LightDataList } from '../core/LightDataList';
 import { MAX_LIGHTS } from '../core/lightLimits';
 import type { RenderGraph } from '../core/render-graph/RenderGraph';
@@ -693,6 +694,29 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    * @default 1.0
    */
   public exposure = 1.0;
+  /**
+   * The clock shaders read as `uTime`, in seconds, or `null` for `performance.now() / 1000`
+   *
+   * Set it to drive time-based shader bits from your own clock, for example one that pauses.
+   * @example
+   * ```ts
+   * view.time = paused ? view.time : gameClock.seconds;
+   * ```
+   * @default null
+   */
+  public time: number | null = null;
+  /**
+   * Values every shader in the view can read, {@link USER_UNIFORM_VEC4S} `vec4`s
+   *
+   * For a per-frame value many materials share, such as a wind direction. Shaders read it as
+   * `uUser[i]` in GLSL and `global.uUser[i]` in WGSL.
+   * @example
+   * ```ts
+   * view.userUniforms[0] = player.screenX;
+   * view.userUniforms[1] = player.screenY;
+   * ```
+   */
+  public readonly userUniforms = new Float32Array(USER_UNIFORM_VEC4S * 4);
   private _background: CubeTexture | Hemisphere | number | null = null;
 
   private _toneMapping: ToneMapping = 'none';

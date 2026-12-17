@@ -3,7 +3,7 @@ import type { UniformData, WebGLRenderer } from 'pixi.js';
 
 import type { View3D } from '../../../scene/View3D';
 import { View3DGlobalData } from '../../../scene/View3DGlobalData';
-import { createGlobalUniformGroup } from '../../GlobalUniformGroup';
+import { createGlobalUniformGroup, USER_UNIFORM_VEC4S } from '../../GlobalUniformGroup';
 import { MAX_LIGHTS } from '../../lightLimits';
 import { MAX_SHADOW_SLOTS } from '../../render-passes/shadow/shadowPassUtils';
 import { LightStructGl, ShadowDataStructGl } from '../../shader/bits/shaderStructs';
@@ -35,6 +35,8 @@ export const globalBitGl: ShaderBit = {
       uEnvironmentMaxMipLevel: 'f32',
       uLightData: `array<vec4<f32>, ${MAX_LIGHTS * 4}>`,
       uShadowData: `array<vec4<f32>, ${MAX_SHADOW_SLOTS * 6}>`,
+      /** `View3D.userUniforms`; last, as it is the last key of the group */
+      uUser: `array<vec4<f32>, ${USER_UNIFORM_VEC4S}>`,
 
       uEnvironmentTexture: 'texture_cube<f32>',
       uBrdfLutTexture: 'texture_2d<f32>',
@@ -73,6 +75,7 @@ export function getGlobalGlData(view3d: View3D, renderer: WebGLRenderer): View3D
     const globalUniformGroupGl = createGlobalUniformGroup(
       view3d._lightDataList.data,
       view3d._shadowDataList.data,
+      view3d.userUniforms,
       createUniformsGl(),
     );
     const group = new BindGroup({
