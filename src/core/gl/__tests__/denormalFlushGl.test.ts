@@ -2,7 +2,6 @@ import { getApp, readCanvasPixels } from '@test-utils';
 import type { WebGLRenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import { MERGE_THRESHOLD } from '~/core/batcher/batchConstants';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { integerFieldsBit } from '~/core/shader/__tests__/integerFieldsBit';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
@@ -10,6 +9,7 @@ import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Geometry3D } from '~/geometry/Geometry3D';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
+import { MERGE_THRESHOLD } from '~/pipes/mesh/batch/batchConstants';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
 
@@ -64,7 +64,7 @@ describe('WebGL on a GPU that flushes denormal texel fetches', () => {
 
       app.render();
 
-      const { commandList } = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      const { commandList } = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
       expect(commandList.count, 'the spheres and the fillers draw as one command').toBe(1);
       expect(commandList.commands[0].merged, 'merged, so each mesh reads its material from the store').toBe(true);
 
@@ -158,7 +158,7 @@ describe('WebGL on a GPU that flushes denormal texel fetches', () => {
       const centre = () => readCanvasPixels(app.canvas, 32, 32, 1, 1);
 
       app.render();
-      const { commandList } = view3d._sceneBatch.drawLists[RenderPassBit.OPAQUE];
+      const { commandList } = view3d._meshPipe.sceneBatch.drawLists[RenderPassBit.OPAQUE];
       expect(commandList.count, 'the cube and any fillers draw as one command').toBe(1);
       expect(commandList.commands[0].merged, `the command is ${form}`).toBe(form === 'merged');
 

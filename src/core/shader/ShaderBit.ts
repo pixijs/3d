@@ -97,9 +97,9 @@ export type StructDefinition = Record<string, UNIFORM_TYPES | 'u32'>;
  * `vec4` columns, and arrays of 16-byte elements, and the GLSL compile refuses any other field.
  *
  * Only a bind group your own pass builds can hold one. One declared in the engine's `global`,
- * `camera` or `batch` group is never bound: WebGL skips the draw and WebGPU throws at the first
- * draw. Put per-material values in the bit's `material` fields instead, and read them through the
- * `material` local, never `uMaterial`, which a draw that merges materials doesn't declare.
+ * `camera`, `pipe` or `batch` group is never bound: WebGL skips the draw and WebGPU throws at the
+ * first draw. Put per-material values in the bit's `material` fields instead, and read them through
+ * the `material` local, never `uMaterial`, which a draw that merges materials doesn't declare.
  * @category rendering
  * @advanced
  */
@@ -151,7 +151,8 @@ export type BindingSpec =
  * whatever the template's `ubo` says.
  *
  * Only a bind group your own pass builds can hold one. One declared in the engine's `global`,
- * `camera` or `batch` group is never bound: WebGL reads zeros and WebGPU throws at the first draw.
+ * `camera`, `pipe` or `batch` group is never bound: WebGL reads zeros and WebGPU throws at the
+ * first draw.
  * @category rendering
  * @advanced
  */
@@ -328,27 +329,31 @@ export type ShaderBit<
    * Fields in the `instance` group are the per-slot values of a {@link BatchedMesh3D}, read as
    * `instance.<name>` in the same slots. Each must match a field of the batch's `instanceData`
    * option by name and type. A custom template adds `{{vertexStoreAccess}}` and
-   * `{{fragmentStoreAccess}}` to its WGSL, the vertex one after it declares `inst` as the engine's
-   * template does, and `{{storeAccess}}` to each GLSL stage, after the vertex `{{input}}`. A pass's
-   * shader with a template of its own also lists {@link instanceFetchBitGl} in its `bitsGl`; one
-   * drawn at a pass's `level` leaves it out, since the material's bits already fetch.
+   * `{{fragmentStoreAccess}}` to its WGSL, the vertex one after `{{vertexFetch}}`, whose code declares `inst`, and
+   * `{{storeAccess}}` to each GLSL stage, after the vertex `{{input}}`.
    *
-   * Don't add fields of your own to `global` or `camera`, which the engine fills from fixed
-   * buffers, or the draw can fail. A material's shader always has the engine's fields there, so
-   * a bit reads them without declaring them, as `camera.uCameraPosition` in WGSL or
-   * `uCameraPosition` in GLSL.
+   * Don't add bindings of your own to `global` or `camera`, which the engine fills from fixed
+   * buffers, or the draw can fail. The `pipe` group belongs to the {@link DrawPipe} that draws: a pipe of your own
+   * puts its own values there, as grass does, and binds the group itself. A material's shader always
+   * has the engine's fields in `global` and `camera`, so a bit reads them without declaring them,
+   * as `camera.uCameraPosition` in WGSL or `uCameraPosition` in GLSL.
    */
   bindings?: Partial<Record<BIND_GROUPS[number], BindingGroup>>;
   /** Specialization constants, keyed by name; see {@link ShaderOverrideType} */
   overrideDefs?: Record<string, ShaderOverrideDef>;
   /**
-   * The textures this bit samples, as camelCase names such as `'transmission'`
+   * The textures this bit samples, as camelCase names such as `'transmission'`, or as `{ name, type }`
+   * for a slot whose type isn't `'texture_2d<f32>'`
    *
-   * Each name gets a slot, which {@link BaseMaterial3DOptions#textures} fills, and three generated
+   * Each name gets a slot, which {@link BaseMaterial3DOptions#textures} fills, and four generated
    * names in both languages, here for `'transmission'`:
    * - `sampleTransmission(uv)`: a sample whose mip level comes from the fragment's derivatives, so
    *   fragment stage only
    * - `sampleTransmissionDirect(uv)`: a sample of mip 0, in either stage
+   * - `sampleTransmissionGrad(uv, ddx, ddy)`: a sample whose mip level comes from the UV
+   *   derivatives you pass, in either stage. Inside an `if` that differs from pixel to pixel,
+   *   `sampleTransmission` can pick the wrong mip; take `dpdx(uv)` and `dpdy(uv)` (`dFdx` and
+   *   `dFdy` in GLSL) before the `if` and sample with this inside it
    * - `transmissionUV`: in the fragment stage, the mesh UV to sample the texture at, from the set it's
    *   paired with (see {@link TextureWithUvSet})
    *
@@ -356,16 +361,29 @@ export type ShaderBit<
    * template of its own has it only when one of its bits declares `vUV` in `interStage`. Pixi uploads
    * images with their alpha premultiplied by default, so divide a sample's `rgb` by its `a`, as in
    * `c.rgb / max(c.a, 0.001)`, to read the colour the image stores.
+   *
+   * A `'texture_2d_array<f32>'` slot takes only a 2D array texture, such as one whose source has
+   * `arrayLayerCount: 4`. Its sample functions take the layer as an `i32` (`int` in GLSL) after `uv`,
+   * as in `sampleMyLayers(uv, layer)`. A one-layer array needs `viewDimension: '2d-array'` on its
+   * source.
    * @example
    * ```ts
    * const myBit: ShaderBit = {
    *   name: 'myFeature',
-   *   textures: ['myCustomMap'],
-   *   gpu: { fragment: { material: 'let color = sampleMyCustomMap(myCustomMapUV);' } }
+   *   textures: ['myCustomMap', { name: 'myLayers', type: 'texture_2d_array<f32>' }],
+   *   gpu: { fragment: { material: 'let color = sampleMyCustomMap(myCustomMapUV) * sampleMyLayers(myLayersUV, 2);' } }
    * }
    * ```
    */
-  textures?: string[];
+  textures?: (
+    | string
+    | {
+        /** The slot's camelCase name */
+        name: string;
+        /** The WGSL type of the slot's texture */
+        type: 'texture_2d<f32>' | 'texture_2d_array<f32>';
+      }
+  )[];
   /**
    * Other bits this bit needs in the shader, such as one that declares a helper function it calls
    *

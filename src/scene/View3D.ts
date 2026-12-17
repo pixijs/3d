@@ -12,15 +12,15 @@ import type {
 import { Color, CubeTexture, definedProps, Matrix, ObservablePoint, Point, ViewContainer } from 'pixi.js';
 
 import type { Scene3DSource } from '../assets/Scene3DSource';
-import { Mesh3DBatch } from '../core/batcher/Mesh3DBatch';
-import type { Mesh3DData } from '../core/batcher/Mesh3DData';
-import { BonePit } from '../core/buffers/BonePit';
+import { DrawModeBit } from '../core/DrawPipe';
+import type { DrawPipe } from '../core/DrawPipe';
 import { LightDataList } from '../core/LightDataList';
 import { MAX_LIGHTS } from '../core/lightLimits';
 import type { RenderGraph } from '../core/render-graph/RenderGraph';
 import { RenderPassBit } from '../core/render-passes/RenderPass';
 import type { RenderPass } from '../core/render-passes/RenderPass';
 import type { ShadowFilter, ShadowQuality } from '../core/render-passes/shadow/shadowPassUtils';
+import type { ShadowRenderPassBase } from '../core/render-passes/shadow/ShadowRenderPassBase';
 import { envSourceCubeBit } from '../core/shader/bits/envSourceCubeBit';
 import { envSourceDefaultBit } from '../core/shader/bits/envSourceDefaultBit';
 import { envSourceHemisphereBit } from '../core/shader/bits/envSourceHemisphereBit';
@@ -38,19 +38,16 @@ import type { Plane } from '../math/shapes/Plane';
 import { Ray } from '../math/shapes/Ray';
 import type { PointData3D } from '../math/vector/PointData3D';
 import { Vector3 } from '../math/vector/Vector3';
+import { MeshPipe } from '../pipes/mesh/MeshPipe';
 import type { Pass3D } from '../post-processing/Pass3D';
 import type { Destroy3DOptions } from '../utils/Destroy3DOptions';
 import { resolveDestroy3DFlag } from '../utils/Destroy3DOptions';
-import { StableList } from '../utils/StableList';
-import { UnstableList } from '../utils/UnstableList';
 import { warnOnce } from '../utils/warnOnce';
-import { BatchedMesh3D } from './BatchedMesh3D';
 import { Camera3D } from './cameras/Camera3D';
 import { Container3D } from './Container3D';
 import { DirectionalLight } from './lights/DirectionalLight';
 import type { Hemisphere } from './lights/environment/Hemisphere';
 import { Light } from './lights/Light';
-import { Mesh3D } from './Mesh3D';
 import { Model3D } from './Model3D';
 import type { Model3DOptions } from './Model3D';
 import { createDefaultGraph3D } from './utils/createDefaultGraph3D';
@@ -142,8 +139,8 @@ const FOG_BITS: Record<FogType, ShaderBit> = {
 /** Depth of the near plane after projection: camera projections run from -1 at `near` to 1 at `far` */
 const NEAR_PLANE_NDC_Z = -1;
 
-/** The last value a view took for its `_shaderVersion`; one counter for every view, so no two share one */
-let shaderVersionCount = 0;
+/** Which view runs each pipe's `init`, so a second view that draws the pipe throws */
+const pipeOwners = new WeakMap<DrawPipe, View3D>();
 
 const _screenMatrix2D = new Matrix();
 const _screenPoint = new Point();
@@ -414,6 +411,21 @@ export interface View3DOptions<TRoot extends Container3D = Container3D>
    * ```
    */
   passes?: readonly Pass3D[];
+  /**
+   * Draw pipes for this view, which draw beside its meshes
+   *
+   * Each {@link DrawPipe} draws in the view's passes, after the meshes and in array order. The list
+   * is fixed once the view is made; a pipe with nothing to draw says so through its `hasDraws`. A
+   * view with pipes draws even when it has no meshes.
+   *
+   * The pipes stay yours: the view calls their `unload` from its own and never destroys them.
+   * @example
+   * ```ts
+   * const view = new View3D({ pipes: [new MyGrassPipe()] });
+   * ```
+   * @advanced
+   */
+  pipes?: readonly DrawPipe[];
   /**
    * Builds the render graph for this view
    *
@@ -702,52 +714,41 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public _envBit: ShaderBit = envSourceDefaultBit;
 
   /**
-   * Indices never move, since ID buffers and store rows refer to a mesh by its slot; `meshes` is the dense list
-   * @internal
-   */
-  public readonly _meshSlots = new StableList<Mesh3D>();
-
-  /** @internal */
-  public meshes = new UnstableList<Mesh3D>('_allMeshIndex');
-  /** @internal */
-  public _skinnedMeshes = new UnstableList<Mesh3D>('_skinnedMeshIndex');
-
-  /** @internal */
-  public _morphedMeshes = new UnstableList<Mesh3D>('_morphedMeshIndex');
-
-  /**
-   * Destroyed after the scene detaches through it, and after `unload` frees the bind groups over its buffers
+   * The view's own pipe for its meshes and batches, made with the view; its first update with a mesh makes its adaptor
    *
-   * Holds `_meshSlots.items` itself, which `StableList` never replaces.
+   * `destroy` destroys it after pixi's own `destroy`, which calls `unload` again.
    * @internal
    */
-  public readonly _sceneBatch: Mesh3DBatch = new Mesh3DBatch({
-    items: this._meshSlots.items as Mesh3DData[],
-  });
+  public readonly _meshPipe: MeshPipe = new MeshPipe(this);
 
   /**
-   * `[0]` is always the scene batch, and user batches follow
+   * Every pipe the view draws with, fixed at construction: `_meshPipe` first, then the `pipes` option's
    * @internal
    */
-  public readonly _meshBatches: Mesh3DBatch[] = [this._sceneBatch];
+  public readonly _pipes: readonly DrawPipe[] = [this._meshPipe];
 
   /**
-   * Bumped whenever `_meshBatches` gains or loses a batch, so holders of per-batch state rescan only then
+   * The pipes with each `DrawModeBit`, by that bit and in `_pipes` order, for the passes of that mode to loop
    * @internal
    */
-  public _meshBatchesDirtyId = 0;
+  public readonly _pipesByMode: Record<number, readonly DrawPipe[]> = {};
+
+  /** The pipes in `_pipes` that have an `id`, by it, for `_attach` to hand each node to */
+  private readonly _pipeById: Record<string, DrawPipe> = Object.create(null);
+
+  /** Whether `init` has run on the pipes since the last `unload`, which clears it so the next render runs it again */
+  private _pipesInitialized = false;
 
   /**
-   * The pass that owns each draw-list bit
-   * @internal
+   * The view's render pass for each pass bit, such as {@link RenderPassBit.OPAQUE}
+   *
+   * A {@link DrawPipe} reads the pass it is drawing in as `view3d.passByBit[options.passBit]`, to compile a
+   * shader for it or to draw with its {@link RenderPass#descriptor | descriptor}'s state. The view fills it when
+   * it builds its passes on a render, and builds them again when its passes change or it unloads, so read it
+   * while drawing and keep no pass from it.
+   * @advanced
    */
   public readonly passByBit: Record<number, RenderPass> = Object.create(null);
-
-  /**
-   * Every bit in `passByBit` ORed together
-   * @internal
-   */
-  public _dirtyHookBits = 0;
 
   /**
    * Valid only while `_passesInitialized`; a teardown leaves the destroyed graph here
@@ -774,6 +775,12 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
   private _passes: readonly Pass3D[] = [];
 
+  /** The passes the pipes bring, each instance once, fixed at construction */
+  private readonly _pipePasses: readonly Pass3D[];
+
+  /** `_pipePasses` then `_passes`: what the graph builds from, and what the enabled check reads */
+  private _graphPasses: readonly Pass3D[];
+
   private _passesEnabledKey = 0;
 
   /** @internal */
@@ -786,36 +793,11 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    */
   public _hasShadows = false;
   /**
-   * Takes a new value when a view setting that picks a shader bit changes; unique across views, so a
-   * mesh's pass entry (`MeshPassCache.isStaleFor`) goes stale on a change or a move to another view
-   * @internal
-   */
-  public _shaderVersion = ++shaderVersionCount;
-  /** @internal */
-  public _bonePit = new BonePit();
-
-  /** @internal */
-  public _lastBonePitBufferVersion = 0;
-
-  /**
-   * A watermark of its own, apart from `View3DGlobalData.lastAtlasBufferVersion`: with one shared
-   * watermark, whichever check read it first would hide the change from the other
-   * @internal
-   */
-  public _lastAtlasBufferVersion = 0;
-
-  /**
    * Transform update queue, bucketed by `_relativeSceneDepth` so parents update before children
    * @internal
    */
   public readonly _childrenToUpdate: Record<number, { list: Container3D[]; index: number }> = Object.create(null);
 
-  /**
-   * Meshes queued for the next scene update; only the first `index` entries are live, and the
-   * drain skips one that has left the view
-   * @internal
-   */
-  public readonly _renderablesToUpdate: { list: Mesh3D[]; index: number } = { list: [], index: 0 };
   /** @internal */
   public _updateTick = 0;
 
@@ -841,6 +823,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       resolution,
       graph,
       passes,
+      pipes,
       parent,
       autoResize,
       ...rest
@@ -858,6 +841,15 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     this.resolution = resolution ?? 'inherit';
     this._buildGraph = graph;
     if (passes) this._passes = passes.slice();
+    if (pipes) this._pipes = [this._meshPipe, ...pipes];
+    for (const mode of Object.values(DrawModeBit)) this._pipesByMode[mode] = this._pipes.filter((p) => p.modes & mode);
+    this._pipePasses = [...new Set(this._pipes.flatMap((pipe) => pipe.passes ?? []))];
+    this._graphPasses = [...this._pipePasses, ...this._passes];
+    for (let i = 0; i < this._pipes.length; i++) {
+      const pipe = this._pipes[i];
+      if (pipe.id === undefined) continue;
+      this._pipeById[pipe.id] = pipe;
+    }
 
     if (fog) this.fog = fog;
 
@@ -869,7 +861,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     this.root = (root ?? new Container3D()) as TRoot;
     this._attach(this.root);
 
-    this._sceneBatch.cull = cull ?? 'gpu';
+    this._meshPipe.sceneBatch.cull = cull ?? 'gpu';
     this.camera = camera ?? new Camera3D();
 
     Object.assign(this, rest);
@@ -1283,7 +1275,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       return;
     }
     this._toneMappingBit = TONE_MAPPING_BITS[value];
-    this._invalidateMaterialShaders();
+    this._notifyShaderSettingsChanged();
   }
 
   /**
@@ -1298,7 +1290,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    * ```
    */
   public get cull(): CullMode {
-    return this._sceneBatch.cull;
+    return this._meshPipe.sceneBatch.cull;
   }
 
   /**
@@ -1306,7 +1298,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    * @param value - The culling mode.
    */
   public set cull(value: CullMode) {
-    this._sceneBatch.cull = value;
+    this._meshPipe.sceneBatch.cull = value;
   }
 
   /**
@@ -1355,7 +1347,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public set shadowFilter(value: ShadowFilter) {
     if (this._shadowFilter === value) return;
     this._shadowFilter = value;
-    this._invalidateMaterialShaders();
+    this._notifyShaderSettingsChanged();
   }
 
   /**
@@ -1388,7 +1380,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     const nextBit = value ? FOG_BITS[value.type ?? 'linear'] : null;
     if (nextBit !== this._fogBit) {
       this._fogBit = nextBit;
-      this._invalidateMaterialShaders();
+      this._notifyShaderSettingsChanged();
     }
   }
 
@@ -1409,6 +1401,9 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    *
    * The items stay yours: replacing the list never destroys them, and one instance can serve
    * several views.
+   *
+   * The passes the view's pipes bring, their {@link DrawPipe#passes | passes}, run before these and
+   * aren't in this list, so replacing it keeps them.
    * @example
    * ```ts
    * view.passes = [new OutlinePass({ width: 0.05 }), new SsaoEffect()];
@@ -1426,21 +1421,23 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    */
   public set passes(value: readonly Pass3D[] | null) {
     this._passes = value ? value.slice() : [];
+    this._graphPasses = [...this._pipePasses, ...this._passes];
     if (this._passesInitialized) this._teardownGraph();
   }
 
   /** Bit `i & 31` per enabled pass, so a flip goes unnoticed while the pass 32 places away is enabled */
   private _computePassesKey(): number {
     let key = 0;
-    for (let i = 0; i < this._passes.length; i++) {
-      if (this._passes[i].enabled) key |= 1 << (i & 31);
+    for (let i = 0; i < this._graphPasses.length; i++) {
+      if (this._graphPasses[i].enabled) key |= 1 << (i & 31);
     }
     return key;
   }
 
   /**
-   * Needs the view's bind group, so `unload` runs it before pixi's own; the passes unload before the
-   * graph is destroyed, and every light redraws its shadow, since the new shadow map starts empty
+   * Needs the view's bind group, so `unload` runs it before pixi's own. `unload` also runs it before the pipes unload,
+   * since each pass that goes calls their `releasePass`. The passes unload before the graph is destroyed, and every
+   * light redraws its shadow, since the new shadow map starts empty
    */
   private _teardownGraph(): void {
     this._graph.unload();
@@ -1448,7 +1445,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     this._graph.destroy();
     this._passesInitialized = false;
     this._graphGlobalData = null;
-    this._invalidateMaterialShaders();
+    this._notifyShaderSettingsChanged();
   }
 
   /**
@@ -1493,7 +1490,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       value === null ? envSourceDefaultBit : value instanceof CubeTexture ? envSourceCubeBit : envSourceHemisphereBit;
     if (nextBit !== this._envBit) {
       this._envBit = nextBit;
-      this._invalidateMaterialShaders();
+      this._notifyShaderSettingsChanged();
     }
   }
 
@@ -1503,8 +1500,8 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    *
    * Exposure and tone mapping apply to it. Set it to the same object as the
    * {@link View3D#environment | environment} and the sky you see matches the light and reflections
-   * the scene receives. A hemisphere's fields are read every frame, so changing them is free. A view
-   * with no meshes draws nothing, background included, until a mesh joins its scene.
+   * the scene receives. A hemisphere's fields are read every frame, so changing them is free. It
+   * draws in a view with no meshes too.
    *
    * A colour takes any `ColorSource` in display (sRGB) space and reads back as a hex number; its
    * alpha is ignored. Exposure and the tone curve shift it on screen: under `'aces'`, white draws
@@ -1565,36 +1562,43 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       if (!light.canCastShadow) continue;
 
       this._hasShadows = true;
-      this._invalidateMaterialShaders();
+      this._notifyShaderSettingsChanged();
 
       return;
     }
   }
 
-  /** Refills each user batch's `_dirtyIndices` from the start, since appending every index could run past its end */
-  private _invalidateMaterialShaders(): void {
-    this._shaderVersion = ++shaderVersionCount;
-    const meshes = this.meshes.items;
-    for (let i = 0; i < meshes.length; i++) meshes[i]._markBatchDirty();
+  private _notifyShaderSettingsChanged(): void {
+    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].onShaderSettingsChanged?.();
+  }
 
-    for (let b = 1; b < this._meshBatches.length; b++) {
-      const batch = this._meshBatches[b];
-      const items = batch.items;
-      for (let i = 0; i < items.length; i++) items[i]._batchDirty = true;
-      if (batch._dirtyIndices) {
-        for (let i = 0; i < items.length; i++) batch._dirtyIndices[i] = i;
-        batch._dirtyCount = items.length;
-      }
+  /** Hands the node to the pipe its id names */
+  private _attachToPipe(node: Container3D): void {
+    const pipeId = node.renderPipeId;
+    if (pipeId === null) return;
+
+    const pipe = this._pipeById[pipeId];
+    if (!pipe) {
+      warnOnce(
+        `View3D.renderPipeId:${pipeId}`,
+        `View3D: no pipe of this view has the id '${pipeId}', so a node with that renderPipeId draws nothing.`,
+      );
+
+      return;
     }
+
+    pipe.attach?.(node);
   }
 
   /**
-   * Queues a mesh for the next scene update; `Mesh3D._queueMeshUpdate` makes sure it isn't queued already
-   * @internal
+   * Takes the node back from the pipe its id names, the one `_attachToPipe` handed it to, since `renderPipeId` is
+   * readonly and the view's pipes are fixed when it's made. Call it once per attach
    */
-  public _onRenderableUpdate(mesh: Mesh3D): void {
-    const queue = this._renderablesToUpdate;
-    queue.list[queue.index++] = mesh;
+  private _detachFromPipe(node: Container3D): void {
+    const pipeId = node.renderPipeId;
+    if (pipeId === null) return;
+
+    this._pipeById[pipeId]?.detach?.(node);
   }
 
   /** @internal */
@@ -1645,26 +1649,8 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       this._attach(children[i], childPickState);
     }
 
-    if (child instanceof BatchedMesh3D) {
-      this._meshBatches.push(child.batch);
-      this._meshBatchesDirtyId++;
-    } else if (child instanceof Mesh3D) {
-      this._meshSlots.add(child);
-      this.meshes.add(child);
-
-      if (child.skeleton) {
-        this._skinnedMeshes.add(child);
-      }
-
-      if (child._morph) {
-        this._morphedMeshes.add(child);
-      }
-      child.geometry._meshes.add(child);
-      child.material._meshes.add(child);
-      child._markBatchDirty();
-    } else if (child instanceof Light) {
-      this.lights.push(child);
-    }
+    this._attachToPipe(child);
+    if (child instanceof Light) this.lights.push(child);
 
     if (
       ancestorPickState !== PICK_BLOCKED &&
@@ -1677,8 +1663,8 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   }
 
   /**
-   * Unregisters `child` and its subtree; a mesh's `_lastWorldVisible` resets so one that comes back
-   * hidden still writes its store row. The root never detaches, so `destroy` frees its mesh lists and morph slot.
+   * Unregisters `child` and its subtree. No parent detaches the root: the root's own `destroy` calls this, or the
+   * view's `destroy` hands the root to its pipe's `detach`
    * @internal
    */
   public _detach(child: Container3D) {
@@ -1688,41 +1674,15 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       this._detach(children[i]);
     }
 
-    if (child instanceof BatchedMesh3D) {
-      const idx = this._meshBatches.indexOf(child.batch);
-      if (idx > 0) {
-        this._meshBatches.splice(idx, 1);
-        this._meshBatchesDirtyId++;
-      }
-    } else if (child instanceof Mesh3D) {
-      const slotIndex = this._meshSlots.getIndex(child);
-      this._sceneBatch.setPassesAt(slotIndex, 0);
-
-      this._meshSlots.remove(child);
-      this.meshes.remove(child);
-      this._sceneBatch.storeBuffer.remove(child);
-      child.geometry._meshes.remove(child);
-      child.material._meshes.remove(child);
-      child.didRenderableUpdate = false;
-      child._lastWorldVisible = 1;
-      child._lastBonePitIndex = -1;
-
-      if (child.skeleton) {
-        this._skinnedMeshes.remove(child);
-      }
-
-      if (child._morph) {
-        this._morphedMeshes.remove(child);
-        child._morph._store?.freeSlot(child._morph);
-      }
-    } else if (child instanceof Light) {
+    this._detachFromPipe(child);
+    if (child instanceof Light) {
       const index = this.lights.indexOf(child);
 
       if (index > -1) {
         this.lights.splice(index, 1);
       }
 
-      child._releaseShadowState();
+      (this.passByBit[RenderPassBit.SHADOW] as ShadowRenderPassBase | undefined)?.releaseShadow(child);
     }
 
     if (child._pickIndex !== -1) {
@@ -1751,20 +1711,20 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   }
 
   /**
-   * Rebuilds every batch's draw commands next frame; keep it for what the whole view binds, such as a
+   * Rebuilds every pipe's draw data next frame; keep it for what the whole view binds, such as a
    * shared store reallocating
    * @internal
    */
   public _invalidateDrawCaches(): void {
-    for (let b = 0; b < this._meshBatches.length; b++) this._meshBatches[b].invalidateDrawCaches();
+    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].invalidateDrawCaches?.();
   }
 
   /**
-   * Re-records every batch's WebGPU bundles next frame, keeping the draw commands
+   * Re-records what every pipe replays next frame, keeping the draw data
    * @internal
    */
   public _invalidateBundleCaches(): void {
-    for (let b = 0; b < this._meshBatches.length; b++) this._meshBatches[b].invalidateBundleCaches();
+    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].invalidateBundleCaches?.();
   }
 
   /**
@@ -1892,7 +1852,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
     const composite = this._composite || sceneResolution !== targetResolution;
 
     if (this._passesInitialized) {
-      const passesChanged = this._passes.length > 0 && this._passesEnabledKey !== this._computePassesKey();
+      const passesChanged = this._graphPasses.length > 0 && this._passesEnabledKey !== this._computePassesKey();
       const compositeChanged =
         composite !== this._compositeRequested && !(composite && this._graph.sceneColor !== this._graph.defaultColor);
       if (passesChanged || compositeChanged) this._teardownGraph();
@@ -1907,7 +1867,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
       const graphOptions: DefaultGraph3DOptions = {
         composite,
-        passes: this._passes,
+        passes: this._graphPasses,
         toneMapping: this._toneMapping,
         globalTextureBindings: globalData.globalTextureBindings,
       };
@@ -1920,7 +1880,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       this._compositeRequested = composite;
 
       for (const k in this.passByBit) delete this.passByBit[k];
-      this._dirtyHookBits = 0;
       for (const graphPass of this._graph.passes) {
         const pass = graphPass as RenderPass;
         if (pass.bit === RenderPassBit.NONE) continue;
@@ -1931,7 +1890,6 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
           throw new Error(`Render pass "${pass.name}" is used twice in this view; give the second one a camera.`);
         }
         this.passByBit[pass.bit] = pass;
-        this._dirtyHookBits |= pass.bit;
       }
 
       for (const graphPass of this._graph.passes) {
@@ -1945,6 +1903,24 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
       }
 
       this._passesInitialized = true;
+    }
+
+    if (!this._pipesInitialized) {
+      const pipes = this._pipes;
+      for (let i = 0; i < pipes.length; i++) {
+        const pipe = pipes[i];
+        if (!pipe.init) continue;
+
+        const owner = pipeOwners.get(pipe);
+        if (owner && owner !== this && !owner.destroyed) {
+          throw new Error(
+            'View3D: a pipe draws in one view, and another view already draws this one. Give each view its own pipe.',
+          );
+        }
+        pipeOwners.set(pipe, this);
+        pipe.init(renderer, this);
+      }
+      this._pipesInitialized = true;
     }
 
     this._graph.resolution = this._graph.sceneColor === this._graph.defaultColor ? targetResolution : sceneResolution;
@@ -1972,18 +1948,11 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   public override unload(): void {
     if (this.destroyed) return;
 
-    for (let i = 0; i < this._meshBatches.length; i++) this._meshBatches[i].unload();
-
-    for (let i = 0; i < this.lights.length; i++) {
-      const light = this.lights[i];
-      if (!light._gpuShadowData) continue;
-      light._releaseShadowState();
-      light.refreshShadows();
-    }
-
-    this._bonePit.unload();
-
     if (this._passesInitialized) this._teardownGraph();
+
+    for (let i = 0; i < this._pipes.length; i++) this._pipes[i].unload?.();
+
+    this._pipesInitialized = false;
 
     super.unload();
   }
@@ -2007,48 +1976,27 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
     this.unload();
 
-    const root = this.root;
-    if (root instanceof Mesh3D && !root.destroyed) {
-      root.geometry._meshes.remove(root);
-      root.material._meshes.remove(root);
-      root.didRenderableUpdate = false;
-    }
-
     if (resolveDestroy3DFlag(options, 'children')) {
       this.root.destroy(options);
     } else {
+      if (this.root._view3d === this) this._detachFromPipe(this.root);
       this.root.removeChildren(0, this.root.children.length);
       this.root._view3d = null;
     }
 
-    if (this._passesInitialized && this._graph) this._graph.destroy();
-
-    this._bonePit.destroy();
-
-    const morphedMeshes = this._morphedMeshes.items;
-    for (let i = 0; i < morphedMeshes.length; i++) {
-      const morph = morphedMeshes[i]._morph!;
-      morph._store?.freeSlot(morph);
+    for (let i = 0; i < this._pipes.length; i++) {
+      if (pipeOwners.get(this._pipes[i]) === this) pipeOwners.delete(this._pipes[i]);
     }
 
-    this._sceneBatch.destroy();
-
-    this._meshSlots.items.length = 0;
-    this._meshSlots.count = 0;
-    (this.meshes as UnstableList<Mesh3D> | null) = null;
-    (this._skinnedMeshes as UnstableList<Mesh3D> | null) = null;
-    (this._morphedMeshes as UnstableList<Mesh3D> | null) = null;
     (this._childrenToUpdate as View3D['_childrenToUpdate'] | null) = null;
-    (this._renderablesToUpdate as View3D['_renderablesToUpdate'] | null) = null;
 
     this.events.destroy();
 
     (this.passByBit as Record<number, RenderPass> | null) = null;
-    this._dirtyHookBits = 0;
 
     super.destroy(options);
 
+    this._meshPipe.destroy();
     (this.lights as Light[] | null) = null;
-    (this._meshBatches as Mesh3DBatch[] | null) = null;
   }
 }

@@ -132,8 +132,9 @@ export class Quaternion implements QuaternionData {
    * Spherically interpolates between two quaternions stored in flat arrays, writing the result into
    * `dst` without creating a `Quaternion`
    *
-   * Like {@link Quaternion#slerp}, it takes the shorter way round. It costs one `Math.sin` where the
-   * textbook form costs three, so it suits blending many rotations every frame.
+   * Like {@link Quaternion#slerp}, it takes the shorter way round. Each component of the result is within `1e-6` of the
+   * exact value. Turns of up to about 50 degrees need no `Math.sin` or `Math.acos`, so it suits blending many rotations
+   * every frame.
    * @example
    * ```ts
    * Quaternion.slerpFlat(pose, boneIndex * 4, keyframes, frame * 4, keyframes, (frame + 1) * 4, blend);
@@ -181,10 +182,32 @@ export class Quaternion implements QuaternionData {
       let k1 = t;
 
       if (dot < 0.9995) {
-        const sinT = Math.sin(t * Math.acos(dot));
+        if (dot >= 0.9) {
+          /**
+           * Each weight `k` becomes `sin(k * a) / sin(a)`, with `a = acos(dot)`, as a power series in `u`; four terms
+           * stay within `1e-7` only while `dot >= 0.9`, so a lower cutoff needs more terms
+           */
+          const u = 1 - dot;
+          const d0 = k0 * k0;
+          const d1 = t * t;
+          k0 *=
+            1 +
+            (1 - d0) *
+              u *
+              (1 / 3) *
+              (1 + (4 - d0) * u * 0.1 * (1 + (9 - d0) * u * (1 / 21) * (1 + (16 - d0) * u * (1 / 36))));
+          k1 *=
+            1 +
+            (1 - d1) *
+              u *
+              (1 / 3) *
+              (1 + (4 - d1) * u * 0.1 * (1 + (9 - d1) * u * (1 / 21) * (1 + (16 - d1) * u * (1 / 36))));
+        } else {
+          const sinT = Math.sin(t * Math.acos(dot));
 
-        k1 = sinT / Math.sqrt(1 - dot * dot);
-        k0 = Math.sqrt(1 - sinT * sinT) - dot * k1;
+          k1 = sinT / Math.sqrt(1 - dot * dot);
+          k0 = Math.sqrt(1 - sinT * sinT) - dot * k1;
+        }
 
         x0 = x0 * k0 + x1 * k1;
         y0 = y0 * k0 + y1 * k1;

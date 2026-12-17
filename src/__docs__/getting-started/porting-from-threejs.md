@@ -49,7 +49,7 @@ Each line compiles after a plain rename and still changes what you see. The firs
 
 **Scene graph**
 
-- `rotation` and `quaternion` don't stay in sync. Nodes from a glTF file, and nodes you've called `lookAt` on, store their orientation in the quaternion, so `rotation.y += a` throws it away ([Rotation and quaternion](../concepts/scene-graph.md#rotation-and-quaternion)).
+- `rotation` and `quaternion` don't stay in sync. Nodes from a glTF file, nodes you've called `lookAt` on and nodes turned with a {@link TransformGizmo} store their orientation in the quaternion, so `rotation.y += a` throws it away ([Rotation and quaternion](../concepts/scene-graph.md#rotation-and-quaternion)). Three.js updates `rotation` after a TransformControls turn; here it keeps its old value.
 - {@link Container3D#getLocalBounds | getLocalBounds} measures in the node's own space, without its own transform, where Box3.setFromObject measures in world space.
 - A Three.js crossFadeTo becomes two playing states whose {@link AnimationState#weight | weights} you ramp, and `play()` doesn't stop any other state ([Blending and crossfades](../../animation/__docs__/animation.md#blending-and-crossfades)).
 

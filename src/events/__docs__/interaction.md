@@ -97,6 +97,8 @@ An event travels through the 3D hierarchy the same way it does through the 2D on
 
 Plain `view3d.on()` listeners run after the 3D listeners and can read the 3D fields. On empty space, `target3D` is `null`. The view takes pointer events by default, so you don't need to set its `eventMode`.
 
+A view's capture listeners, such as `view3d.on('pointerdowncapture', …)`, run before any 3D listener. Call `stopPropagation()` there, and no 3D node or plain view listener gets the event. A {@link TransformGizmo} does this with a press on one of its handles, so neither the scene nor an {@link OrbitCamera} sees it. The view's `on*` handler properties, such as `view3d.onpointerdown`, run before its capture listeners, and `stopPropagation()` in one has the same effect. `wheel` isn't covered: it still reaches the scene and the view's plain listeners, so an {@link OrbitCamera} still zooms.
+
 ## Clicks, hover and cursors
 
 These work as in 2D:
@@ -157,6 +159,8 @@ crate.on('pointerdown', (e) => {
 ```
 
 [Dragging objects](/3d/examples?example=interaction_drag) drags shapes across a level plane, holding each by the point you grab.
+
+To move, turn and scale a node with handles, as in a 3D editor, use {@link TransformGizmo} from `@pixi/3d/extras`. Set its {@link TransformGizmo#target | target} to the node to edit. To record an undo step, save the node's `position`, `quaternion` and `scale` on the gizmo's `start` event. A turn writes the {@link Container3D#quaternion | quaternion} and leaves `rotation` as it was ([Rotation and quaternion](../../__docs__/concepts/scene-graph.md#rotation-and-quaternion)). [Transform gizmo](/3d/examples?example=interaction_transform-gizmo) selects a shape with a tap and moves, turns or scales it.
 
 ## Picking without events
 

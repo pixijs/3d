@@ -1,4 +1,4 @@
-import type { Rectangle, RenderTarget, BindGroup, UniformGroup, Renderer } from 'pixi.js';
+import type { Rectangle, RenderTarget, BindGroup, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import type { Light } from '../../scene/lights/Light';
 import type { View3D } from '../../scene/View3D';
@@ -64,9 +64,6 @@ export interface RenderSession {
   /** The backend-specific global bind group for this View3D */
   globalBindGroup: BindGroup;
 
-  /** The global uniform group for this View3D; only WebGL sets it */
-  globalUniformGroup?: UniformGroup;
-
-  /** The renderer driving this frame (WebGPURenderer or WebGLRenderer) */
-  renderer: Renderer;
+  /** The renderer driving this frame */
+  renderer: WebGLRenderer | WebGPURenderer;
 }

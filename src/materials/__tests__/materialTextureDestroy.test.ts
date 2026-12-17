@@ -1,7 +1,13 @@
 import { Texture, TextureSource } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
+import type { ShaderBit } from '~/core/shader/ShaderBit';
 import { Material3D } from '~/materials/pbr/Material3D';
+
+const arraySlotBit: ShaderBit = {
+  name: 'destroyArraySlot',
+  textures: [{ name: 'layers', type: 'texture_2d_array<f32>' }],
+};
 
 function materialWithTexture(): { material: Material3D; texture: Texture; source: TextureSource } {
   const source = new TextureSource({ width: 4, height: 4 });
@@ -43,5 +49,17 @@ describe('BaseMaterial3D.destroy texture flags', () => {
 
     texture.destroy(true);
     expect(source.destroyed).toBe(true);
+  });
+
+  it("destroy(true) never destroys the engine's default textures in its empty slots", () => {
+    const material = new Material3D({ extraBits: [arraySlotBit] });
+    const defaults = [material.textures.normal, material.textures.layers!];
+
+    material.destroy(true);
+
+    expect(
+      defaults.map((texture) => texture.destroyed || texture.source.destroyed),
+      'the flat normal map and the white array stay alive',
+    ).toEqual([false, false]);
   });
 });

@@ -13,6 +13,10 @@ Code of Conduct: https://github.com/pixijs/3d/blob/main/.github/CODE_OF_CONDUCT.
 
 <!-- Provide a description of the change below this comment. -->
 
+#### Breaking Changes / Behavior Changes
+
+<!-- List each change to how existing code behaves, or write None. A `breaking:` PR gives each break its migration here. -->
+
 ##### Pre-Merge Checklist
 
 <!-- Remove items that do not apply. For completed items, change [ ] to [x]. -->

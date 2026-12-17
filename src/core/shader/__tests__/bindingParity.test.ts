@@ -12,7 +12,7 @@ import type { ShaderBit } from '~/core/shader/ShaderBit';
 import type { ShaderBitTemplate } from '~/core/shader/ShaderBitTemplate';
 import { Material3D } from '~/materials/pbr/Material3D';
 import type { Material3DOptions } from '~/materials/pbr/Material3D';
-import { collectTextureNames } from '~/materials/utils/validateMaterialTextureSlots';
+import { collectTextures } from '~/materials/utils/validateMaterialTextureSlots';
 import { View3D } from '~/scene/View3D';
 
 const texturesPluginGpu = createTexturesPluginGpu('direct');
@@ -170,7 +170,7 @@ describe('material-layer parity across the feature matrix', () => {
 
       const descriptor = new Material3D(options).getPrimaryDescriptor(view);
 
-      expect(collectTextureNames(descriptor.bitsGl), label).toEqual(collectTextureNames(descriptor.bitsGpu));
+      expect(collectTextures(descriptor.bitsGl), label).toEqual(collectTextures(descriptor.bitsGpu));
 
       const gpu = compileWgslSource({
         bits: descriptor.bitsGpu,

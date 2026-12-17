@@ -1,9 +1,8 @@
-import { getApp } from '@test-utils';
+import { cullResultFor, getApp } from '@test-utils';
 import type { Renderer } from 'pixi.js';
 import { Rectangle, RenderTexture } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { Mesh3DBatcher } from '~/core/batcher/Mesh3DBatcher';
 import { getCameraData } from '~/core/CameraData';
 import { prepareCamera, updateCameraProjectionForView } from '~/core/prepareCamera';
 import type { RenderGraph } from '~/core/render-graph/RenderGraph';
@@ -11,16 +10,17 @@ import { BlendedRefractionPass } from '~/core/render-passes/blended-refraction/B
 import { CopyDepthPass } from '~/core/render-passes/copy-depth/CopyDepthPass';
 import { CopyOpaquePass } from '~/core/render-passes/copy-opaque/CopyOpaquePass';
 import { DepthClearPass } from '~/core/render-passes/depth-clear/DepthClearPass';
-import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { OpaqueRenderPass } from '~/core/render-passes/opaque/OpaqueRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import type { RenderSession } from '~/core/render-passes/RenderSession';
+import { ShadedRenderPass } from '~/core/render-passes/ShadedRenderPass';
 import { TransmissionRenderPass } from '~/core/render-passes/transmission/TransmissionRenderPass';
 import { TransparentRenderPass } from '~/core/render-passes/transparent/TransparentRenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Material3D } from '~/materials/pbr/Material3D';
+import { Mesh3DBatcherGpu } from '~/pipes/mesh/gpu/Mesh3DBatcherGpu';
 import { Pass3D } from '~/post-processing/Pass3D';
 import type { PassContext, SceneStage } from '~/post-processing/Pass3D';
 import { Camera3D } from '~/scene/cameras/Camera3D';
@@ -36,7 +36,7 @@ class NightVisionPass extends Pass3D {
 
   public build(graph: RenderGraph, ctx: PassContext): void {
     graph.addPass(
-      new ForwardRenderPass({
+      new ShadedRenderPass({
         renderer: ctx.renderer,
         name: 'nightVision',
         sort: 'key',
@@ -62,7 +62,7 @@ class ExtraOpaquePass extends Pass3D {
 
   public build(graph: RenderGraph, ctx: PassContext): void {
     graph.addPass(
-      new ForwardRenderPass({
+      new ShadedRenderPass({
         renderer: ctx.renderer,
         name: 'opaque',
         sort: 'key',
@@ -107,7 +107,7 @@ class InsetPass extends Pass3D {
     const camera = this._camera;
 
     graph.addPass(new DepthClearPass({ renderer, camera }));
-    graph.addPass(new ForwardRenderPass({ renderer, name: 'opaque', sort: 'key', camera }));
+    graph.addPass(new ShadedRenderPass({ renderer, name: 'opaque', sort: 'key', camera }));
   }
 }
 
@@ -198,7 +198,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         app.stage.addChild(view3d);
         app.render();
 
-        const night = view3d._graph.passes.find((p) => p.name === 'nightVision') as ForwardRenderPass;
+        const night = view3d._graph.passes.find((p) => p.name === 'nightVision') as ShadedRenderPass;
         expect(night.camera).toBe(camera);
         expect(night.descriptor).toBeDefined();
         expect(view3d.passByBit[night.bit]).toBe(night);
@@ -336,12 +336,12 @@ describe('camera per pass (webgpu records)', () => {
       app.stage.addChild(view3d);
       app.render();
 
-      const [main, inset] = view3d._graph.passes.filter((p) => p.name === 'opaque') as ForwardRenderPass[];
-      const batch = view3d._sceneBatch;
+      const [main, inset] = view3d._graph.passes.filter((p) => p.name === 'opaque') as ShadedRenderPass[];
+      const batch = view3d._meshPipe.sceneBatch;
 
-      expect(main.cullResults.get(batch)).toBeDefined();
-      expect(inset.cullResults.get(batch)).toBeDefined();
-      expect(main.cullResults.get(batch)).not.toBe(inset.cullResults.get(batch));
+      expect(cullResultFor(view3d, main, batch)).toBeDefined();
+      expect(cullResultFor(view3d, inset, batch)).toBeDefined();
+      expect(cullResultFor(view3d, main, batch)).not.toBe(cullResultFor(view3d, inset, batch));
     } finally {
       app.destroy();
     }
@@ -362,20 +362,20 @@ describe('camera per pass (webgpu records)', () => {
       app.render();
 
       view3d.root.addChild(new Mesh3D({ geometry: new CubeGeometry(), material: new Material3D() }));
-      view3d._sceneBatch.invalidateDrawCaches();
-      const build = vi.spyOn(Mesh3DBatcher.prototype, 'render');
+      view3d._meshPipe.sceneBatch.invalidateDrawCaches();
+      const build = vi.spyOn(Mesh3DBatcherGpu.prototype, 'build');
       app.render();
       const opaqueBuilds = build.mock.calls.filter(([options]) => options.passBit === RenderPassBit.OPAQUE).length;
       build.mockRestore();
 
-      const passes = view3d._graph.passes.filter((p) => p.name === 'opaque') as ForwardRenderPass[];
-      const batch = view3d._sceneBatch;
+      const passes = view3d._graph.passes.filter((p) => p.name === 'opaque') as ShadedRenderPass[];
+      const batch = view3d._meshPipe.sceneBatch;
       const list = batch.drawLists[RenderPassBit.OPAQUE];
 
       expect(passes).toHaveLength(3);
       expect(opaqueBuilds).toBe(1);
       for (const pass of passes) {
-        expect(pass.cullResults.get(batch)!.lastCommandListDirtyId, 'every pass synced to the one build').toBe(
+        expect(cullResultFor(view3d, pass, batch)!.lastCommandListDirtyId, 'every pass synced to the one build').toBe(
           list.commandList.dirtyId,
         );
       }
@@ -398,7 +398,7 @@ describe('camera per pass (webgpu records)', () => {
       app.stage.addChild(view3d);
       app.render();
 
-      const batch = view3d._sceneBatch;
+      const batch = view3d._meshPipe.sceneBatch;
       const list = batch.drawLists[RenderPassBit.OPAQUE];
       const resident = view3d.root.children.find((child): child is Mesh3D => child instanceof Mesh3D)!;
       const dirtyId = list.commandList.dirtyId;
@@ -408,18 +408,18 @@ describe('camera per pass (webgpu records)', () => {
         new Mesh3D({ geometry: resident.geometry, material: resident.material }),
         new Mesh3D({ geometry: resident.geometry, material: new Material3D({ baseColor: 0x00ff00 }) }),
       );
-      const build = vi.spyOn(Mesh3DBatcher.prototype, 'render');
+      const build = vi.spyOn(Mesh3DBatcherGpu.prototype, 'build');
       app.render();
       const builds = build.mock.calls.length;
       build.mockRestore();
 
-      const passes = view3d._graph.passes.filter((p) => p.name === 'opaque') as ForwardRenderPass[];
+      const passes = view3d._graph.passes.filter((p) => p.name === 'opaque') as ShadedRenderPass[];
       expect(passes).toHaveLength(3);
       expect(builds, 'a mesh of a known kind and one of a new kind join without a walk').toBe(0);
       expect(list.commandList.dirtyId, 'no rebuild').toBe(dirtyId);
       expect(list.rangesDirtyId, 'the edit moved the ranges').toBeGreaterThan(rangesDirtyId);
       for (const pass of passes) {
-        const result = pass.cullResults.get(batch)!;
+        const result = cullResultFor(view3d, pass, batch)!;
         expect(result.lastCommandListDirtyId).toBe(list.commandList.dirtyId);
         expect(result.lastRangesDirtyId, 'every pass synced to the edit').toBe(list.rangesDirtyId);
       }

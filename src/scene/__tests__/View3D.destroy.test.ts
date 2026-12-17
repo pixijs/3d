@@ -57,7 +57,7 @@ for (const preference of RENDERERS) {
       app = await getApp({ id: `view3d-destroy-${preference}`, appOptions: { preference } });
       const { view } = buildScene(app);
 
-      const bonePitBuffer = view._bonePit.buffer;
+      const bonePitBuffer = view._meshPipe.bonePit.buffer;
 
       expect(bonePitBuffer.destroyed).toBe(false);
 

@@ -88,7 +88,7 @@ export function raycastMeshes(
   const dy = ray.direction.y;
   const dz = ray.direction.z;
 
-  const meshes = view3d.meshes.items;
+  const meshes = view3d._meshPipe.meshes.items;
   let count = 0;
 
   for (let i = 0; i < meshes.length; i++) {

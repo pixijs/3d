@@ -39,7 +39,7 @@ describe('material store growth between two Views in one frame, which pixi recor
       }
       app.render();
 
-      const store = app.renderer.renderPipes.view3d.materialStoreBuffer;
+      const store = app.renderer.material3d.materialStoreBuffer;
       const lengthBefore = store.data.length;
       const sourceBefore = store.texture.source;
 

@@ -79,6 +79,18 @@ describe('assertBindGroups', () => {
     );
   });
 
+  it("names 'pipe' and where it goes when a mesh template leaves it out", () => {
+    const pipeBit: ShaderBit = { name: 'perPipe', bindings: { pipe: { uRows: 'storage<f32>' } } };
+    const withPipe: ShaderBitTemplate = { bindGroups: [{ name: 'global', ubo: true }, 'camera', 'pipe', 'batch'] };
+
+    expect(() => assertBindGroups([otherBit, cameraBit, pipeBit, batchBit], blockGlobal)).toThrow(
+      "The shader bit 'perPipe' declares the 'pipe' bind group, but the shader template doesn't list it. " +
+        "Add `'pipe'` to the template's `bindGroups`. The engine binds its groups by index, so list them in " +
+        "the order `{ name: 'global', ubo: true }`, `'camera'`, `'pipe'`, `'batch'`.",
+    );
+    expect(() => assertBindGroups([otherBit, cameraBit, pipeBit, batchBit], withPipe)).not.toThrow();
+  });
+
   it("names the uniform-block form when a bit declares 'global' and the template leaves it out, and that form passes", () => {
     const cameraOnly: ShaderBitTemplate = { bindGroups: ['camera'] };
     const fixed: ShaderBitTemplate = { bindGroups: [{ name: 'global', ubo: true }, 'camera'] };

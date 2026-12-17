@@ -1,7 +1,6 @@
 import { BindGroup, Color, definedProps, Matrix, NOOP, State, Texture, warn } from 'pixi.js';
 import type { BufferResource, ColorSource, TextureDestroyOptions, TextureSource, Topology, TypeOrBool } from 'pixi.js';
 
-import { textureSetId } from '../core/batcher/textureSetId';
 import { passBitRegistry } from '../core/render-passes/passBitRegistry';
 import { RenderPassBit } from '../core/render-passes/RenderPass';
 import { materialLayoutBit } from '../core/shader/bits/materialBindingsBit';
@@ -10,7 +9,8 @@ import { resolveShaderBits } from '../core/shader/resolveShaderBits';
 import type { ShaderBit } from '../core/shader/ShaderBit';
 import { ShaderDescriptor } from '../core/shader/ShaderDescriptor';
 import type { ShaderDescriptorOptions } from '../core/shader/ShaderDescriptor';
-import { SHARED_DEFAULT_TEXTURES } from '../core/textures/DefaultTextures';
+import { SHARED_DEFAULT_TEXTURES, WHITE_ARRAY } from '../core/textures/DefaultTextures';
+import type { KeptMeshShader } from '../pipes/mesh/MeshPipe';
 import type { Mesh3D } from '../scene/Mesh3D';
 import type { View3D } from '../scene/View3D';
 import { copyState } from '../utils/copyState';
@@ -24,7 +24,9 @@ import type { MaterialData } from './utils/createMaterialDataClass';
 import { getOrCreateMaterialTexturesClass } from './utils/createMaterialTexturesClass';
 import type { MaterialTextures } from './utils/createMaterialTexturesClass';
 import { refreshBindGroup } from './utils/refreshBindGroup';
-import { collectTextureNames } from './utils/validateMaterialTextureSlots';
+import { textureSetId } from './utils/textureSetId';
+import { collectTextureNames, toTextureSlot } from './utils/validateMaterialTextureSlots';
+import type { MaterialTextureSlot } from './utils/validateMaterialTextureSlots';
 
 /** @internal */
 export interface MaterialUploadQueue {
@@ -196,8 +198,8 @@ export interface BaseMaterial3DOptions {
    * Textures by slot name, for the slots a `descriptor` or `extraBits` declares
    *
    * The bits' `textures` arrays decide which slots exist; this map only fills them. A slot left out
-   * gets `Texture.WHITE`. A `baseColor` entry here wins over
-   * {@link BaseMaterial3DOptions#baseColorTexture}.
+   * gets `Texture.WHITE`, or a white array of one layer for a 2D array slot. A `baseColor` entry
+   * here wins over {@link BaseMaterial3DOptions#baseColorTexture}.
    * @example
    * ```ts
    * new BaseMaterial3D({
@@ -434,6 +436,33 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 const BASE_OWNED_FIELDS = new Set(['baseColor', 'displayBaseColor', 'alphaCutoff', 'uvTransformRow0', 'uvOffset']);
 
 /**
+ * Something that draws a material and hears when it changes, such as a pipe of your own
+ *
+ * Join the material's {@link BaseMaterial3D#users | users} with `material.users.add(this)` when you start drawing it,
+ * such as in your pipe's `init`, and leave with `material.users.delete(this)` when you stop, such as in its `unload`.
+ * One object can join as many materials as it draws. {@link GrassPipe} is one: it drops its shaders when the
+ * material's shader changes, and picks its own passes.
+ * @category materials
+ * @advanced
+ */
+export interface MaterialUser {
+  /**
+   * Called when what the material's shader is made of changes, such as its `alphaMode`, a texture it gains or loses,
+   * or {@link BaseMaterial3D#enablePass}. Drop the shaders you compiled for the material, and compile them again on
+   * your next draw.
+   * @param {BaseMaterial3D} material - The material whose shader changed.
+   */
+  onMaterialShaderChanged(material: BaseMaterial3D): void;
+  /**
+   * Called when {@link BaseMaterial3D#disablePass} takes the material out of a pass, so stop drawing it there. A pipe
+   * that picks its own passes, as {@link GrassPipe} does from its `castShadow`, leaves the body empty: the material's
+   * `enablePass` and `disablePass` don't change where that pipe draws.
+   * @param {BaseMaterial3D} material - The material that left a pass.
+   */
+  onMaterialPassesChanged(material: BaseMaterial3D): void;
+}
+
+/**
  * Base class for all 3D materials
  *
  * Holds what every material shares: base colour and alpha, the alpha mode, render state, texture
@@ -584,16 +613,29 @@ export class BaseMaterial3D<
   public _passBit: number = RenderPassBit.OPAQUE;
 
   /**
-   * The scene meshes drawing this material; batch slots aren't listed
-   * @internal
+   * The pipes of your own that draw this material and hear when it changes; see {@link MaterialUser}
+   *
+   * A pipe joins with `material.users.add(this)` when it starts drawing the material, such as in its `init`, and
+   * leaves with `material.users.delete(this)` when it stops. The view's own meshes aren't in it.
+   * @advanced
    */
-  public readonly _meshes = new UnstableList<Mesh3D>('_materialMeshIndex');
+  public readonly users = new Set<MaterialUser>();
 
   /**
-   * First texel of the material's place in its store, `-1` while it has none
+   * The meshes drawing this material, which hear a change as `users` do; the mesh pipe keeps them apart from `users`
+   * only for speed. A mesh keeps its place here in `_materialMeshIndex`, so it joins and leaves without a search. One
+   * index field is enough because a mesh has one material. Other pipes join `users`, and batch slots aren't listed.
    * @internal
    */
-  public _materialIndex = -1;
+  public readonly _meshUsers = new UnstableList<Mesh3D>('_materialMeshIndex');
+
+  /**
+   * The material's row in its {@link MaterialDataStoreBuffer}: the first texel of its data in the store's texture, or
+   * `-1` while it's in no store. The store sets it, so read it and don't write it
+   * @readonly
+   * @advanced
+   */
+  public materialIndex = -1;
 
   /** @internal */
   public _lastTextureDirtyId = -1;
@@ -610,6 +652,15 @@ export class BaseMaterial3D<
    * @internal
    */
   public _descriptorDirtyId = 0;
+
+  /**
+   * The shaders the mesh pipe keeps for this material, keyed by `MeshPipe._computeShaderKey`
+   *
+   * It's on the material only for speed, in place of a `WeakMap` on the pipe, and `_markDescriptorDirty` clears it.
+   * Other pipes keep their own shaders.
+   * @internal
+   */
+  public readonly _meshShaders = new Map<number, KeptMeshShader>();
 
   /** Whether back faces are drawn too, lit with their normal flipped; set by the `doubleSided` option */
   // oxlint-disable-next-line pixijs-3d/require-standard-example -- read-only state
@@ -918,7 +969,9 @@ export class BaseMaterial3D<
       const queue = this._uploadQueue;
       if (!queue) {
         throw new Error(
-          '[BaseMaterial3D] _getBindGroup on a material no store has registered; a mesh drawing it registers it first',
+          `[BaseMaterial3D] ${this.constructor.name} is in no material store, so it has no row to bind. A mesh ` +
+            'registers its material, and so does `renderer.material3d.compilePassShader`; otherwise call ' +
+            '`renderer.material3d.materialStoreBuffer.register(material)` before binding it.',
         );
       }
       const binding = textures.length * 2;
@@ -955,8 +1008,8 @@ export class BaseMaterial3D<
    * built. `data` and `textures` are cast to `TData` and `TTextures` unchecked, so the type
    * arguments must match what the bits declare. A raw `descriptor` is laid out for you.
    * @param bits - The bits that declare the material's fields and textures
-   * @param textures - Slot contents by texture name, each a texture or a {@link TextureWithUvSet}; the rest get
-   *   `Texture.WHITE`
+   * @param textures - Slot contents by texture name, each a texture or a {@link TextureWithUvSet}; the rest start
+   *   white
    * @throws If two bits declare the same texture name.
    */
   protected _deriveLayoutFromBits(
@@ -1000,12 +1053,14 @@ export class BaseMaterial3D<
       }
     }
 
-    const slotNames: string[] = [];
+    const slots: MaterialTextureSlot[] = [];
     const uvSets = this._textureUvSets;
     uvSets.length = 0;
     for (const bit of layoutBits) {
       if (!bit.textures) continue;
-      for (const name of bit.textures) {
+      for (const declaration of bit.textures) {
+        const slot = toTextureSlot(declaration);
+        const name = slot.name;
         if (this._slotByName[name] !== undefined) {
           throw new Error(
             `[BaseMaterial3D] Duplicate texture '${name}' — bit "${bit.name}" redeclares a name another ` +
@@ -1016,14 +1071,16 @@ export class BaseMaterial3D<
         const paired = input !== undefined && !(input instanceof Texture);
 
         this._slotByName[name] = _textures.length;
-        _textures.push((paired ? input.texture : input) ?? Texture.WHITE);
+        _textures.push(
+          (paired ? input.texture : input) ?? (slot.type === 'texture_2d_array<f32>' ? WHITE_ARRAY : Texture.WHITE),
+        );
         uvSets.push(paired ? input.uvSet : 0);
-        slotNames.push(name);
+        slots.push(slot);
       }
     }
 
-    this.textures = new (getOrCreateMaterialTexturesClass(slotNames))(this) as TTextures;
-    this._materialLayoutBit = materialLayoutBit(structDef, slotNames);
+    this.textures = new (getOrCreateMaterialTexturesClass(slots.map((slot) => slot.name)))(this) as TTextures;
+    this._materialLayoutBit = materialLayoutBit(structDef, slots);
     this._textureSetId = textureSetId(_textures);
 
     this._deriveUvFrame();
@@ -1129,14 +1186,17 @@ export class BaseMaterial3D<
     const bit = passBitRegistry.get(name);
     if (bit === undefined || (this._passBit & bit) === 0) return;
     this._passBit &= ~bit;
-    const meshes = this._meshes.items;
+    const meshes = this._meshUsers.items;
     for (let i = 0; i < meshes.length; i++) meshes[i]._queueMeshUpdate();
+    for (const user of this.users) user.onMaterialPassesChanged(this);
   }
 
   private _markDescriptorDirty(): void {
     this._descriptorDirtyId++;
-    const meshes = this._meshes.items;
+    this._meshShaders.clear();
+    const meshes = this._meshUsers.items;
     for (let i = 0; i < meshes.length; i++) meshes[i]._markBatchDirty();
+    for (const user of this.users) user.onMaterialShaderChanged(this);
   }
 
   /**
@@ -1429,8 +1489,8 @@ export class BaseMaterial3D<
    * replaced whole. A group the material doesn't have, such as `clearcoat`, adds the feature.
    *
    * `extraBits` adds to this material's {@link BaseMaterial3D#extraBits}, skipping a bit it already
-   * has. Fields a new bit declares start at 0 and its texture slots hold `Texture.WHITE`, so set
-   * them on the copy. The fields of the extra bits it already had keep their values.
+   * has. Fields a new bit declares start at 0 and its texture slots start white, so set them on
+   * the copy. The fields of the extra bits it already had keep their values.
    *
    * A raw-`descriptor` material, or any class that inherits `BaseMaterial3D`'s `_toOptions`
    * unchanged, keeps every field value and texture it has, except those an option you pass sets.
@@ -1630,9 +1690,12 @@ export class BaseMaterial3D<
     this._uploadQueue = null;
     this._storeQueued = false;
     // oxlint-disable-next-line pixijs-3d/destroy-release -- a mesh still using the destroyed material removes itself from this list when it detaches or swaps material, and clear() resets its index so that remove is a no-op
-    this._meshes.clear();
+    this._meshUsers.clear();
+    // oxlint-disable-next-line pixijs-3d/destroy-release -- clear() keeps the set: a pipe still drawing the destroyed material calls users.delete in its own unload, which then does nothing
+    this.users.clear();
     this._uniformResource?.destroy(false);
     this._uniformResource = null;
+    (this._meshShaders as Map<number, KeptMeshShader> | null) = null;
 
     (this.data as TData | null) = null;
     (this.textures as TTextures | null) = null;
@@ -1647,7 +1710,8 @@ export class BaseMaterial3D<
 
   /**
    * The bind groups hold their resources unwatched, since a listener per material on a shared texture
-   * makes teardown N²; `DrawCommandList.refreshMaterialBindings` calls this once a texture changes
+   * makes teardown N²; `DrawCommandList.refreshMaterialBindings` calls this once a texture changes, and each
+   * material system's `bindMaterial` before every draw outside a mesh draw list, where no list watches the textures
    * @internal
    */
   public _refreshTextureBindings(): void {

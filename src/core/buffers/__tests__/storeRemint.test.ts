@@ -2,10 +2,10 @@ import { RendererType } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import type { DataStoreBuffer } from '~/core/buffers/DataStoreBuffer';
-import { GeometryDataStoreBuffer } from '~/core/buffers/GeometryDataStoreBuffer';
 import { MaterialDataStoreBuffer } from '~/core/buffers/MaterialDataStoreBuffer';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
+import { GeometryDataStoreBuffer } from '~/pipes/mesh/stores/GeometryDataStoreBuffer';
 
 const liveRows = <T extends object>(store: DataStoreBuffer<T>): number => {
   const probe = store as unknown as { _count: number; _freeCount: number };
@@ -40,7 +40,7 @@ describe('store re-mint hands the old row back', () => {
     expect(material._uploadQueue).toBe(storeB);
     expect(liveUnits(storeA)).toBe(0);
     expect(liveUnits(storeB)).toBe(units(material));
-    expect(material._materialIndex).toBeGreaterThanOrEqual(0);
+    expect(material.materialIndex).toBeGreaterThanOrEqual(0);
 
     storeA.destroy();
     storeB.destroy();

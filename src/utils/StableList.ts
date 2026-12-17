@@ -7,7 +7,7 @@ interface HasUid {
  * @internal
  */
 export class StableList<T extends HasUid> {
-  /** Never replaced, since `View3D._sceneBatch` keeps a reference to it */
+  /** Never replaced, since the mesh pipe's `sceneBatch` keeps a reference to it */
   public readonly items: (T | null)[] = [];
 
   /** Count of slots ever used, holes included, not of live items */

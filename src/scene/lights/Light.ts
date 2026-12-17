@@ -2,7 +2,6 @@ import { Color } from 'pixi.js';
 import type { ColorSource } from 'pixi.js';
 
 import type { CascadeSlot } from '../../core/render-passes/shadow/shadowPassUtils';
-import { releaseShadowCascades } from '../../core/render-passes/shadow/shadowPassUtils';
 import type { Matrix4 } from '../../math/matrix/Matrix4';
 import type { Box } from '../../math/shapes/Box';
 import type { Destroy3DOptions } from '../../utils/Destroy3DOptions';
@@ -468,7 +467,10 @@ export abstract class Light extends Container3D {
 
   private readonly _color: Color;
 
-  /** @internal */
+  /**
+   * Made by the view's shadow pass, which frees it when the light leaves the view or the pass unloads
+   * @internal
+   */
   public _gpuShadowData: ShadowData | null = null;
 
   /** @internal */
@@ -549,14 +551,6 @@ export abstract class Light extends Container3D {
     this._shadowRefreshRequested = true;
   }
 
-  /** @internal */
-  public _releaseShadowState(): void {
-    if (!this._gpuShadowData) return;
-
-    releaseShadowCascades(this._gpuShadowData);
-    this._gpuShadowData = null;
-  }
-
   /**
    * Removes the light from the scene and frees its shadow's GPU data
    *
@@ -569,8 +563,6 @@ export abstract class Light extends Container3D {
    */
   public override destroy(options?: Destroy3DOptions): void {
     if (this.destroyed) return;
-
-    this._releaseShadowState();
 
     this._shadowDataIndex = -1;
     this._shadowRefreshRequested = false;

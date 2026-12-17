@@ -2,10 +2,10 @@ import { getApp } from '@test-utils';
 import type { Application, Renderer } from 'pixi.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { cpuSubmission } from '~/core/cull';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { Material3D } from '~/materials/pbr/Material3D';
+import { cpuSubmission } from '~/pipes/mesh/cull';
 import { DirectionalLight } from '~/scene/lights/DirectionalLight';
 import { SpotLight } from '~/scene/lights/SpotLight';
 import { Mesh3D } from '~/scene/Mesh3D';
@@ -170,7 +170,7 @@ describe('RenderGraphDebugger on the shadow pass', () => {
       const second = createCaster();
       second.position.set(2, 0, 0);
       view3d.root.addChild(second);
-      view3d._sceneBatch.invalidateDrawCaches();
+      view3d._meshPipe.sceneBatch.invalidateDrawCaches();
       const frames = [renderShadowBundle(app, debug), renderShadowBundle(app, debug)];
       sun.refreshShadows();
       frames.push(renderShadowBundle(app, debug), renderShadowBundle(app, debug));
@@ -194,7 +194,7 @@ describe('RenderGraphDebugger on the shadow pass', () => {
       const second = createCaster();
       second.position.set(2, 0, 0);
       view3d.root.addChild(second);
-      view3d._sceneBatch.invalidateDrawCaches();
+      view3d._meshPipe.sceneBatch.invalidateDrawCaches();
       const frames = [renderShadowBundle(app, debug), renderShadowBundle(app, debug)];
       sun.refreshShadows();
       frames.push(renderShadowBundle(app, debug), renderShadowBundle(app, debug));
@@ -349,12 +349,12 @@ describe('RenderGraphDebugger on the shadow pass', () => {
 
 describe('RenderGraphDebugger on direct draws', () => {
   afterEach(() => {
-    delete cpuSubmission.forward;
+    delete cpuSubmission.shaded;
     delete cpuSubmission.shadow;
   });
 
   it('reads a batch the passes draw direct as reusing its bundles, frame after frame', async () => {
-    cpuSubmission.forward = Infinity;
+    cpuSubmission.shaded = Infinity;
     cpuSubmission.shadow = Infinity;
     await withScene('debug-direct-draws', (app, { view3d }) => {
       const debug = new RenderGraphDebugger({ view: view3d });

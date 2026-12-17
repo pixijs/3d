@@ -35,7 +35,7 @@ describe('Mesh3D options', () => {
 
     expect(mesh.parent).toBe(view.root);
     expect(mesh.view3d).toBe(view);
-    expect(view.meshes.items).toContain(mesh);
+    expect(view._meshPipe.meshes.items).toContain(mesh);
 
     view.destroy();
   });

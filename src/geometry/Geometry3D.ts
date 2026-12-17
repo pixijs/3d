@@ -1,11 +1,11 @@
 import { Buffer, BufferUsage, Geometry, NOOP } from 'pixi.js';
 import type { Attribute, Topology, TypedArray } from 'pixi.js';
 
-import type { GeometryDataStoreBuffer } from '../core/buffers/GeometryDataStoreBuffer';
-import type { MorphStoreBuffer } from '../core/buffers/MorphStoreBuffer';
 import type { ShaderBit } from '../core/shader/ShaderBit';
 import { Box } from '../math/shapes/Box';
 import { Sphere } from '../math/shapes/Sphere';
+import type { GeometryDataStoreBuffer } from '../pipes/mesh/stores/GeometryDataStoreBuffer';
+import type { MorphStoreBuffer } from '../pipes/mesh/stores/MorphStoreBuffer';
 import type { Mesh3D } from '../scene/Mesh3D';
 import { UnstableList } from '../utils/UnstableList';
 import type { GeometryAllocation } from './GeometryAtlas';
@@ -336,6 +336,26 @@ export interface Geometry3DOptions {
 }
 
 /**
+ * Something that draws a geometry and hears when its GPU data goes, such as a pipe of your own
+ *
+ * Join the geometry's {@link Geometry3D#users | users} with `geometry.users.add(this)` when you start drawing it,
+ * such as in your pipe's `init`, and leave with `geometry.users.delete(this)` when you stop, such as in its `unload`.
+ * One object can join as many geometries as it draws.
+ * @category geometry
+ * @advanced
+ */
+export interface GeometryUser {
+  /**
+   * Called when {@link Geometry3D#unload | unload} frees the geometry's GPU data. It runs only for a geometry the mesh
+   * pipe packed into its shared buffers, which gives up its place there, or a
+   * {@link Geometry3DOptions#dynamic | dynamic} one, which frees its own buffers. Drop what you kept from those
+   * buffers, such as offsets or a recorded draw, and build it again on your next draw.
+   * @param {Geometry3D} geometry - The geometry whose GPU data was freed.
+   */
+  onGeometryChanged(geometry: Geometry3D): void;
+}
+
+/**
  * A mesh's vertex and index data: positions plus optional normals, UVs, tangents, colours and
  * skinning data, in separate buffers or interleaved in one
  *
@@ -456,10 +476,22 @@ export class Geometry3D extends Geometry {
   public _atlasVacated = false;
 
   /**
-   * The meshes in a scene that draw this geometry; batch slots aren't listed
+   * The pipes of your own that draw this geometry and hear when its GPU data goes; see {@link GeometryUser}
+   *
+   * A pipe joins with `geometry.users.add(this)` when it starts drawing the geometry, such as in its `init`, and
+   * leaves with `geometry.users.delete(this)` when it stops. The view's own meshes aren't in it.
+   * @advanced
+   */
+  public readonly users = new Set<GeometryUser>();
+
+  /**
+   * The meshes drawing this geometry, which hear its GPU data go as `users` do; the mesh pipe keeps them apart from
+   * `users` only for speed. A mesh keeps its place here in `_geometryMeshIndex`, so it joins and leaves without a
+   * search. One index field is enough because a mesh has one geometry. Other pipes join `users`, and batch slots
+   * aren't listed.
    * @internal
    */
-  public readonly _meshes = new UnstableList<Mesh3D>('_geometryMeshIndex');
+  public readonly _meshUsers = new UnstableList<Mesh3D>('_geometryMeshIndex');
 
   /**
    * Row in the renderer's `GeometryDataStoreBuffer`; -1 until the store assigns one
@@ -759,7 +791,9 @@ export class Geometry3D extends Geometry {
     super.unload();
     this._bvh = null;
     // oxlint-disable-next-line pixijs-3d/destroy-release -- a mesh still using the destroyed geometry removes itself from this list when it detaches or swaps geometry, and clear() resets its index so that remove is a no-op
-    this._meshes.clear();
+    this._meshUsers.clear();
+    // oxlint-disable-next-line pixijs-3d/destroy-release -- clear() keeps the set: a pipe still drawing the destroyed geometry calls users.delete in its own unload, which then does nothing
+    this.users.clear();
     this._destroyed = true;
 
     super.destroy(destroyBuffers);
@@ -795,8 +829,9 @@ export class Geometry3D extends Geometry {
 
     if (allocation === null && !this.dynamic) return;
 
-    const meshes = this._meshes.items;
+    const meshes = this._meshUsers.items;
     for (let i = 0; i < meshes.length; i++) meshes[i]._markBatchDirty();
+    for (const user of this.users) user.onGeometryChanged(this);
   }
 
   /**

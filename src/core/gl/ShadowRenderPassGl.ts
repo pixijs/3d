@@ -1,14 +1,12 @@
 import type { WebGLRenderer } from 'pixi.js';
 
 import { stateFor3D } from '../../materials/BaseMaterial3D';
-import type { ShadowData } from '../../scene/lights/Light';
 import type { DepthHandle } from '../render-graph/ResourceHandle';
 import { RenderPassBit } from '../render-passes/RenderPass';
 import type { RenderSession } from '../render-passes/RenderSession';
 import { cascadeCountFor, castsShadowThisFrame } from '../render-passes/shadow/shadowPassUtils';
 import { ShadowRenderPassBase } from '../render-passes/shadow/ShadowRenderPassBase';
 import { shadowDepthClampBit } from '../shader/bits/shadowDepthClampBit';
-import { bindBatchStorage } from './renderForwardBatchesGl';
 import type { View3DPipeGl } from './View3DPipeGl';
 
 interface ShadowRenderPassGlOptions {
@@ -21,7 +19,7 @@ interface ShadowRenderPassGlOptions {
  * live map is never bound for sampling while the pass renders into it; WebGPU swaps in `DEPTH_EMPTY`
  * @internal
  */
-export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, ShadowData> {
+export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl> {
   constructor(options: ShadowRenderPassGlOptions) {
     const shadowState = stateFor3D();
     shadowState.depthTest = true;
@@ -46,46 +44,17 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, Shado
   /** WebGL keeps the native [-1, 1] depth range, which `shadowBitsGl` maps to [0, 1] when it samples */
   protected override readonly _applyZRangeFix = false;
 
-  /**
-   * Builds lists while any light casts with a claimed slot, hidden or not, and skips `nextBuild` with none, so no list
-   * goes stale or is marked built while empty. Layers are bound, not pushed, so `session.activeTarget` is reset.
-   */
-  public render(session: RenderSession): void {
+  /** Layers are bound, not pushed, so `session.activeTarget` is reset */
+  public override render(session: RenderSession): void {
     const { view3d, lights } = session;
-
-    if (!lights.find((light) => light.canCastShadow)) return;
 
     this._bindShadowSource(view3d, this.renderTarget.depthStencilTexture!);
 
-    this.pipe.renderer.colorMask.setMask(0);
+    const renderer = this.pipe.renderer;
+    const pipes = view3d._pipesByMode[this._drawOptions.mode];
+    const options = this._drawOptions;
 
-    const batcher = this.pipe.renderer.material3d.batcher;
-
-    const bindGroup = session.globalBindGroup;
-
-    const hasCaster = lights.some((l) => l.castShadow && l._gpuShadowData && l._shadowDataIndex >= 0);
-
-    for (const batch of view3d._meshBatches) {
-      if (!batch.renderData._worldVisible) continue;
-      const list = batch.drawLists[this.bit];
-      if (!list) continue;
-
-      const renderables = list.view;
-      if (renderables.count === 0 || !hasCaster) continue;
-
-      if (list.nextBuild(view3d._updateTick)) {
-        list.claimDrawBuilt();
-
-        batcher.build({
-          renderables,
-          list: list,
-          globalBindGroup: bindGroup,
-          passBit: this.bit,
-          batch,
-          view3d,
-        });
-      }
-    }
+    renderer.colorMask.setMask(0);
 
     for (const light of lights) {
       if (!castsShadowThisFrame(light)) continue;
@@ -96,28 +65,19 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl, Shado
         const slot = this._cascadeSlot(light, c);
         if (!slot.needsRender) continue;
 
-        const frustum = slot.cameraData.frustum;
+        renderer.renderTarget.bind({ target: this.renderTarget, clear: true, layer: light._shadowDataIndex + c });
 
-        this.pipe.renderer.renderTarget.bind({
-          target: this.renderTarget,
-          clear: true,
-          layer: light._shadowDataIndex + c,
-        });
+        options.passUid = slot.uid;
+        options.cameraData = slot.cameraData;
+        options.cullFrustum = slot.cameraData.frustum;
 
-        for (const batch of view3d._meshBatches) {
-          if (!batch.renderData._worldVisible) continue;
-          const list = batch.drawLists[this.bit];
-          if (!list || list.view.count === 0) continue;
-
-          bindBatchStorage(session, batch, list);
-          batcher.draw(this.pipe.renderer, list, batch, frustum, slot.cameraData);
-        }
+        for (let p = 0; p < pipes.length; p++) pipes[p].draw(options, session);
       }
 
       this._completeShadowUpdate(light);
     }
 
-    this.pipe.renderer.colorMask.setMask(0b1111);
+    renderer.colorMask.setMask(0b1111);
 
     session.activeTarget = null;
   }

@@ -4,8 +4,8 @@ import type { Application, Renderer, WebGLRenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { RenderGraph } from '~/core/render-graph/RenderGraph';
-import { ForwardRenderPass } from '~/core/render-passes/ForwardRenderPass';
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
+import { ShadedRenderPass } from '~/core/render-passes/ShadedRenderPass';
 import { solidMeshDescriptor } from '~/extras/post-processing/passes/solidMeshShader';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
@@ -132,7 +132,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
     });
   });
 
-  describe(`a graph built from one forward pass (${preference})`, () => {
+  describe(`a graph built from one shaded pass (${preference})`, () => {
     async function bareGraphScene(): Promise<{
       app: Application<Renderer>;
       view3d: View3D;
@@ -158,7 +158,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
             defaultDepth: (session) => session.defaultTarget.depthStencilTexture!,
           });
           built.addPass(
-            new ForwardRenderPass({
+            new ShadedRenderPass({
               renderer,
               name: 'opaque',
               bit: RenderPassBit.OPAQUE,
@@ -247,7 +247,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
             defaultDepth: (session) => session.defaultTarget.depthStencilTexture!,
           });
           graph.addPass(
-            new ForwardRenderPass({
+            new ShadedRenderPass({
               renderer,
               name: 'opaque',
               bit: RenderPassBit.OPAQUE,

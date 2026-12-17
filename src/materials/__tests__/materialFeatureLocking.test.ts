@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ShaderBit } from '~/core/shader/ShaderBit';
 import { Material3D } from '~/materials/pbr/Material3D';
+import { toTextureSlot } from '~/materials/utils/validateMaterialTextureSlots';
 import { View3D } from '~/scene/View3D';
 
 const makeView = () => new View3D({ width: 64, height: 64 });
@@ -12,7 +13,7 @@ function shaderSlots(bits: ShaderBit[]): Record<string, number> {
   const slots: Record<string, number> = {};
   let next = 0;
   for (const bit of bits) {
-    for (const name of bit.textures ?? []) slots[name] = next++;
+    for (const declaration of bit.textures ?? []) slots[toTextureSlot(declaration).name] = next++;
   }
   return slots;
 }
