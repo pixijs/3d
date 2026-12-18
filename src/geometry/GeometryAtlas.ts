@@ -124,53 +124,28 @@ export class GeometryAtlas {
 
   /**
    * Copies through `Uint32Array` views, as a float copy alters quantized normals that read as NaN. The
-   * word copy is unrolled to four words, the largest vertex format, because that beats an inner loop
+   * word copy is unrolled to four words, the largest vertex format, because that beats an inner loop.
+   * Bytes {@link GeometryAtlas#stage} laid out copy in one block
+   * @param geometry - The source mesh to merge in
+   * @param staged - The geometry's vertices in the atlas layout, from {@link GeometryAtlas#stage}
    */
-  public add(geometry: Geometry3D): GeometryAllocation {
+  public add(geometry: Geometry3D, staged?: Uint8Array): GeometryAllocation {
     const existing = geometry._geometryAtlasAllocation;
     if (existing && existing.atlas === this) return existing;
 
-    for (const name in geometry.attributes) {
-      if (geometry.attributes[name].instance) {
-        throw new Error(
-          `GeometryAtlas: Cannot add geometry with instance attribute "${name}". ` +
-            `The Atlas is for merging vertex data only; instance data would be lost.`,
-        );
-      }
-    }
-
-    if (geometry.attributeKey !== this.attributeKey) {
-      throw new Error(
-        `GeometryAtlas: attribute structure mismatch. Expected "${this.attributeKey}", got "${geometry.attributeKey}"`,
-      );
-    }
+    this._validate(geometry);
 
     const vertexCount = geometry.vertexCount;
     const srcIndices = geometry.indexBuffer.data;
     const indexCount = srcIndices.length;
 
-    const vertexCapacity = this._vertexBuffer.data.byteLength / this.vertexStride;
-    const indexCapacity = this._indexBuffer.data.length;
-
-    const needsVertexRoom = this._vertexCount + vertexCount > vertexCapacity;
-    const needsIndexRoom = this._indexCount + indexCount > indexCapacity;
-
-    if (needsVertexRoom || needsIndexRoom) {
-      const liveVertices = this._vertexCount - this._deadVertexCount;
-      const liveIndices = this._indexCount - this._deadIndexCount;
-      const vertexFits = liveVertices + vertexCount <= vertexCapacity;
-      const indexFits = liveIndices + indexCount <= indexCapacity;
-
-      if (vertexFits && indexFits) {
-        this.defragment();
-      } else {
-        if (this._deadVertexCount > 0 || this._deadIndexCount > 0) {
-          this.defragment();
-        }
-        this._ensureVertexCapacity(this._vertexCount + vertexCount);
-        this._ensureIndexCapacity(this._indexCount + indexCount);
-      }
+    if (staged && staged.byteLength !== vertexCount * this.vertexStride) {
+      throw new Error(
+        `GeometryAtlas: staged bytes (${staged.byteLength}) do not hold ${vertexCount} vertices at stride ${this.vertexStride}`,
+      );
     }
+
+    this._makeRoom(vertexCount, indexCount);
 
     const baseVertex = this._vertexCount;
     const firstIndex = this._indexCount;
@@ -183,45 +158,14 @@ export class GeometryAtlas {
     const dstByteOffset = baseVertex * vertexStride;
     const byteLength = vertexCount * vertexStride;
 
-    if (this._matchesAtlasLayout(geometry)) {
+    if (staged) {
+      vertexData.set(staged, dstByteOffset);
+    } else if (this._matchesAtlasLayout(geometry)) {
       const src = geometry.attributes[this._attributeInfo[0].name].buffer.data;
       vertexData.set(new Uint8Array(src.buffer, src.byteOffset, byteLength), dstByteOffset);
     } else {
-      const vertexWords = new Uint32Array(vertexData.buffer);
-
-      for (const { name, offset, byteSize } of this._attributeInfo) {
-        const attr = geometry.attributes[name];
-        const data = attr.buffer.data;
-        const srcStride = attr.stride ?? byteSize;
-        const srcOffset = attr.offset ?? 0;
-
-        if (((data.byteOffset | srcOffset | srcStride | byteSize) & 3) === 0) {
-          const srcWords = new Uint32Array(data.buffer, data.byteOffset, data.byteLength >> 2);
-          const srcStep = srcStride >> 2;
-          const dstStep = vertexStride >> 2;
-          let src = srcOffset >> 2;
-          let dst = (dstByteOffset + offset) >> 2;
-
-          for (let i = 0; i < vertexCount; i++) {
-            vertexWords[dst] = srcWords[src];
-            if (byteSize > 4) vertexWords[dst + 1] = srcWords[src + 1];
-            if (byteSize > 8) vertexWords[dst + 2] = srcWords[src + 2];
-            if (byteSize > 12) vertexWords[dst + 3] = srcWords[src + 3];
-            src += srcStep;
-            dst += dstStep;
-          }
-        } else {
-          const srcBytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-          let src = srcOffset;
-          let dst = dstByteOffset + offset;
-
-          for (let i = 0; i < vertexCount; i++) {
-            for (let b = 0; b < byteSize; b++) vertexData[dst + b] = srcBytes[src + b];
-            src += srcStride;
-            dst += vertexStride;
-          }
-        }
-      }
+      const bytes = new Uint8Array(vertexData.buffer, vertexData.byteOffset, vertexData.byteLength);
+      this._copyVertices(geometry, 0, vertexCount, bytes, dstByteOffset);
     }
 
     this._markVertexDirty(dstByteOffset, dstByteOffset + byteLength);
@@ -248,6 +192,131 @@ export class GeometryAtlas {
     geometry._atlasVacated = false;
     this._liveAllocations.push(allocation);
     return allocation;
+  }
+
+  /**
+   * Lays a geometry's vertices out in this atlas's layout, `bandBytes` per step, for {@link GeometryAtlas#add}
+   * to copy in one block. The geometry must not change while it is staged
+   * @param geometry - The geometry to lay out
+   * @param bandBytes - The most bytes one step lays out, one vertex at least
+   * @yields The bytes the step laid out
+   * @returns The staged bytes, or null when the geometry already has the atlas layout
+   */
+  public *stage(geometry: Geometry3D, bandBytes: number): Generator<number, Uint8Array | null, void> {
+    this._validate(geometry);
+    if (this._matchesAtlasLayout(geometry)) return null;
+
+    const vertexCount = geometry.vertexCount;
+    const stride = this.vertexStride;
+    const staged = new Uint8Array(vertexCount * stride);
+    const band = Math.max(1, Math.floor(bandBytes / stride));
+
+    for (let first = 0; first < vertexCount; first += band) {
+      const count = Math.min(band, vertexCount - first);
+
+      this._copyVertices(geometry, first, count, staged, first * stride);
+      yield count * stride;
+    }
+
+    return staged;
+  }
+
+  /**
+   * Makes room for a geometry, so the {@link GeometryAtlas#add} that follows neither compacts nor grows the atlas
+   * @param geometry - The geometry about to join
+   * @returns The vertex bytes the compaction or the growth moved, 0 when there was room
+   */
+  public reserve(geometry: Geometry3D): number {
+    return this._makeRoom(geometry.vertexCount, geometry.indexBuffer.data.length);
+  }
+
+  /** Compacts the atlas, and grows it if needed, so `vertexCount` and `indexCount` more fit; returns the live bytes moved */
+  private _makeRoom(vertexCount: number, indexCount: number): number {
+    const vertexCapacity = this._vertexBuffer.data.byteLength / this.vertexStride;
+    const indexCapacity = this._indexBuffer.data.length;
+
+    if (this._vertexCount + vertexCount <= vertexCapacity && this._indexCount + indexCount <= indexCapacity) return 0;
+
+    const liveVertices = this._vertexCount - this._deadVertexCount;
+    const liveIndices = this._indexCount - this._deadIndexCount;
+
+    if (liveVertices + vertexCount <= vertexCapacity && liveIndices + indexCount <= indexCapacity) {
+      this.defragment();
+    } else {
+      if (this._deadVertexCount > 0 || this._deadIndexCount > 0) {
+        this.defragment();
+      }
+      this._ensureVertexCapacity(this._vertexCount + vertexCount);
+      this._ensureIndexCapacity(this._indexCount + indexCount);
+    }
+
+    return liveVertices * this.vertexStride;
+  }
+
+  private _validate(geometry: Geometry3D): void {
+    for (const name in geometry.attributes) {
+      if (geometry.attributes[name].instance) {
+        throw new Error(
+          `GeometryAtlas: Cannot add geometry with instance attribute "${name}". ` +
+            `The Atlas is for merging vertex data only; instance data would be lost.`,
+        );
+      }
+    }
+
+    if (geometry.attributeKey !== this.attributeKey) {
+      throw new Error(
+        `GeometryAtlas: attribute structure mismatch. Expected "${this.attributeKey}", got "${geometry.attributeKey}"`,
+      );
+    }
+  }
+
+  /**
+   * Copies `count` vertices from vertex `first` into `dst` in the atlas layout, attribute by attribute: through
+   * `Uint32Array` words when aligned, else byte by byte
+   */
+  private _copyVertices(
+    geometry: Geometry3D,
+    first: number,
+    count: number,
+    dst: Uint8Array,
+    dstByteOffset: number,
+  ): void {
+    const vertexStride = this.vertexStride;
+    const dstWords = new Uint32Array(dst.buffer, dst.byteOffset, dst.byteLength >> 2);
+
+    for (const { name, offset, byteSize } of this._attributeInfo) {
+      const attr = geometry.attributes[name];
+      const data = attr.buffer.data;
+      const srcStride = attr.stride ?? byteSize;
+      const srcOffset = (attr.offset ?? 0) + first * srcStride;
+
+      if (((data.byteOffset | dst.byteOffset | srcOffset | srcStride | byteSize) & 3) === 0) {
+        const srcWords = new Uint32Array(data.buffer, data.byteOffset, data.byteLength >> 2);
+        const srcStep = srcStride >> 2;
+        const dstStep = vertexStride >> 2;
+        let src = srcOffset >> 2;
+        let at = (dstByteOffset + offset) >> 2;
+
+        for (let i = 0; i < count; i++) {
+          dstWords[at] = srcWords[src];
+          if (byteSize > 4) dstWords[at + 1] = srcWords[src + 1];
+          if (byteSize > 8) dstWords[at + 2] = srcWords[src + 2];
+          if (byteSize > 12) dstWords[at + 3] = srcWords[src + 3];
+          src += srcStep;
+          at += dstStep;
+        }
+      } else {
+        const srcBytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        let src = srcOffset;
+        let at = dstByteOffset + offset;
+
+        for (let i = 0; i < count; i++) {
+          for (let b = 0; b < byteSize; b++) dst[at + b] = srcBytes[src + b];
+          src += srcStride;
+          at += vertexStride;
+        }
+      }
+    }
   }
 
   /**
