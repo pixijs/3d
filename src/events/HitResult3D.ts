@@ -140,7 +140,8 @@ export interface IHitVolume3D {
  *   `triangleIndex`. `Box` and `Sphere` hits have zeros and `-1`; an {@link IHitVolume3D} fills in
  *   what it chooses.
  * - Per-triangle tests hit back faces too, and the normal follows the triangle's winding, so it can
- *   face away from the camera.
+ *   face away from the camera. A negative scale reverses the winding, and the normal with it.
+ * - A node scaled to 0 along an axis never hits, whatever its volume.
  * - With the camera inside a box or sphere, a mesh's default bounding box included, the hit is
  *   where the ray leaves it, on the far side.
  * - On a `Mesh3D`, `'box'` and `'geometry'` keep reading the mesh's current geometry, even after a
