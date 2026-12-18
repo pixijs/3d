@@ -93,9 +93,9 @@ const cases: Case[] = [
   },
   {
     name: 'pixi-bundled',
-    // Without `app.init()`, rolldown keeps pixi's renderers in the entry and splits nothing.
-    // Rolldown only, since pixi.js's index imports its WebGPU renderer and esbuild
-    // loads that upfront even without @pixi/3d.
+    // Needs the top-level `await`: without one, rolldown's chunk optimization merges pixi's
+    // renderers into the entry and splits nothing. Rolldown only, since pixi.js's index
+    // imports its WebGPU renderer and esbuild loads that upfront even without @pixi/3d.
     source:
       "import { Application } from 'pixi.js'; import { View3D } from '@pixi/3d'; const app = new Application(); await app.init(); app.stage.addChild(new View3D());",
     bundlers: { rolldown: (entryFile) => bundleRolldown(entryFile, true) },
