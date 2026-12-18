@@ -33,6 +33,7 @@ Each line compiles after a plain rename and still changes what you see. The firs
 - `ticker.deltaTime` measures time in 60 fps frames, not seconds. For the seconds that Three.js's getDelta() returns, use `ticker.deltaMS / 1000`. The ticker caps `deltaMS` at 100 ms, so below 10 fps motion slows down.
 - Where Three.js called `controls.update()` or `mixer.update(dt)` in the loop, build the controller or model with `autoUpdate: false`. Then call its `update(ticker)` from `app.ticker`, so it steps in the same frame as your code.
 - The camera defaults to a field of view of 60 and a far plane of 1000 ({@link Camera3D#fov}, {@link Camera3D#far}). Three.js apps usually pass 50 and 2000, so set both.
+- {@link Camera3D#viewOffset | viewOffset} slides the picture the opposite way to Three.js's setViewOffset, in fractions of the picture instead of pixels. To port a shift, use `viewOffset.set(-x / width, -y / height)`, with the full width and height that setViewOffset takes first. One tile of a larger picture needs {@link Camera3D#zoom | zoom} and a different offset.
 
 **Colour and output**
 

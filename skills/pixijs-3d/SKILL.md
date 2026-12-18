@@ -4,7 +4,7 @@ description: 'Use this skill whenever writing or editing code that uses PixiJS 3
 license: MIT
 ---
 
-PixiJS 3D (`@pixi/3d`) is the fastest 3D renderer for the web, built on PixiJS. A `View3D` is a display object on the Pixi stage that renders a 3D scene into its rectangle, and 2D sprites, text and UI share the canvas with it. The scene hangs from `view.root`, the view owns its `camera`, lights are nodes in the scene, and the Pixi application ticker is the frame loop.
+PixiJS 3D (`@pixi/3d`) is the fastest 3D engine for the web, built for games and apps, and it runs inside a PixiJS application. A `View3D` is a display object on the Pixi stage that renders a 3D scene into its rectangle, and 2D sprites, text and UI share the canvas with it. The scene hangs from `view.root`, the view owns its `camera`, lights are nodes in the scene, and the Pixi application ticker is the frame loop.
 
 This file gives you the mental model, a complete starting app, and the conventions that catch people. The `references/` folder has one complete, runnable recipe per job; open the one you need.
 
@@ -185,7 +185,7 @@ Each line is the fix; its link owns the rule. These run without errors and draw 
 | built-in geometries, custom vertex data, terrain, lines and points, wide lines, trails and hair (`RibbonGeometry`)                                                            | `references/geometry.md`             |
 | thousands of instances, per-instance data, batching, LOD                                                                                                                      | `references/instancing.md`           |
 | click, hover, drag, move/rotate/scale handles (`TransformGizmo`), raycast, screen-to-world, keyboard, triangle BVH: ground height, line of sight, closest point, collision    | `references/picking-and-input.md`    |
-| camera control, orbit, first-person, orthographic, clipping, follow                                                                                                           | `references/cameras.md`              |
+| camera control, orbit, first-person, orthographic, clipping, follow, room for a UI panel                                                                                      | `references/cameras.md`              |
 | skybox, cubemaps, HDR (.hdr), image-based lighting, fog, tone mapping                                                                                                         | `references/environment-and-sky.md`  |
 | bloom, SSAO, depth of field, tilt-shift, motion blur, FXAA, effect order, scene resolution                                                                                    | `references/post-processing.md`      |
 | emitters, bursts, hand-driven particles                                                                                                                                       | `references/particles.md`            |

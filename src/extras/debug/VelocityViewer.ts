@@ -7,14 +7,14 @@ import type { EffectFragment, EffectIO, PostEffectOptions } from '../../post-pro
 import { velocityOutput } from '../scene-outputs/velocityOutput';
 
 /**
- * `sign(uFxClip.w)` is positive when `v` runs up the image, so it makes the velocity up-positive;
+ * `sign(projectionScale().y)` is positive when `v` runs up the image, so it makes the velocity up-positive;
  * a still pixel takes direction `(1, 0)`, since `atan2(0, 0)` is undefined
  */
 const VELOCITY_FRAGMENT: EffectFragment = {
   gpu: /* wgsl */ `
 fn effect(uv: vec2<f32>) -> vec4<f32> {
   let velocity = sampleColor(uv).xy;
-  let up = sign(fxh.uFxClip.w);
+  let up = sign(projectionScale().y);
   let pixels = vec2<f32>(velocity.x, velocity.y * up) / texel();
   let speed = length(pixels);
   let direction = select(pixels, vec2<f32>(1.0, 0.0), speed <= 1e-6);
@@ -26,7 +26,7 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
   gl: /* glsl */ `
 vec4 effect(vec2 uv) {
   vec2 velocity = sampleColor(uv).xy;
-  float up = sign(uFxClip.w);
+  float up = sign(projectionScale().y);
   vec2 pixels = vec2(velocity.x, velocity.y * up) / texel();
   float speed = length(pixels);
   vec2 direction = mix(pixels, vec2(1.0, 0.0), step(speed, 1e-6));

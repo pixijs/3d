@@ -26,6 +26,7 @@ Most often hit first. Each line is the fix.
 - `ticker.deltaTime` counts 60 fps frames: use `ticker.deltaMS / 1000` for getDelta(). `deltaMS` is capped at 100 ms (and scaled by `ticker.speed`), so below 10 fps motion slows; use `ticker.elapsedMS / 1000` where simulated time must keep up with the clock.
 - `OrbitCamera`, `FPSCamera`, `model.player` and `ParticleSystem3D` step themselves on `Ticker.shared`, not `app.ticker`: pass `autoUpdate: false` and call `update(ticker)` from `app.ticker` where three called `controls.update()` or `mixer.update(dt)`.
 - Camera defaults are fov 60 and far 1000 (three: 50 and 2000): set both.
+- A setViewOffset(w, h, x, y, w, h) that shifts the image becomes `camera.viewOffset.set(-x / w, -y / h)`: fractions, not pixels, and the opposite way. One tile of a larger picture needs `camera.zoom` and a different offset.
 
 **Colour and output**
 

@@ -110,6 +110,40 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       });
     }
 
+    it("adds to the camera's viewOffset and stays out of the camera's own projection", async () => {
+      const size = 32;
+      const app = await getApp<Renderer>({
+        id: `camera-jitter-view-offset-${preference}`,
+        appOptions: { preference, width: size, height: size, resolution: 1, backgroundColor: 0x000000 },
+      });
+      const view3d = new View3D({ width: size, height: size });
+
+      try {
+        app.stage.addChild(view3d);
+        const camera = view3d.camera;
+        camera.useOrthographic(10, 0.1, 100);
+        camera.position.set(0, 0, 10);
+
+        const quad = new Mesh3D({
+          geometry: new PlaneGeometry({ width: 20, height: 20 }),
+          material: new FlatMaterial({ doubleSided: true }),
+        });
+        quad.position.set(-10, 10, 0);
+        view3d.root.addChild(quad);
+
+        camera.viewOffset.set(0.125, 0.25);
+        expect(coverage(await renderFrame(app), size)).toEqual({ columns: 16 + 4, rows: 16 + 8 });
+        const offset = Float32Array.from(camera.projection.elements);
+
+        camera.jitter.set(1, 2);
+        expect(coverage(await renderFrame(app), size)).toEqual({ columns: 16 + 4 + 1, rows: 16 + 8 + 2 });
+        expect(camera.projection.elements).toEqual(offset);
+      } finally {
+        view3d.destroy(true);
+        app.destroy();
+      }
+    });
+
     it('moves the image by scene pixels when View3D.resolution draws the scene at half size', async () => {
       const size = 32;
       const physical = size * 2;
