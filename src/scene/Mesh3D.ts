@@ -141,6 +141,16 @@ export interface Mesh3DOptions extends Container3DOptions {
    * @advanced
    */
   renderPipeId?: string | null;
+  /**
+   * Bit mask {@link View3D#raycastAll} matches against; see {@link Mesh3D#layers}
+   * @default 1
+   * @example
+   * ```ts
+   * const GIZMO = 1 << 1;
+   * const arrow = new Mesh3D({ geometry, material, layers: GIZMO });
+   * ```
+   */
+  layers?: number;
 }
 
 /**
@@ -240,6 +250,25 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    */
   public renderOrder = 0;
 
+  /**
+   * Bit mask that {@link View3D#raycastAll} matches against its `layers` option, to test only some
+   * meshes
+   *
+   * A mesh is tested when the two share a bit; each of the 32 bits is a layer. A parent mesh's mask
+   * doesn't pass to its children. Drawing, pointer events and {@link View3D#raycast} ignore it.
+   * @example
+   * ```ts
+   * const GIZMO = 1 << 1;
+   * gizmo.traverse((node) => {
+   *   if (node instanceof Mesh3D) node.layers = GIZMO;
+   * });
+   *
+   * const count = view3d.raycastAll(ray, hits, { layers: GIZMO }); // only the gizmo's meshes
+   * ```
+   * @default 1
+   */
+  public layers = 1;
+
   /** @internal */
   public _morph?: Morph;
 
@@ -337,6 +366,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
       billboardMode,
       renderOrder,
       weights,
+      layers,
       hitVolume,
       width,
       height,
@@ -358,6 +388,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     this.receiveShadow = receiveShadow!;
     this._billboardMode = billboardMode!;
     if (renderOrder !== undefined) this.renderOrder = renderOrder;
+    if (layers !== undefined) this.layers = layers;
     if (geometry.morphTargetCount > 0) {
       this._morph = new Morph(weights ?? new Float32Array(geometry.morphTargetCount));
     }
@@ -474,7 +505,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     }
     this._material = value;
     this._markBatchDirty();
-    this._markStoreDirty();
+    if (this._storeIndex < 0) this._markStoreDirty();
     this._lastDescriptorDirtyId = -1;
     this._updatePlaceholderMask();
   }

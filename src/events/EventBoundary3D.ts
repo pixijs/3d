@@ -54,6 +54,14 @@ const POINTER_EVENT_TYPES = [
 
 type Forwarded3DPointerType = (typeof POINTER_EVENT_TYPES)[number];
 
+/** Sent by pixi without propagation, still carrying the stop flags the `pointerup` before them left */
+const UP_OUTSIDE_TYPES: ReadonlySet<Forwarded3DPointerType> = new Set([
+  'pointerupoutside',
+  'mouseupoutside',
+  'rightupoutside',
+  'touchendoutside',
+]);
+
 /** The repeat-click window 2D's `EventBoundary` hard-codes */
 const MULTI_CLICK_INTERVAL_MS = 200;
 
@@ -479,7 +487,7 @@ export class EventBoundary3D {
       const cx = wt[12] - ox;
       const cy = wt[13] - oy;
       const cz = wt[14] - oz;
-      const along = Math.max(cx * dirX + cy * dirY + cz * dirZ, 0);
+      const along = Math.min(bestDistance, Math.max(cx * dirX + cy * dirY + cz * dirZ, 0));
       const px = cx - dirX * along;
       const py = cy - dirY * along;
       const pz = cz - dirZ * along;
@@ -522,11 +530,15 @@ export class EventBoundary3D {
       out.normal.set(0, 0, 0);
     }
     out.target = bestNode;
+    out.node = bestSurfaceNode!;
     out.distance = bestDistance;
     return true;
   }
 
-  /** As `Ray#applyMatrix4` into `_scratchLocalRay`, returning the local length of one world unit along the ray */
+  /**
+   * As `Ray#applyMatrix4` into `_scratchLocalRay`, returning the local length of one world unit along the
+   * ray. `toLocalRay` in `raycastMeshes.ts` does the same; keep the two copies in step
+   */
   private _toLocalRay(worldRay: Ray, inverse: Matrix4): number {
     const local = this._scratchLocalRay;
     worldRay.origin.applyAffineMatrix4(inverse, local.origin);
@@ -603,10 +615,18 @@ export class EventBoundary3D {
   /**
    * `mouseupoutside`, `rightupoutside` and `touchendoutside` do nothing here: `_emitUpOutsideWalk`
    * already sent them, node by node
+   *
+   * pixi still calls the View's plain listeners after its `on*` handler or a capture listener calls
+   * `stopPropagation()`, and a lone one even after `stopImmediatePropagation()`, so this checks both flags.
    * @param type - Emitter key, which for an alias differs from `event.type`.
    * @param event - The event.
    */
   private _dispatch3DEvent(type: Forwarded3DPointerType, event: FederatedPointerEvent): void {
+    if ((event.propagationStopped || event.propagationImmediatelyStopped) && !UP_OUTSIDE_TYPES.has(type)) {
+      this._stopViewPropagation(event);
+      return;
+    }
+
     switch (type) {
       case 'pointerout': {
         const record = this._pointerRecords.get(event.pointerId);

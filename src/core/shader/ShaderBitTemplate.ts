@@ -37,7 +37,9 @@ export interface ResolvedBindGroup {
  * The WGSL template holds both entry points, so its slots carry the stage as a prefix: a bit's
  * `vertex.body` fills `{{vertexBody}}`. Each GLSL template holds one stage, so `vertex.body` fills
  * the vertex template's `{{body}}`. To write the bits' `outputs`, a template adds the slots
- * {@link ShaderBit#outputs} lists; any other template writes its fragment outputs itself.
+ * {@link ShaderBit#outputs} lists; any other template writes its fragment outputs itself. To take
+ * a pipe's `fragment.fetch`, a WGSL template writes its fragment entry as
+ * `fn mainFragment({{fragmentInputParam}})` and opens it with `{{fragmentFetch}}`.
  *
  * A template that draws meshes needs the vertex `deform` slot, where the engine skins and morphs them, and on WebGPU
  * the vertex `fetch` slot, where it reads each mesh;
@@ -96,7 +98,8 @@ export interface ResolvedBindGroup {
  *     }
  *
  *     @fragment
- *     fn mainFragment(input: FragmentInput) -> @location(0) vec4<f32> {
+ *     fn mainFragment({{fragmentInputParam}}) -> @location(0) vec4<f32> {
+ *       {{fragmentFetch}}
  *       var normal = normalize(input.vNormal);
  *       var albedo = vec3<f32>(1.0);
  *       var finalColor: vec3<f32>;

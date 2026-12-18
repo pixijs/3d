@@ -9,7 +9,8 @@ import { resolveShaderBits } from '../core/shader/resolveShaderBits';
 import type { ShaderBit } from '../core/shader/ShaderBit';
 import { ShaderDescriptor } from '../core/shader/ShaderDescriptor';
 import type { ShaderDescriptorOptions } from '../core/shader/ShaderDescriptor';
-import { SHARED_DEFAULT_TEXTURES } from '../core/textures/DefaultTextures';
+import { SHARED_DEFAULT_TEXTURES, WHITE_ARRAY } from '../core/textures/DefaultTextures';
+import type { KeptMeshShader } from '../pipes/mesh/MeshPipe';
 import type { Mesh3D } from '../scene/Mesh3D';
 import type { View3D } from '../scene/View3D';
 import { copyState } from '../utils/copyState';
@@ -24,7 +25,8 @@ import { getOrCreateMaterialTexturesClass } from './utils/createMaterialTextures
 import type { MaterialTextures } from './utils/createMaterialTexturesClass';
 import { refreshBindGroup } from './utils/refreshBindGroup';
 import { textureSetId } from './utils/textureSetId';
-import { collectTextureNames } from './utils/validateMaterialTextureSlots';
+import { collectTextureNames, toTextureSlot } from './utils/validateMaterialTextureSlots';
+import type { MaterialTextureSlot } from './utils/validateMaterialTextureSlots';
 
 /** @internal */
 export interface MaterialUploadQueue {
@@ -196,8 +198,8 @@ export interface BaseMaterial3DOptions {
    * Textures by slot name, for the slots a `descriptor` or `extraBits` declares
    *
    * The bits' `textures` arrays decide which slots exist; this map only fills them. A slot left out
-   * gets `Texture.WHITE`. A `baseColor` entry here wins over
-   * {@link BaseMaterial3DOptions#baseColorTexture}.
+   * gets `Texture.WHITE`, or a white array of one layer for a 2D array slot. A `baseColor` entry
+   * here wins over {@link BaseMaterial3DOptions#baseColorTexture}.
    * @example
    * ```ts
    * new BaseMaterial3D({
@@ -651,6 +653,15 @@ export class BaseMaterial3D<
    */
   public _descriptorDirtyId = 0;
 
+  /**
+   * The shaders the mesh pipe keeps for this material, keyed by `MeshPipe._computeShaderKey`
+   *
+   * It's on the material only for speed, in place of a `WeakMap` on the pipe, and `_markDescriptorDirty` clears it.
+   * Other pipes keep their own shaders.
+   * @internal
+   */
+  public readonly _meshShaders = new Map<number, KeptMeshShader>();
+
   /** Whether back faces are drawn too, lit with their normal flipped; set by the `doubleSided` option */
   // oxlint-disable-next-line pixijs-3d/require-standard-example -- read-only state
   public readonly doubleSided: boolean;
@@ -997,8 +1008,8 @@ export class BaseMaterial3D<
    * built. `data` and `textures` are cast to `TData` and `TTextures` unchecked, so the type
    * arguments must match what the bits declare. A raw `descriptor` is laid out for you.
    * @param bits - The bits that declare the material's fields and textures
-   * @param textures - Slot contents by texture name, each a texture or a {@link TextureWithUvSet}; the rest get
-   *   `Texture.WHITE`
+   * @param textures - Slot contents by texture name, each a texture or a {@link TextureWithUvSet}; the rest start
+   *   white
    * @throws If two bits declare the same texture name.
    */
   protected _deriveLayoutFromBits(
@@ -1042,12 +1053,14 @@ export class BaseMaterial3D<
       }
     }
 
-    const slotNames: string[] = [];
+    const slots: MaterialTextureSlot[] = [];
     const uvSets = this._textureUvSets;
     uvSets.length = 0;
     for (const bit of layoutBits) {
       if (!bit.textures) continue;
-      for (const name of bit.textures) {
+      for (const declaration of bit.textures) {
+        const slot = toTextureSlot(declaration);
+        const name = slot.name;
         if (this._slotByName[name] !== undefined) {
           throw new Error(
             `[BaseMaterial3D] Duplicate texture '${name}' — bit "${bit.name}" redeclares a name another ` +
@@ -1058,14 +1071,16 @@ export class BaseMaterial3D<
         const paired = input !== undefined && !(input instanceof Texture);
 
         this._slotByName[name] = _textures.length;
-        _textures.push((paired ? input.texture : input) ?? Texture.WHITE);
+        _textures.push(
+          (paired ? input.texture : input) ?? (slot.type === 'texture_2d_array<f32>' ? WHITE_ARRAY : Texture.WHITE),
+        );
         uvSets.push(paired ? input.uvSet : 0);
-        slotNames.push(name);
+        slots.push(slot);
       }
     }
 
-    this.textures = new (getOrCreateMaterialTexturesClass(slotNames))(this) as TTextures;
-    this._materialLayoutBit = materialLayoutBit(structDef, slotNames);
+    this.textures = new (getOrCreateMaterialTexturesClass(slots.map((slot) => slot.name)))(this) as TTextures;
+    this._materialLayoutBit = materialLayoutBit(structDef, slots);
     this._textureSetId = textureSetId(_textures);
 
     this._deriveUvFrame();
@@ -1178,6 +1193,7 @@ export class BaseMaterial3D<
 
   private _markDescriptorDirty(): void {
     this._descriptorDirtyId++;
+    this._meshShaders.clear();
     const meshes = this._meshUsers.items;
     for (let i = 0; i < meshes.length; i++) meshes[i]._markBatchDirty();
     for (const user of this.users) user.onMaterialShaderChanged(this);
@@ -1473,8 +1489,8 @@ export class BaseMaterial3D<
    * replaced whole. A group the material doesn't have, such as `clearcoat`, adds the feature.
    *
    * `extraBits` adds to this material's {@link BaseMaterial3D#extraBits}, skipping a bit it already
-   * has. Fields a new bit declares start at 0 and its texture slots hold `Texture.WHITE`, so set
-   * them on the copy. The fields of the extra bits it already had keep their values.
+   * has. Fields a new bit declares start at 0 and its texture slots start white, so set them on
+   * the copy. The fields of the extra bits it already had keep their values.
    *
    * A raw-`descriptor` material, or any class that inherits `BaseMaterial3D`'s `_toOptions`
    * unchanged, keeps every field value and texture it has, except those an option you pass sets.
@@ -1679,6 +1695,7 @@ export class BaseMaterial3D<
     this.users.clear();
     this._uniformResource?.destroy(false);
     this._uniformResource = null;
+    (this._meshShaders as Map<number, KeptMeshShader> | null) = null;
 
     (this.data as TData | null) = null;
     (this.textures as TTextures | null) = null;

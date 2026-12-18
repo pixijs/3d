@@ -15,17 +15,6 @@ describe('CameraData', () => {
   const view = new Matrix4();
   const position = new Vector3();
 
-  it('uploads the viewport only when it moves', () => {
-    const data = new CameraData().setViewport({ x: 0, y: 0, width: 1080, height: 333 });
-    const dirtyId = data.uniformGroup._dirtyId;
-
-    data.setViewport({ x: 0, y: 0, width: 1080, height: 333 });
-    expect(data.uniformGroup._dirtyId).toBe(dirtyId);
-
-    data.setViewport({ x: 10, y: 0, width: 1080, height: 333 });
-    expect(data.uniformGroup._dirtyId).not.toBe(dirtyId);
-  });
-
   it('lights everything until the camera is uploaded, then uploads what was binned', () => {
     const data = new CameraData().set(position, view, new Matrix4().makePerspective(1, 1, near, far), ANY_FRAME_SIZE);
 

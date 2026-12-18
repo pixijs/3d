@@ -1,10 +1,10 @@
 ---
 name: pixijs-3d
-description: 'Use this skill whenever writing or editing code that uses PixiJS 3D (@pixi/3d): scenes, View3D, Mesh3D, Model3D, lights, shadows, cameras, OrbitCamera, FPSCamera, materials, Material3D, textures, glTF models and animation, BatchedMesh3D instancing, picking and pointer events, raycasts and collision against mesh triangles (BVH, three-mesh-bvh), post-processing (bloom, SSAO), particles, wide lines and trails (RibbonGeometry), render to texture, ContainerTexture, custom shader bits, 2D HUD over 3D, Sprite3D billboards, tone mapping and HDR environments, scene graph and transforms (local and world space, reparenting, bounds), vector and quaternion math (Vector3, Quaternion, Matrix4, slerp, Box, Ray, Plane, Frustum), porting a Three.js app. Read it before writing any @pixi/3d code: the API is new and differs from Three.js and from pixi3d, an older, unrelated npm package. Triggers on: @pixi/3d, pixi 3d, PixiJS 3D, View3D, Mesh3D, Model3D, Camera3D, Container3D, 3D scene in pixi, port or convert from Three.js.'
+description: 'Use this skill whenever writing or editing code that uses PixiJS 3D (@pixi/3d): scenes, View3D, Mesh3D, Model3D, lights, shadows, cameras, OrbitCamera, FPSCamera, TransformGizmo handles (TransformControls), materials, Material3D, textures, glTF models and animation, BatchedMesh3D instancing, picking and pointer events, raycasts and collision against mesh triangles (BVH, three-mesh-bvh), post-processing (bloom, SSAO), particles, wide lines and trails (RibbonGeometry), render to texture, ContainerTexture, custom shader bits, 2D HUD over 3D, Sprite3D billboards, tone mapping and HDR environments, scene graph and transforms (local and world space, reparenting, bounds), vector and quaternion math (Vector3, Quaternion, Matrix4, slerp, Box, Ray, Plane, Frustum), porting a Three.js app. Read it before writing any @pixi/3d code: the API is new and differs from Three.js and from pixi3d, an older, unrelated npm package. Triggers on: pixi 3d, Camera3D, Container3D, 3D scene in pixi, port or convert from Three.js.'
 license: MIT
 ---
 
-PixiJS 3D (`@pixi/3d`) is PixiJS's 3D extension. A `View3D` is an ordinary 2D display object on the Pixi stage that renders a 3D scene into its rectangle, so 3D and 2D mix freely. The scene hangs from `view.root`, the view owns its `camera`, lights are nodes in the scene, and the Pixi application ticker is the frame loop.
+PixiJS 3D (`@pixi/3d`) is the fastest 3D renderer for the web, built on PixiJS. A `View3D` is a display object on the Pixi stage that renders a 3D scene into its rectangle, and 2D sprites, text and UI share the canvas with it. The scene hangs from `view.root`, the view owns its `camera`, lights are nodes in the scene, and the Pixi application ticker is the frame loop.
 
 This file gives you the mental model, a complete starting app, and the conventions that catch people. The `references/` folder has one complete, runnable recipe per job; open the one you need.
 
@@ -98,7 +98,7 @@ app.ticker.add((ticker) => {
 - **Lighting.** `DirectionalLight`, `PointLight`, `SpotLight`, `AmbientLight` are nodes. Soft fill comes from the view's `environment`: `{ skyColor, groundColor, intensity }` for a hemisphere, or a `CubeTexture` (`.cubemap` or `.hdr` via `Assets.load`) for image-based lighting. Shadows: `castShadow` on the light, `castShadow` / `receiveShadow` on meshes, `shadowQuality` (`'low' | 'medium' | 'high' | 'ultra'`) on the view.
 - **Materials.** `Material3D` is physically based (`baseColor`, `metallic`, `roughness`, `baseColorTexture`, `alphaMode`, `alpha`); glow is an opt-in group, `emissive: { color, strength }`, never a plain colour. `FlatMaterial` is unlit. Custom looks come from shader bits in `extraBits`, not a ShaderMaterial class. `material.clone(options)` copies a material with options changed or bits added.
 - **Models.** `Assets.load<Scene3DSource>(url)` then `new Model3D({ source })`. Animation clips play through `model.player`. Models from one source share its materials; `model.materials` gives one model its own.
-- **Extras.** `OrbitCamera`, `FPSCamera`, `ParticleSystem3D`, `BloomEffect`, `SsaoEffect`, `DepthOfFieldEffect`, `MotionBlurEffect`, `TintEffect`, `FxaaEffect`, `ToonMaterial`, `PortalPass`, `PortalMaterial`, `dissolveBit` live in `@pixi/3d/extras`.
+- **Extras.** `OrbitCamera`, `FPSCamera`, `TransformGizmo`, `ParticleSystem3D`, `BloomEffect`, `SsaoEffect`, `DepthOfFieldEffect`, `MotionBlurEffect`, `TintEffect`, `FxaaEffect`, `ToonMaterial`, `PortalPass`, `PortalMaterial`, `dissolveBit` live in `@pixi/3d/extras`.
 - **Many copies.** `BatchedMesh3D` draws thousands of instances in one call (`setMatrixAt`, `setInstanceDataAt`). Separate `Mesh3D` nodes batch into instanced draws on their own when they share a geometry, the same kind of material and the same texture _sources_: the frames of one sprite sheet count as one source, so `Sprite3D`s or textured meshes showing different frames of one sheet still draw together. Pack one effect's images into one sheet.
 - **2D over 3D.** HUD text, buttons and sprites are ordinary Pixi objects added to the stage after the view. `view.worldToScreen(point)` places a 2D label at a 3D position; it always draws over the 3D. For a picture inside the scene that walls can hide, use `new Sprite3D({ texture, height, billboardMode, parent: view.root })`.
 - **The app around it is pixi.js.** `Application` and `await app.init`, `Assets`, `Text`, pointer events and the ticker are pixi.js v8; when the `pixijs` skill is installed, use it for those.
@@ -111,7 +111,7 @@ Each line is the fix; its link owns the rule. These run without errors and draw 
 
 **Scene graph and math**
 
-- `lookAt`, `reparentChild` and loaded glTF nodes set `quaternion`, and a node turns by whichever of `rotation` or `quaternion` was written last: on those nodes `rotation.y += x` replaces the real turn, so turn them with `quaternion.multiply(q)`. [scene-graph](references/scene-graph.md)
+- `lookAt`, `reparentChild`, a `TransformGizmo` turn and loaded glTF nodes set `quaternion`, and a node turns by whichever of `rotation` or `quaternion` was written last: on those nodes `rotation.y += x` replaces the real turn, so turn them with `quaternion.multiply(q)`. [scene-graph](references/scene-graph.md)
 - `addChild` keeps a node's local numbers, so it jumps to the same offset under its new parent; `reparentChild` keeps its place in the world. [scene-graph](references/scene-graph.md)
 - `view.root` holds the camera: clearing or hiding `view.root` makes rendering throw. Put level content under its own `Container3D` and clear that. [scene-graph](references/scene-graph.md)
 - `getLocalBounds()` is in the node's own space and leaves out hidden children: for a world box use `getLocalBounds().applyMatrix4(node.getGlobalTransform())`. [math](references/math.md)
@@ -150,7 +150,8 @@ Each line is the fix; its link owns the rule. These run without errors and draw 
 - `OrbitCamera`, `FPSCamera`, `ParticleSystem3D` and a model's animation `player` update themselves on `Ticker.shared`, not `app.ticker`, so their step can land after your frame's code or a frame late: pass `autoUpdate: false` and call `update(ticker)` from your `app.ticker` callback when order matters (`orbit.update()` returns `true` when the camera moved). [cameras](references/cameras.md)
 
 - 3D nodes default to `eventMode: 'passive'`: set `'static'` (also a `Mesh3D` option) or nothing picks. `pointertap` fires for every mouse button, so check `e.button`. [picking-and-input](references/picking-and-input.md)
-- `geometry.bvh` queries work in the mesh's local space: move a world ray in with `applyMatrix4` and the inverse of `mesh.getGlobalTransform()`, and a hit back out with the transform itself; distances come back in local units. It's `null` on quantized or `interleave: true` positions, so `bvh?.` reads as a miss there, and it ignores skinning and morph targets. [picking-and-input](references/picking-and-input.md)
+- `view.raycastAll(ray, hits)` returns a count and never shortens `hits`; entries past `count` are left from earlier casts, so loop to `count`, not over `hits`. [picking-and-input](references/picking-and-input.md)
+- `geometry.bvh` queries work in the mesh's local space: move a world ray in with `applyMatrix4` and the inverse of `mesh.getGlobalTransform()`, and a hit back out with the transform itself; distances come back in local units. It's `null` on quantized or `interleave: true` positions, so `bvh?.` reads as a miss there, and it ignores skinning and morph targets. To cast a world ray at the view's meshes, use `view.raycastAll`, which does these conversions for you. [picking-and-input](references/picking-and-input.md)
 - A full-screen view hit-tests its whole rectangle, so it blocks clicks to 2D objects behind it: put interactive 2D above the view or set `view.hitArea`. [2d-and-3d-together](references/2d-and-3d-together.md)
 - `OrbitCamera.enabled = false` only stops input; `update()` keeps re-aiming the camera, so also set `autoUpdate = false` (or `destroy()`) before moving the camera yourself. [cameras](references/cameras.md)
 - `FPSCamera` walking follows the pitch, so looking down sinks the camera: re-pin `position.y` after `update()` for a ground walker. [cameras](references/cameras.md)
@@ -183,7 +184,7 @@ Each line is the fix; its link owns the rule. These run without errors and draw 
 | PBR, unlit, toon, emissive, transparency, textures                                                                                                                            | `references/materials.md`            |
 | built-in geometries, custom vertex data, terrain, lines and points, wide lines, trails and hair (`RibbonGeometry`)                                                            | `references/geometry.md`             |
 | thousands of instances, per-instance data, batching, LOD                                                                                                                      | `references/instancing.md`           |
-| click, hover, drag, raycast, screen-to-world, keyboard, triangle BVH: ground height, line of sight, closest point, collision                                                  | `references/picking-and-input.md`    |
+| click, hover, drag, move/rotate/scale handles (`TransformGizmo`), raycast, screen-to-world, keyboard, triangle BVH: ground height, line of sight, closest point, collision    | `references/picking-and-input.md`    |
 | camera control, orbit, first-person, orthographic, clipping, follow                                                                                                           | `references/cameras.md`              |
 | skybox, cubemaps, HDR (.hdr), image-based lighting, fog, tone mapping                                                                                                         | `references/environment-and-sky.md`  |
 | bloom, SSAO, depth of field, tilt-shift, motion blur, FXAA, effect order, scene resolution                                                                                    | `references/post-processing.md`      |
@@ -201,6 +202,7 @@ Each line is the fix; its link owns the rule. These run without errors and draw 
 | renderer.setAnimationLoop                                | `app.ticker.add`                                                   |
 | PerspectiveCamera, OrthographicCamera                    | `view.camera`; `camera.mode = 'orthographic'` + `orthographicSize` |
 | OrbitControls, CameraOrbitControl                        | `OrbitCamera` (extras)                                             |
+| TransformControls                                        | `TransformGizmo` (extras)                                          |
 | `Mesh(geometry, material)`, Mesh3D.createCube()          | `new Mesh3D({ geometry: new CubeGeometry(), material })`           |
 | MeshStandardMaterial, StandardMaterial                   | `Material3D`                                                       |
 | MeshBasicMaterial                                        | `FlatMaterial`                                                     |
@@ -210,7 +212,7 @@ Each line is the fix; its link owns the rule. These run without errors and draw 
 | GLTFLoader, `Model.from`                                 | `Assets.load<Scene3DSource>` + `new Model3D({ source })`           |
 | AnimationMixer                                           | `model.player`                                                     |
 | InstancedMesh                                            | `BatchedMesh3D`                                                    |
-| Raycaster                                                | pointer events on meshes, or `view.raycast`                        |
+| Raycaster                                                | `view.raycastAll(ray, hits)`, pointer events, or `view.raycast`    |
 | three-mesh-bvh                                           | `geometry.bvh`, built in                                           |
 | Box3                                                     | `node.getLocalBounds()`                                            |
 | EffectComposer                                           | `view.passes` with effects from extras                             |

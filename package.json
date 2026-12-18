@@ -1,7 +1,17 @@
 {
   "name": "@pixi/3d",
   "version": "0.1.0",
-  "description": "A 3D extension for PixiJS",
+  "description": "The fastest 3D renderer for the web, built on PixiJS",
+  "keywords": [
+    "3d",
+    "game",
+    "gltf",
+    "pixi",
+    "pixijs",
+    "renderer",
+    "webgl",
+    "webgpu"
+  ],
   "homepage": "https://github.com/pixijs/3d#readme",
   "bugs": {
     "url": "https://github.com/pixijs/3d/issues"

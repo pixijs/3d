@@ -119,6 +119,55 @@ describe('View-level listener order around the 3D dispatch (pixi notify order)',
   });
 });
 
+describe("a stop in the View's capture listener", () => {
+  function pressA(): { view3d: View3D; a: Mesh3D; heard: string[]; press: () => void } {
+    const { view3d, a, boundary } = makeScene();
+    const heard: string[] = [];
+    a.on('pointerdown', () => heard.push('mesh'));
+
+    return {
+      view3d,
+      a,
+      heard,
+      press: () => {
+        hitAt(boundary, view3d, AT_A, a);
+        const event = makeEvent(boundary, 'pointerdown');
+        event.target = view3d;
+        boundary.dispatchEvent(event, 'pointerdown');
+      },
+    };
+  }
+
+  test('keeps the press from the 3D scene when nothing else listens on the View', () => {
+    const { view3d, heard, press } = pressA();
+    view3d.on('pointerdowncapture', (event) => event.stopPropagation());
+
+    press();
+
+    expect(heard).toEqual([]);
+  });
+
+  test("keeps the press from the 3D scene and the View's plain listeners", () => {
+    const { view3d, heard, press } = pressA();
+    view3d.on('pointerdowncapture', (event) => event.stopPropagation());
+    view3d.on('pointerdown', () => heard.push('view'));
+
+    press();
+
+    expect(heard).toEqual([]);
+  });
+
+  test('leaves the press alone when the capture listener only reads it', () => {
+    const { view3d, heard, press } = pressA();
+    view3d.on('pointerdowncapture', () => heard.push('capture'));
+    view3d.on('pointerdown', () => heard.push('view'));
+
+    press();
+
+    expect(heard).toEqual(['capture', 'mesh', 'view']);
+  });
+});
+
 describe('event.path during 3D dispatch', () => {
   test('composedPath() in all three phases returns the same frozen [root3D, group, mesh] array', () => {
     const { view3d, group, a, boundary } = makeScene();

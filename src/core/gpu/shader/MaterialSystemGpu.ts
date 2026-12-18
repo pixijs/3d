@@ -120,7 +120,8 @@ fn mainVertex(
 }
 
 @fragment
-fn mainFragment(input: FragmentInput) -> FragmentOutput {
+fn mainFragment({{fragmentInputParam}}) -> FragmentOutput {
+  {{fragmentFetch}}
   {{fragmentDeclareOutputs}}
   var normal = normalize(input.vNormal);
   var albedo: vec3<f32> = vec3<f32>(1.0);
@@ -386,6 +387,12 @@ export class MaterialSystemGpu {
    * vertex number as `instanceIndex` and `vertexIndex` in WGSL,
    * `gl_InstanceID` and `gl_VertexID` in GLSL. Later slots see its locals, and the
    * `afterTransform` slot may overwrite `worldNormal`.
+   *
+   * On WebGPU a bit's `fragment.fetch` runs first in the fragment stage and may write any field of
+   * `input`, such as `input.vNormal` or `input.frontFacing`, before the material's bits read it. A
+   * varying the fetch leaves alone keeps the vertex stage's value. A texture's mip follows how fast
+   * the UV the fetch wrote changes between pixels, so pixels along a jump in that UV sample a
+   * blurrier mip. WebGL has no such slot, so there the material shades the vertex stage's values.
    * @example
    * ```ts
    * const groundBit: ShaderBit = {

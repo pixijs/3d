@@ -65,7 +65,7 @@ log.rotation.set(0, -angle, 0.4); // lean it around Z, then turn the lean toward
 
 ### Rotation and quaternion
 
-A node also has a {@link Container3D#quaternion | quaternion}, a rotation stored as four numbers. The node uses whichever of the two you set last. `lookAt`, `reparentChild`, loaded models and their animations set the quaternion. Watch for three things:
+A node also has a {@link Container3D#quaternion | quaternion}, a rotation stored as four numbers. The node uses whichever of the two you set last. `lookAt`, `reparentChild`, a turn with a {@link TransformGizmo}, loaded models and their animations set the quaternion. Watch for three things:
 
 - `rotation` doesn't read back a turn made through the quaternion. A node inside a loaded model reads `0, 0, 0` however the file turned it, so `rotation.y += 0.1` on it replaces the file's rotation. To turn such a node further, change its quaternion, as [Math](../../math/__docs__/math.md#rotations) shows. The file never turns the model itself, so `model.rotation.y` works as usual.
 - Setting `rotation` to values it already holds, through a component or `set`, changes nothing. `lookAt` never touches `rotation`, so a turret aimed with it stays aimed after `turret.rotation.set(0, 0, 0)`. To make the node use `rotation` again, assign a whole rotation: `turret.rotation = { x: 0, y: 0, z: 0 }`.

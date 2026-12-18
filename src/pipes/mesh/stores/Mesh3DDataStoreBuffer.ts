@@ -13,7 +13,11 @@ export const MESH3D_STORE_STRIDE = 24;
  * @internal
  */
 export const MESH3D_LANE_BONES = 16;
-/** @internal */
+/**
+ * The only lane that holds anything from the material, so a material swap writes this lane
+ * (`MeshPipe._updateSceneBatch`, `MeshPipe._updateUserBatches`, `Mesh3DBatch.setMaterialAt`) rather than the whole row
+ * @internal
+ */
 export const MESH3D_LANE_MATERIAL = 17;
 /**
  * Holds -1 as a `u32`, the cull kernel's `NO_BOUNDS`, until the geometry has a row

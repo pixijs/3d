@@ -342,13 +342,18 @@ export type ShaderBit<
   /** Specialization constants, keyed by name; see {@link ShaderOverrideType} */
   overrideDefs?: Record<string, ShaderOverrideDef>;
   /**
-   * The textures this bit samples, as camelCase names such as `'transmission'`
+   * The textures this bit samples, as camelCase names such as `'transmission'`, or as `{ name, type }`
+   * for a slot whose type isn't `'texture_2d<f32>'`
    *
-   * Each name gets a slot, which {@link BaseMaterial3DOptions#textures} fills, and three generated
+   * Each name gets a slot, which {@link BaseMaterial3DOptions#textures} fills, and four generated
    * names in both languages, here for `'transmission'`:
    * - `sampleTransmission(uv)`: a sample whose mip level comes from the fragment's derivatives, so
    *   fragment stage only
    * - `sampleTransmissionDirect(uv)`: a sample of mip 0, in either stage
+   * - `sampleTransmissionGrad(uv, ddx, ddy)`: a sample whose mip level comes from the UV
+   *   derivatives you pass, in either stage. Inside an `if` that differs from pixel to pixel,
+   *   `sampleTransmission` can pick the wrong mip; take `dpdx(uv)` and `dpdy(uv)` (`dFdx` and
+   *   `dFdy` in GLSL) before the `if` and sample with this inside it
    * - `transmissionUV`: in the fragment stage, the mesh UV to sample the texture at, from the set it's
    *   paired with (see {@link TextureWithUvSet})
    *
@@ -356,16 +361,29 @@ export type ShaderBit<
    * template of its own has it only when one of its bits declares `vUV` in `interStage`. Pixi uploads
    * images with their alpha premultiplied by default, so divide a sample's `rgb` by its `a`, as in
    * `c.rgb / max(c.a, 0.001)`, to read the colour the image stores.
+   *
+   * A `'texture_2d_array<f32>'` slot takes only a 2D array texture, such as one whose source has
+   * `arrayLayerCount: 4`. Its sample functions take the layer as an `i32` (`int` in GLSL) after `uv`,
+   * as in `sampleMyLayers(uv, layer)`. A one-layer array needs `viewDimension: '2d-array'` on its
+   * source.
    * @example
    * ```ts
    * const myBit: ShaderBit = {
    *   name: 'myFeature',
-   *   textures: ['myCustomMap'],
-   *   gpu: { fragment: { material: 'let color = sampleMyCustomMap(myCustomMapUV);' } }
+   *   textures: ['myCustomMap', { name: 'myLayers', type: 'texture_2d_array<f32>' }],
+   *   gpu: { fragment: { material: 'let color = sampleMyCustomMap(myCustomMapUV) * sampleMyLayers(myLayersUV, 2);' } }
    * }
    * ```
    */
-  textures?: string[];
+  textures?: (
+    | string
+    | {
+        /** The slot's camelCase name */
+        name: string;
+        /** The WGSL type of the slot's texture */
+        type: 'texture_2d<f32>' | 'texture_2d_array<f32>';
+      }
+  )[];
   /**
    * Other bits this bit needs in the shader, such as one that declares a helper function it calls
    *
