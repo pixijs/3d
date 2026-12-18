@@ -508,7 +508,7 @@ function makeMesh(id: number, geometry: Mesh3DData['geometry'], material: Mesh3D
     _storeIndex: id - 1,
     geometry,
     material,
-    _worldVisible: 1,
+    _worldDrawn: 1,
     boundingSphere: { center: { x: 0, y: 0, z: 0 }, radius: 0.5 },
     _passCache: {
       [PASS_BIT]: {

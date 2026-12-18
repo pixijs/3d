@@ -210,7 +210,7 @@ export class MeshPipe implements DrawPipe {
 
   /**
    * Unregisters a mesh or a batch; a queue entry a mesh leaves behind is skipped by the drain. A mesh's
-   * `_lastWorldVisible` resets, so one that comes back hidden still writes its store row
+   * `_lastWorldDrawn` resets, so one that comes back hidden still writes its store row
    */
   public detach(node: Mesh3D | BatchedMesh3D): void {
     if (node instanceof BatchedMesh3D) {
@@ -231,7 +231,7 @@ export class MeshPipe implements DrawPipe {
     this.sceneBatch.storeBuffer.remove(node);
     node.geometry._meshUsers.remove(node);
     node.material._meshUsers.remove(node);
-    node._lastWorldVisible = 1;
+    node._lastWorldDrawn = 1;
     node._lastBonePitIndex = -1;
     node._sceneBatch = null;
     node._updateQueue = null;
@@ -312,7 +312,7 @@ export class MeshPipe implements DrawPipe {
 
     for (let b = 0; b < batches.length; b++) {
       const batch = batches[b];
-      if (!batch.renderData._worldVisible) continue;
+      if (!batch.renderData._worldDrawn) continue;
       const list = batch.drawLists[passBit];
       if (list) count += list.view.count;
     }
@@ -326,7 +326,7 @@ export class MeshPipe implements DrawPipe {
 
     for (let b = 0; b < batches.length; b++) {
       const batch = batches[b];
-      if (!batch.renderData._worldVisible) continue;
+      if (!batch.renderData._worldDrawn) continue;
       const list = batch.drawLists[passBit];
       if (!list || list.view.count === 0) continue;
 
@@ -336,7 +336,7 @@ export class MeshPipe implements DrawPipe {
 
       for (let i = 0; i < list.view.count; i++) {
         const item = items[renderableIndices[i]];
-        if (item._worldVisible === 0) continue;
+        if (item._worldDrawn === 0) continue;
         const sphere = item.boundingSphere;
         if (sphere.radius < 0) continue;
 

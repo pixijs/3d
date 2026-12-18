@@ -126,7 +126,7 @@ wheel.quaternion.multiply(spin); // about the node's own axes; premultiply(spin)
 head.quaternion.slerp(aim.quaternion, 0.1); // ease toward another node's turn (same parent)
 ```
 
-Every option above is also a constructor option, alongside `label`, `x`/`y`/`z`, `visible`, `children`, `parent`, `boundsVolume` and `width`/`height`/`depth`. Keys apply in the order written (of `rotation`, `angle` and `quaternion`, the last wins), then `children` are added, then `width`/`height`/`depth` measure them, then `parent` adds the node.
+Every option above is also a constructor option, alongside `label`, `x`/`y`/`z`, `visible`, `renderable`, `children`, `parent`, `boundsVolume` and `width`/`height`/`depth`. Keys apply in the order written (of `rotation`, `angle` and `quaternion`, the last wins), then `children` are added, then `width`/`height`/`depth` measure them, then `parent` adds the node.
 
 `lookAt(worldPoint, up = { x: 0, y: 1, z: 0 })` turns the node at once. Meshes, models, sprites and plain `Container3D`s aim local **+Z**; `Camera3D` and every light aim **-Z**. It aims from `position + origin`. To turn gradually, `lookAt` an empty twin (`new Container3D({ position: head.position, parent: head.parent })`) and `slerp` toward its quaternion.
 
@@ -173,6 +173,8 @@ swarm.boundsVolume = Box.fromCenterSize({ x: 0, y: 2, z: 0 }, 10); // fixed box 
 ## Visibility and events
 
 `visible = false` hides the node and its subtree from the next frame, without rebuilding anything; a hidden node stays in the tree and can still be moved and found. `worldVisible` is a number, `1` when the node and every ancestor are visible, worked out by the view each frame, so it lags a change by a frame. Never hide `view.root` or an ancestor of the camera: rendering throws.
+
+`renderable = false` stops the node and its subtree drawing, as in pixi: transforms, `worldVisible`, picking and lights carry on, but its shadows go too. The engine already culls each pass against its own frustum, so use it for scene logic such as `room.renderable = room === currentRoom`, not for camera culling.
 
 Listen with `on`/`once`/`off`. On the parent: `childAdded(child, parent, index)` and `childRemoved(child, parent, index)`. On the child: `added(parent)` and `removed(parent)` (the former parent). Also `visibleChanged(visible)` and `destroyed(node)`. A move within the same parent fires none; `reparentChild` fires all four.
 

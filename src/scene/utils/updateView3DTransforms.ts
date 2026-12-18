@@ -11,6 +11,7 @@ import type { View3D } from '../View3D';
 const TEMP_PARENT_3D = /* @__PURE__ */ (() => {
   const p = new Container3D();
   p._worldVisible = 1;
+  p._worldDrawn = 1;
   return p;
 })();
 
@@ -68,6 +69,7 @@ export function updateTransformAndChildren3D(
 
   if (visibleDirty) {
     container._worldVisible = parent._worldVisible * container._visible;
+    container._worldDrawn = parent._worldDrawn * container._visible * container._renderable;
     container._storeWorldVisible();
   }
 

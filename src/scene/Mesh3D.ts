@@ -287,7 +287,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
   public _lastDescriptorDirtyId = -1;
 
   /** @internal */
-  public _lastWorldVisible = 1;
+  public _lastWorldDrawn = 1;
 
   /** @internal */
   public _skinnedMeshIndex = -1;
@@ -736,10 +736,10 @@ export class Mesh3D extends Container3D implements Mesh3DData {
   /** @internal */
   public override _storeWorldVisible(): void {
     const batch = this._sceneBatch;
-    if (!batch || this._worldVisible === this._lastWorldVisible) return;
-    this._lastWorldVisible = this._worldVisible;
+    if (!batch || this._worldDrawn === this._lastWorldDrawn) return;
+    this._lastWorldDrawn = this._worldDrawn;
     if (this._storeIndex < 0) this._markStoreDirty();
-    else batch.storeBuffer.writeVisibility(this._storeIndex, this._worldVisible);
+    else batch.storeBuffer.writeVisibility(this._storeIndex, this._worldDrawn);
     batch._visibilityDirtyId++;
   }
 

@@ -286,6 +286,15 @@ export interface Container3DOptions extends PixiMixins.Container3DOptions {
    */
   visible?: boolean;
   /**
+   * Whether this node and its descendants draw, while their transforms still update; see {@link Container3D#renderable}
+   * @default true
+   * @example
+   * ```ts
+   * const otherRoom = new Container3D({ renderable: false });
+   * ```
+   */
+  renderable?: boolean;
+  /**
    * Target width along x; sets `scale.x` from the local bounds of the node and its `children`
    * @example
    * ```ts
@@ -512,6 +521,12 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
 
   /** @internal */
   public _worldVisible = 1;
+
+  /** @internal */
+  public _renderable = 1;
+
+  /** `1` when this node and every ancestor are visible and renderable; what the draw reads @internal */
+  public _worldDrawn = 1;
 
   /** @internal */
   public _updateTick = -1;
@@ -1709,6 +1724,38 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   // oxlint-disable-next-line pixijs-3d/require-standard-example -- read-only state
   get worldVisible(): number {
     return this._worldVisible;
+  }
+
+  /**
+   * Whether this container and its descendants draw; when `false` they are not drawn, but their transforms still update
+   *
+   * Unlike {@link Container3D.visible}, it leaves `worldVisible`, picking and lights alone. A node that isn't
+   * renderable casts no shadow either. The engine already culls each pass against its own frustum, so leave camera
+   * culling to it.
+   * @default true
+   * @example
+   * ```ts
+   * for (const room of rooms) room.renderable = room === currentRoom;
+   * ```
+   */
+  public get renderable(): boolean {
+    return this._renderable === 1;
+  }
+
+  /**
+   * Turns drawing this container and its descendants on or off
+   * @param value - Whether they draw
+   */
+  public set renderable(value: boolean) {
+    const num = value ? 1 : 0;
+    if (this._renderable === num) return;
+    this._renderable = num;
+    this._worldVisibleDirty = true;
+
+    if (!this.didChange) {
+      this.didChange = true;
+      this._view3d?._onChildUpdate(this);
+    }
   }
 
   /** The {@link View3D} this node is in, or `null` when it isn't in a scene */
