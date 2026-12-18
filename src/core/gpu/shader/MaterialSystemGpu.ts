@@ -501,8 +501,10 @@ export class MaterialSystemGpu {
 
   /**
    * Every bit added here, the layout bit's name and the form join the key, so a material is checked only at
-   * compile. Plugins don't: the only one, the mesh pipe's instance reader, changes only shaders keyed on the instance
-   * layout. Names the program by the key, so the browser's warning about the failed pipeline lists the bits
+   * compile. Plugins don't: the mesh pipe's instance reader changes only shaders keyed on the instance layout, and its
+   * previous transform's and position's readers only ones keyed on the mesh pipe's bits and the bit that requires
+   * `previousModelMatrixBit` and `previousPositionBit`.
+   * Names the program by the key, so the browser's warning about the failed pipeline lists the bits
    * @internal
    */
   public compileShader(

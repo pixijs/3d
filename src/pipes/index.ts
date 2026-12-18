@@ -19,6 +19,7 @@ export * from './mesh/draw/RenderInstanceTexture';
 export * from './mesh/draw/transparentSortUtils';
 export * from './mesh/meshBillboardBits';
 export * from './mesh/MeshPipe';
+export * from './mesh/previousPositionPlugin';
 export * from './mesh/stores/BonePit';
 export * from './mesh/stores/GeometryDataStoreBuffer';
 export * from './mesh/stores/InstanceDataStoreBuffer';
