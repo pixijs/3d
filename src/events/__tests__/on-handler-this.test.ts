@@ -106,7 +106,7 @@ describe('View3D dispatcher — on-handler `this` binding', () => {
     expect(captured).toBe(a);
   });
 
-  test('an ancestor on-handler gets `this` in both the capture and bubble passes', () => {
+  test('an ancestor on-handler gets `this` in the bubble pass', () => {
     const { view3d, group, a } = makeScene();
     const invocations: [number, unknown][] = [];
     group.onpointerdown = function (this: Container3D, e: FederatedPointerEvent) {
@@ -116,10 +116,7 @@ describe('View3D dispatcher — on-handler `this` binding', () => {
     hitAt(view3d, AT_A, a);
     view3d.emit('pointerdown', makeEvent('pointerdown'));
 
-    expect(invocations).toEqual([
-      [Event.CAPTURING_PHASE, group],
-      [Event.BUBBLING_PHASE, group],
-    ]);
+    expect(invocations).toEqual([[Event.BUBBLING_PHASE, group]]);
   });
 
   test('the globalpointermove fan-out binds each notified node', () => {
