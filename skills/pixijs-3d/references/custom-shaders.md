@@ -88,6 +88,7 @@ What each slot can read and write (the local names are the same on both backends
 
 - `vertex.beforeTransform`: `position` (vec4, local), `normal` (local), `uv`, `material`, already skinned and morphed. Displace here.
 - `vertex.afterTransform`: `worldPosition`, `worldNormal`, `clipPosition` (WGSL) / `gl_Position` (GLSL). Moving `worldPosition` here means rebuilding the clip position: `camera.uViewProjectionMatrix * worldPosition` (WGSL), `uViewProjectionMatrix * worldPosition` (GLSL).
+- Every vertex slot of a mesh's material (not `ParticleSystem3D`, nor a material `GrassPipe` or your own draw pipe draws): `meshIndex` (u32), the mesh's number in its view, the same as `mesh.meshIndex` in JavaScript (`batched.items[i].meshIndex` for a `BatchedMesh3D` slot). It holds until the mesh leaves the view; slots number apart from meshes, so the two can match. Use it to look up per-mesh data without a material per mesh. For the fragment stage, pass it through a `u32` varying your bit declares in `interStage`.
 - `fragment.material`: `albedo` (vec3), `alpha`, `normal` (world). On `Material3D` also `emissive`, `roughness`, `metallic`, `occlusion`; on `PhongMaterial` also `emissive`. This slot runs after the material's own inputs, so `albedo` is already textured.
 - `fragment.lobePostLighting` (lit materials only): `finalColor` after the light loop, `normal`, `viewDir`.
 - `header` holds helper functions: one string per backend, `gpu: { header }` and `gl: { header }`; GLSL puts it in both stages. For `PI`, add `requires: [mathConstantsBit]` (from `@pixi/3d`) instead of defining it.
@@ -97,8 +98,8 @@ Shadows and outlines draw each mesh with part of its material's shader, and a bi
 Any template of your own that draws meshes, a material's `descriptor` template as well as a pass entry's, needs the parts the engine fills for each mesh:
 
 - `bindGroups` start `[{ name: 'global', ubo: true }, 'camera', 'pipe']`, with `'batch'` after them when its bits read `material`. Leaving out `'pipe'` throws at compile.
-- WGSL: the vertex function names its builtins `@builtin(instance_index) instanceIndex: u32` and `@builtin(vertex_index) vertexIndex: u32`, and declares `var modelMatrix: mat4x4<f32>;` and `var vMaterialIndex: u32;` above `{{vertexFetch}}`, where the engine reads the mesh and sets both. That code declares `inst` and `renderable`, so the template declares neither.
-- GLSL: the vertex stage declares `mat4 modelMatrix;` above `{{input}}`, where the engine sets it.
+- WGSL: the vertex function names its builtins `@builtin(instance_index) instanceIndex: u32` and `@builtin(vertex_index) vertexIndex: u32`, and declares `var modelMatrix: mat4x4<f32>;` and `var vMaterialIndex: u32;` above `{{vertexFetch}}`, where the engine reads the mesh and sets both. That code declares `inst`, `renderable` and `meshIndex`, so the template declares none of them.
+- GLSL: the vertex stage declares `mat4 modelMatrix;` above `{{input}}`, where the engine sets it. That code declares `meshIndex`, so the template doesn't.
 - `{{vertexDeform}}` (WGSL) and `{{deform}}` (GLSL) go after the vertex input slot. Without them, skinned and morphed meshes draw in their bind pose.
 
 ## Write it twice
