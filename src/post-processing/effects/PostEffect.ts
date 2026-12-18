@@ -23,6 +23,7 @@ const DEPTH_HELPER_CALL = /\b(?:sampleDepth|viewPos|depthTexel)\s*\(/;
  *    when the input has them ({@link PostEffect#inputMips}); `inputTexel()`: one texel of that
  *    input as a UV step
  *  - `sampleColor2(uv)`: the second colour input, such as a scene output
+ *  - `sampleColor3(uv)`: the third colour input, such as a layer drawn apart
  *  - `sampleDepth(uv)`: raw scene depth; `viewPos(uv)`: the view-space position there;
  *    `depthTexel()`: one depth texel as a UV step, coarser than `texel()` when the effect runs at a
  *    finer resolution than the scene
