@@ -630,7 +630,9 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     const passBit = this._material._passBit;
     const mask = (this._enabledPassBits | passBit) & ~this._disabledPassBits & this._placeholderMask;
 
-    return passBit & (RenderPassBit.TRANSPARENT | RenderPassBit.TRANSMISSION) ? mask & ~RenderPassBit.SHADOW : mask;
+    return this._material._corePassBit & (RenderPassBit.TRANSPARENT | RenderPassBit.TRANSMISSION)
+      ? mask & ~RenderPassBit.SHADOW
+      : mask;
   }
 
   /**

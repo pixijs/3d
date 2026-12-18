@@ -90,7 +90,7 @@ interface BuiltMesh {
 function slotPasses(material: BaseMaterial3D, castShadow: boolean): number {
   const passes = castShadow ? material._passBit | RenderPassBit.SHADOW : material._passBit;
 
-  return material._passBit & (RenderPassBit.TRANSPARENT | RenderPassBit.TRANSMISSION)
+  return material._corePassBit & (RenderPassBit.TRANSPARENT | RenderPassBit.TRANSMISSION)
     ? passes & ~RenderPassBit.SHADOW
     : passes;
 }
