@@ -148,6 +148,14 @@ export class ComputeSystemGpu {
     this._renderer = renderer;
   }
 
+  /** The pipelines and bind groups belong to the device that made them */
+  public contextChange(): void {
+    this._zeroPipeline = null;
+    this._compactPipeline = null;
+    this._zeroBinds = new WeakMap();
+    this._compactBinds = new WeakMap();
+  }
+
   /** Resets the jobs in case a throw skipped the last `renderEnd` */
   public renderStart(): void {
     this._jobCount = 0;

@@ -25,6 +25,15 @@ export class View3DGCRegistry {
     }
   };
 
+  /**
+   * A lost context destroys each View's GPU state. An unloaded View rebuilds it on its next render, which calls
+   * `init` on its pipes again
+   */
+  public unloadViews(): void {
+    const views = this._managedViews.items;
+    for (const uid in views) views[uid]?.unload();
+  }
+
   /** Enrols the View; does nothing for one already enrolled */
   public track(view3d: View3D): void {
     this._managedViews.add(view3d);
@@ -33,8 +42,7 @@ export class View3DGCRegistry {
   /** Unloads every enrolled View; the pipe must call it before freeing the stores their draws bind */
   public destroy(): void {
     TexturePool.off('evict', this._releasePooledTextures);
-    const views = Object.values(this._managedViews.items);
-    for (let i = 0; i < views.length; i++) views[i]?.unload();
+    this.unloadViews();
     this._managedViews.destroy();
   }
 }

@@ -40,9 +40,15 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
   private _destroyed = false;
   private _colorOutputDraw: ColorOutputDraw | null = null;
 
+  /** Joins the `contextChange` runner itself, since pixi joins only systems to it */
   constructor(renderer: WebGPURenderer) {
     this.renderer = renderer;
     this._managedViews = new View3DGCRegistry(renderer);
+    renderer.runners.contextChange.add(this);
+  }
+
+  public contextChange(): void {
+    this._managedViews.unloadViews();
   }
 
   public createShadowPass(options: { shadowMapHandle: DepthHandle }): ShadowRenderPassGpu {
@@ -245,6 +251,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
     this._colorOutputDraw?.destroy();
     this._colorOutputDraw = null;
 
+    this.renderer.runners.contextChange.remove(this);
     this._depthClearShader?.destroy();
     this._depthClearShader = null;
     this._depthClearState = null;

@@ -237,7 +237,8 @@ export interface DrawPipe {
   /**
    * Frees the pipe's GPU memory and keeps its CPU data, so the next frame rebuilds; the view
    * calls it from its own {@link View3D#unload | unload}, and {@link DrawPipe#init | init} again
-   * on its next render
+   * on its next render. The view also unloads after a lost WebGL context or WebGPU device, so a
+   * pipe needn't listen for `contextChange` itself.
    */
   unload?(): void;
 }

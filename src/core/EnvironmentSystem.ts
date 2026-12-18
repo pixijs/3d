@@ -35,6 +35,16 @@ export class EnvironmentSystem {
     this._renderer = renderer;
   }
 
+  /**
+   * Pixi has no pixels to upload again for what this system rendered, so a new context needs it rendered anew. Nothing
+   * is destroyed here, since the views' bind groups still hold the old textures
+   */
+  public contextChange(): void {
+    for (const source of this._prefilteredEnvironments.keys()) source.off('destroy', this._onEnvironmentDestroy);
+    this._prefilteredEnvironments.clear();
+    this._brdfLutTexture = undefined;
+  }
+
   /** The BRDF lookup texture, made the first time a view draws with an environment */
   public getBrdfLut(): Texture {
     return (this._brdfLutTexture ||= generateBrdfLut({ renderer: this._renderer }));
