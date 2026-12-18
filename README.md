@@ -52,7 +52,7 @@ or to add it to an existing project:
 npm install pixi.js @pixi/3d
 ```
 
-`@pixi/3d` needs `pixi.js` 8.23.0 or later. [Installation](src/__docs__/getting-started/installation.md) covers the CDN build.
+`@pixi/3d` needs `pixi.js` 8.24.0 or later. [Installation](src/__docs__/getting-started/installation.md) covers the CDN build.
 
 ### Usage
 

@@ -14,7 +14,7 @@ PixiJS 3D is the `@pixi/3d` package. It runs inside a PixiJS application, so you
 npm install pixi.js @pixi/3d
 ```
 
-`@pixi/3d` needs `pixi.js` 8.23.0 or later.
+`@pixi/3d` needs `pixi.js` 8.24.0 or later.
 
 Import the engine from `@pixi/3d`, and the optional pieces from `@pixi/3d/extras`:
 
@@ -51,7 +51,7 @@ jsDelivr serves the CDN build from the `dist` folder of the npm package. Its fil
 <script type="importmap">
   {
     "imports": {
-      "pixi.js": "https://cdn.jsdelivr.net/npm/pixi.js@8.23.0/dist/pixi.min.mjs",
+      "pixi.js": "https://cdn.jsdelivr.net/npm/pixi.js@8.24.0/dist/pixi.min.mjs",
       "@pixi/3d": "https://cdn.jsdelivr.net/npm/@pixi/3d@0.1.0/dist/pixijs-3d.min.mjs",
       "@pixi/3d/extras": "https://cdn.jsdelivr.net/npm/@pixi/3d@0.1.0/dist/pixijs-3d-extras.min.mjs"
     }

@@ -26,7 +26,7 @@ describe('material colour inputs are display-space and decode sRGB → linear at
     expect(material.data.attenuationColorIrid[0]).toBeCloseTo(linear, 5);
   });
 
-  it('reads back the canonical hex, tint-style, truncating float channels (0.5 → 0x7f)', () => {
+  it('reads back the canonical hex, tint-style, rounding float channels to the nearest byte (0.5 → 0x80)', () => {
     const material = new Material3D({
       sheen: {},
       transmission: {},
@@ -35,7 +35,7 @@ describe('material colour inputs are display-space and decode sRGB → linear at
     material.sheen!.color = 'red';
     expect(material.sheen!.color).toBe(0xff0000);
     material.transmission!.attenuationColor = [0.5, 0.5, 0.5];
-    expect(material.transmission!.attenuationColor).toBe(0x7f7f7f);
+    expect(material.transmission!.attenuationColor).toBe(0x808080);
   });
 
   it('defaults stay exact: white tints land as 1, black emissive as 0', () => {
