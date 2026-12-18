@@ -120,9 +120,10 @@ function snapCentreToTexel(centre: number, halfExtent: number, mapSize: number):
 
 /**
  * The ortho projection of one cascade: a square around the slice's bounding sphere, which keeps its
- * size from frame to frame while texel snapping keeps its position, so edges don't shimmer. The
- * shear reads `camera.viewOffset`, not projection [8] and [9], whose float rounding at a zero
- * offset would move every cascade
+ * size from frame to frame while texel snapping keeps its position, so edges don't shimmer
+ *
+ * The square widens with `camera.viewOffset`, not with projection [8] and [9]. At a zero offset,
+ * their float rounding would move every cascade.
  * @param camera - Scene camera
  * @param splitNear - Near split distance from the camera
  * @param splitFar - Far split distance from the camera, within its far plane, as

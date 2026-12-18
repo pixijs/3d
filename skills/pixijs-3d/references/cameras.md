@@ -142,12 +142,16 @@ The camera draws only what lies between `near` (default `0.1`) and `far` (defaul
 `camera.viewOffset` slides the picture without changing its perspective, to centre what the camera looks at in the space a UI panel leaves. It is in fractions of the picture's size (default `0, 0`): `+x` right, `+y` down. Culling, picking, `worldToScreen` and `screenToRay` follow it. A change counts as camera motion, so call `camera.resetHistory()` after a jump when the view has a `MotionBlurEffect`. When `View3D.from` fits the model to the view, it ignores the offset.
 
 ```ts
-const panelWidth = 300; // a panel down the left side; negate the offset for one on the right
-app.renderer.on('resize', placeShot);
-placeShot();
+// Pixels the UI covers along each edge of a view that fills the screen
+const covered = { left: 300, right: 0, top: 0, bottom: 0 };
+app.renderer.on('resize', updateViewOffset);
+updateViewOffset();
 
-function placeShot(): void {
-  camera.viewOffset.x = panelWidth / 2 / app.screen.width; // the view fills the screen
+function updateViewOffset(): void {
+  camera.viewOffset.set(
+    (covered.left - covered.right) / 2 / app.screen.width,
+    (covered.top - covered.bottom) / 2 / app.screen.height,
+  );
 }
 ```
 

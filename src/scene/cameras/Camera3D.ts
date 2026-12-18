@@ -379,11 +379,11 @@ export class Camera3D extends Container3D {
    * {@link Camera3D#viewport | viewport} rect: `+x` right, `+y` down
    *
    * Drawing, shadows, post effects, culling, picking and {@link View3D#worldToScreen | worldToScreen}
-   * all follow it, and a change counts as motion unless you call
-   * {@link Camera3D#resetHistory | resetHistory}.
+   * all follow it. A change counts as camera motion, so call
+   * {@link Camera3D#resetHistory | resetHistory} after a jump.
    * @example
    * ```ts
-   * // In a full-screen view, center the shot in the space beside a 300px panel on the left
+   * // In a full-screen view, centre what the camera looks at beside a 300px panel on the left
    * camera.viewOffset.x = 300 / 2 / app.screen.width;
    * ```
    */

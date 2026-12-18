@@ -2,10 +2,12 @@ import type { ShaderBit } from '../../core/shader/ShaderBit';
 import type { ShaderBitTemplate } from '../../core/shader/ShaderBitTemplate';
 
 /**
- * The `fxh` fields and their order must match the uniform group `FullscreenPass` builds;
- * `fxInputUv` needs each clamp rect inset half a texel, as `RenderGraph._inputClamp` writes it; the GLSL `linearDepth`
- * turns WebGL's `(ndc + 1) / 2` depth back into NDC, which WebGPU's matrix maps to 0 to 1 itself;
- * `projectionScale` and `projectionShift` negate Y on WebGPU, where `FullscreenPass` flips V
+ * The `fxh` fields and their order must match the uniform group `FullscreenPass` builds
+ *
+ * `fxInputUv` needs each clamp rect inset half a texel, as `RenderGraph._inputClamp` writes it. WebGL stores
+ * depth as `(ndc + 1) / 2`, so the GLSL `linearDepth` turns it back into NDC first. On WebGPU, the camera
+ * block's `uProjectionMatrix` already maps depth to 0 to 1. `projectionScale` and `projectionShift` negate Y
+ * on WebGPU, where `FullscreenPass` flips V.
  * @internal
  */
 export const fxhBit: ShaderBit = {

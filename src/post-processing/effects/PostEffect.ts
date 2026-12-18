@@ -32,15 +32,16 @@ const DEPTH_HELPER_CALL = /\b(?:sampleDepth|viewPos|depthTexel)\s*\(/;
  *  - `texel()`: one pixel of the pass's target as a UV step
  *  - `viewTexel()`: one physical pixel of the view on screen as a UV step, for a size that has to
  *    look the same at any `View3D.resolution` and in any pass of the effect
- *  - `projectionScale()` and `projectionShift()`: the camera's (projection[0], projection[5]) and
- *    (projection[8], projection[9]), for projecting samples of your own. The shift is nonzero when
- *    the camera has a {@link Camera3D#viewOffset | viewOffset} or a jitter, or its image is partly
+ *  - `projectionScale()`: the camera's projection[0] and projection[5], for projecting samples of
+ *    your own
+ *  - `projectionShift()`: the camera's projection[8] and projection[9]. They're nonzero when the
+ *    camera has a {@link Camera3D#viewOffset | viewOffset} or a jitter, or its image is partly
  *    off-screen.
  *
  * Declared uniforms are `fx.<name>` in WGSL and plain `<name>` in GLSL. The camera's near and far
  * plane distances are `camera.uNearFar` in WGSL and `uNearFar` in GLSL. `projectionScale().y` can
- * be negative: its sign and that of `projectionShift().y` keep view space Y up on both backends.
- * On the same assumptions as `viewPos`, a view-space point `p` is at the UV
+ * be negative. The signs of `projectionScale().y` and `projectionShift().y` keep view space Y up on
+ * both backends. On the same assumptions as `viewPos`, a view-space point `p` is at the UV
  * `(p.xy * projectionScale() / -p.z - projectionShift()) * 0.5 + 0.5`.
  * @category filters
  * @advanced

@@ -276,8 +276,8 @@ export class FullscreenPass extends RenderPass {
   }
 
   /**
-   * V flips on WebGPU, as `projectionScale` and `projectionShift` in `fxhBit` assume, and again when the bound
-   * target's front-face inversion differs from the default target's
+   * V flips on WebGPU, and `projectionScale` and `projectionShift` in `fxhBit` negate Y to match. V flips again
+   * when the bound target's front-face inversion differs from the default target's
    */
   private _updateHeaderUniforms(session: RenderSession): void {
     const texelLanes = this._fxhUniforms.uniforms.uFxTexel as Float32Array;

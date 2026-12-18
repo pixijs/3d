@@ -63,12 +63,16 @@ Moving an orthographic camera closer doesn't make anything bigger. Shrink `ortho
 When a panel covers part of the view, set {@link Camera3D#viewOffset | viewOffset} to centre what the camera looks at in the space that's left. It slides the picture across the view. If you moved or turned the camera instead, the perspective would change. The offset is a fraction of the picture's width and height, so it doesn't depend on the resolution. Positive `x` slides the picture right and positive `y` slides it down:
 
 ```ts
-const panelWidth = 300; // a panel down the left side
+// Pixels the UI covers along each edge of a view that fills the screen
+const covered = { left: 300, right: 0, top: 0, bottom: 0 };
 
-view3d.camera.viewOffset.x = panelWidth / 2 / app.screen.width; // negative for a panel on the right
+view3d.camera.viewOffset.set(
+  (covered.left - covered.right) / 2 / app.screen.width,
+  (covered.top - covered.bottom) / 2 / app.screen.height,
+);
 ```
 
-This works for a view that fills the screen. For a view of a set size, divide by the view's `width`. Set the offset again when the panel or the view changes size. Pointer events, {@link View3D#raycast | raycast} and conversions such as {@link View3D#worldToScreen | worldToScreen} and {@link View3D#screenToRay | screenToRay} follow the offset, so they need no changes.
+For a view of a set size, divide by the view's `width` and `height`. Set the offset again when the panel or the view changes size. Pointer events, {@link View3D#raycast | raycast} and conversions such as {@link View3D#worldToScreen | worldToScreen} and {@link View3D#screenToRay | screenToRay} follow the offset, so they need no changes.
 
 ## Switching cameras
 
@@ -117,7 +121,7 @@ camera.near = distance / 100;
 camera.far = distance * 100;
 ```
 
-`app.screen` matches the view's shape when the view fills the screen. For a view of a set size, use the view's `width` and `height`. The distance fits the model to the whole view. To fit it beside [a side panel](#making-room-for-a-panel), subtract the panel's width from the width in `aspect`. With an `OrbitCamera`, copy `center` into its {@link OrbitCamera#target | target} instead of calling `lookAt`. Set its {@link OrbitCamera#minDistance | minDistance} and {@link OrbitCamera#maxDistance | maxDistance} from the model too, such as `radius` and `distance * 5`. The controller keeps the camera between those two distances, so limits sized for another scene pull it in or push it out.
+`app.screen` matches the view's shape when the view fills the screen. For a view of a set size, use the view's `width` and `height`. The distance fits the model to the whole view. To fit it beside [a side panel](#making-room-for-a-panel), work out `aspect` from the width the UI leaves: `(app.screen.width - covered.left - covered.right) / app.screen.height`. With an `OrbitCamera`, copy `center` into its {@link OrbitCamera#target | target} instead of calling `lookAt`. Set its {@link OrbitCamera#minDistance | minDistance} and {@link OrbitCamera#maxDistance | maxDistance} from the model too, such as `radius` and `distance * 5`. The controller keeps the camera between those two distances, so limits sized for another scene pull it in or push it out.
 
 ## Next steps
 
