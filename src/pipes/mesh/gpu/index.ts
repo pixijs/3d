@@ -3,6 +3,7 @@ export * from './bits/instanceAccessPlugin';
 export * from './bits/meshPipeBitGpu';
 export * from './bits/meshPipeVertexBitGpu';
 export * from './bits/morphTargetBitGpu';
+export * from './bits/previousModelMatrixPlugin';
 export * from './bits/skinningBitGpu';
 export * from './ComputeSystemGpu';
 export * from './cull';

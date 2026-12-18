@@ -139,7 +139,10 @@ export class MeshAdaptorGl implements MeshAdaptor {
 
 /** Binds a batch's store textures before its draws, so no draw reads another batch's stores */
 function bindBatchStorage(pipeBindGroup: BindGroup, batch: Mesh3DBatch, list: DrawList): void {
-  pipeBindGroup.setResource(batch.storeBuffer.texture.source, 'uMeshStoreTexture');
+  const store = batch.storeBuffer;
+
+  pipeBindGroup.setResource(store.texture.source, 'uMeshStoreTexture');
+  pipeBindGroup.setResource((store.previous ?? store).texture.source, 'uPreviousMeshStoreTexture');
   if (list.glData.indexTexture) {
     pipeBindGroup.setResource(list.glData.indexTexture.texture.source, 'uRenderInstanceTexture');
   }

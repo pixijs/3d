@@ -9,6 +9,7 @@ import type { Mesh3DBatcherGl } from '../Mesh3DBatcherGl';
 import { instanceAccessPluginGl } from './instanceAccessPluginGl';
 import { meshPipeVertexBitGl } from './meshPipeVertexBitGl';
 import { morphTargetBitGl, morphTargetNormalBitGl } from './morphTargetBitGl';
+import { previousModelMatrixPluginGl } from './previousModelMatrixPluginGl';
 import { skinningBitGl } from './skinningBitGl';
 
 const meshBits: ShaderBit[] = [];
@@ -56,15 +57,16 @@ export function meshShaderBitsGl(mesh: Mesh3DData): readonly ShaderBit[] {
 
 /**
  * The plugins the mesh pipe passes to `material3d.compilePassShader`, run before the defaults: the instance reader,
- * which only a `BatchedMesh3D` slot's instance data feeds
+ * which only a `BatchedMesh3D` slot's instance data feeds, and the previous transform's reader
  * @internal
  */
-export const meshPipePluginsGl: readonly ShaderCompilerPlugin[] = [instanceAccessPluginGl];
+export const meshPipePluginsGl: readonly ShaderCompilerPlugin[] = [instanceAccessPluginGl, previousModelMatrixPluginGl];
 
 /**
  * Every group bound at `PIPE_GROUP` needs these slots in this order, since pixi works out a program's
  * binds from the first groups it draws with; each placeholder is the texture kind its sampler reads.
- * `uInstanceStoreTexture` is the slot `instanceAccessPluginGl` declares, only in shaders that read it
+ * `instanceAccessPluginGl` declares `uInstanceStoreTexture`, and `previousModelMatrixPluginGl`
+ * `uPreviousMeshStoreTexture`, only in shaders that read them
  * @internal
  */
 export function createMeshPipeBindGroupGl(batcher: Mesh3DBatcherGl): BindGroup {
@@ -76,5 +78,6 @@ export function createMeshPipeBindGroupGl(batcher: Mesh3DBatcherGl): BindGroup {
     uGeometryTexture: UINT_EMPTY.source,
     batchTransform: batcher.batchTransform,
     uInstanceStoreTexture: UINT_EMPTY.source,
+    uPreviousMeshStoreTexture: UINT_EMPTY.source,
   });
 }

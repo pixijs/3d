@@ -49,7 +49,8 @@ From the theme kit (`examples/shared/theme/README.md`): `ThemeStage`, `clayGeome
 - [Tilt shift](../post_tilt-shift/README.md): the same effect on a clay town, with a long falloff, so it reads as a
   miniature.
 - [Custom effect](../post_custom-effect/README.md): a post effect of your own, one fragment or its own `build()`.
-- [Motion blur](../post_motion-blur/README.md): `MotionBlurEffect`, a blur by the camera's motion rather than by depth.
+- [Motion blur](../post_motion-blur/README.md): `MotionBlurEffect`, a blur by how far each pixel moved on screen rather
+  than by depth.
 
 ## Reference image
 

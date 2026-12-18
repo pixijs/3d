@@ -469,12 +469,12 @@ export class Camera3D extends Container3D {
   }
 
   /**
-   * Forgets where the camera was at its previous render, so its next render reads no motion
+   * Forgets where the camera was at its previous render, so its next render reads none of the camera's motion
    *
    * Call it on a cut, such as a teleport, a respawn or a change of shot, so effects that read
-   * motion, such as `MotionBlurEffect`, don't smear the first frame after it. A camera's first
-   * render needs no call. Every render moves the history on, so a view drawn twice in one frame
-   * reads no motion on its second draw.
+   * motion, such as `MotionBlurEffect`, don't smear the first frame after it. A mesh that moved
+   * still reads its own motion. A camera's first render needs no call. Every render moves the
+   * history on, so a view drawn twice in one frame reads no motion on its second draw.
    * @example
    * ```ts
    * camera.position.copyFrom(spawnPoint);
