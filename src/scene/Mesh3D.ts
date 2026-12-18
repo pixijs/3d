@@ -238,10 +238,11 @@ export class Mesh3D extends Container3D implements Mesh3DData {
   public receiveShadow: boolean;
 
   /**
-   * Where the mesh draws among blended meshes: a higher order draws later, so on top, whatever the distance
+   * Where the mesh draws among blended meshes; a higher order draws later, over lower ones, at any distance
    *
-   * Meshes with the same order draw back to front by the distance from the camera to each origin.
-   * Opaque and masked meshes ignore it. A whole number from -1000000 to 1000000.
+   * Meshes with the same order draw back to front by the distance from the camera to each mesh's origin. Opaque and
+   * masked meshes ignore it, and every blended mesh, whatever its order, draws before a {@link BatchedMesh3D}'s blended
+   * slots. It takes a whole number from -1000000 to 1000000.
    * @default 0
    * @example
    * ```ts

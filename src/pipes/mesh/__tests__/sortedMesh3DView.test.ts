@@ -41,6 +41,7 @@ function forcedView(count: number) {
   const order = () => Array.from(view.indices.subarray(0, view.count));
   const expectSorted = () => {
     const o = order();
+    expect(new Set(o).size, 'every mesh drawn once').toBe(view.count);
     for (let i = 1; i < o.length; i++) {
       const prev = items[o[i - 1]].uid;
       const cur = items[o[i]].uid;
@@ -286,21 +287,26 @@ describe('SortedMesh3DView', () => {
       expect(view.orderDirtyId, 'which bumps it, whatever order it writes').toBe(before + 1);
     });
 
-    it('orders by renderOrder then farthest first across small, radix, and wide-range sorts', () => {
-      for (const count of [64, 700]) {
-        const next = lcg(count + 17);
-        const { distByUid, orderByUid, sortByDistance, expectSorted } = forcedView(count);
-        const wideOrders = [-1000000, -100, -1, 0, 1, 5000, 1000000];
-        for (let i = 0; i < count; i++) {
-          distByUid[i] = next(10000) / 10;
-          orderByUid[i] = wideOrders[next(wideOrders.length)];
-        }
-        sortByDistance();
-        expectSorted();
+    it('orders by renderOrder then farthest first, for narrow and wide order ranges, on the small and radix sorts', () => {
+      const orderSets = [
+        [-1, 0, 1],
+        [-1000000, -100, -1, 0, 1, 5000, 1000000],
+      ];
+      for (const orders of orderSets) {
+        for (const count of [64, 700]) {
+          const next = lcg(count + 17);
+          const { distByUid, orderByUid, sortByDistance, expectSorted } = forcedView(count);
+          for (let i = 0; i < count; i++) {
+            distByUid[i] = next(10000) / 10;
+            orderByUid[i] = orders[next(orders.length)];
+          }
+          sortByDistance();
+          expectSorted();
 
-        for (let i = 0; i < count; i++) distByUid[i] = next(10000) / 10;
-        sortByDistance();
-        expectSorted();
+          for (let i = 0; i < count; i++) distByUid[i] = next(10000) / 10;
+          sortByDistance();
+          expectSorted();
+        }
       }
     });
   });

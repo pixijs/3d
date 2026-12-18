@@ -4,7 +4,7 @@ import type { Mesh3DData } from '../batch/Mesh3DData';
 import type { SortedMesh3DView } from '../batch/SortedMesh3DView';
 import { MESH3D_STORE_STRIDE } from '../stores/Mesh3DDataStoreBuffer';
 
-/** Shared scratch for squared distances (aliased as float32/uint32 for bulk bitcast) and `renderOrder` */
+/** Scratch shared by every distance sort; `distU32` views `distF32`'s bits, which the full sort sorts as integers */
 let scratchCap = 0;
 let distBuf = new ArrayBuffer(0);
 let distF32 = new Float32Array(distBuf);

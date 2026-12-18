@@ -7,13 +7,18 @@ const REMOVED = 1;
 const PENDING = 2;
 
 /**
- * Per-element shift limits before `finishForcedSort` hands off to the radix/native full sort; kept low
- * because the O(N) radix sort beats long insertion runs once a few elements per item cross
+ * Shifts per item the insertion sort may spend before it gives up for the full sort; kept low, since the full
+ * sort is faster once items move more than a few places each
  */
 const SMALL_INSERTION_SHIFT_BUDGET = 6;
 const LARGE_INSERTION_SHIFT_BUDGET = 2;
 const LARGE_INSERTION_CUTOFF = 1024;
 const SMALL_FULL_SORT_CUTOFF = 512;
+
+/**
+ * Most frames the insertion sort skips after a failure; it backs off since it keeps failing while the camera turns
+ * fast, or while two cameras sort the view in turn
+ */
 const MAX_INSERTION_BACKOFF = 64;
 
 /** Bias for 21-bit signed `renderOrder` (-1000000 to 1000000) in the wide-range radix pass */
@@ -109,7 +114,11 @@ function insertionSortMixed(
   return shifts;
 }
 
-/** Stable `renderOrder` pass(es) after distance sort, mapping local positions through `order` into `out` */
+/**
+ * Sorts by `renderOrders` ascending, stably, so items with the same `renderOrder` keep their distance order
+ *
+ * `srcLocal` lists positions in `order`, farthest first; `out` gets `order[position]` for each, in the new order.
+ */
 function applyRenderOrderPasses(
   srcLocal: Uint32Array,
   order: Uint32Array,
@@ -345,10 +354,11 @@ export class SortedMesh3DView<T extends Mesh3DData> {
   }
 
   /**
-   * Starts a distance sort, returning the item-index order to compute keys in, or `null` when empty
+   * Starts a distance sort, returning the item indices in the order to fill distances in, or `null` when empty
    *
-   * Returns `indices` while trying an insertion sort of the last order, and `renderableIndices` when
-   * backing off or sorting full so callers read items and stores sequentially. Pair with {@link finishForcedSort}.
+   * It returns `indices`, the last order, when the insertion sort will try it. Otherwise it returns
+   * `renderableIndices`, so a full sort reads items and stores in sequence. Read it before {@link finishForcedSort},
+   * which may change it.
    */
   public beginForcedSort(): Uint32Array | null {
     const count = this.count;
@@ -451,11 +461,7 @@ export class SortedMesh3DView<T extends Mesh3DData> {
     this._resetOrder(count);
   }
 
-  /**
-   * Sorts by `renderOrders` ascending then non-negative float32 `distBits` descending without JS comparator callbacks:
-   * native `BigUint64Array.sort` below `SMALL_FULL_SORT_CUTOFF` (skipping histogram clears), and 3-pass 11/11/9 LSD
-   * radix sort above it
-   */
+  /** Sorts into `indices`; distances must be non-negative, since it sorts their float32 bits as integers */
   private _sortForcedFull(
     order: Uint32Array,
     distBits: Uint32Array,

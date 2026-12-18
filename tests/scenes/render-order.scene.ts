@@ -5,7 +5,7 @@ import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Mesh3D } from '~/scene/Mesh3D';
 import { View3D } from '~/scene/View3D';
 
-const see = (baseColor: number, alpha: number) => new FlatMaterial({ baseColor, alpha, alphaMode: 'blend' });
+const blended = (baseColor: number, alpha: number) => new FlatMaterial({ baseColor, alpha, alphaMode: 'blend' });
 
 export const scene: TestScene = {
   app: { backgroundColor: 0x202020 },
@@ -18,13 +18,13 @@ export const scene: TestScene = {
 
     new Mesh3D({
       geometry: new PlaneGeometry({ width: 40, height: 40 }),
-      material: see(0xff0000, 0.6),
+      material: blended(0xff0000, 0.6),
       angle: { x: -90, y: 0, z: 0 },
       parent: view.root,
     });
     new Mesh3D({
       geometry: new PlaneGeometry({ width: 6, height: 2 }),
-      material: see(0x00ff00, 0.9),
+      material: blended(0x00ff00, 0.9),
       angle: { x: -90, y: 0, z: 0 },
       position: { x: 0, y: 0.5, z: -8 },
       renderOrder: 1,
