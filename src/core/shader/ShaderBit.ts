@@ -332,11 +332,13 @@ export type ShaderBit<
    * `{{fragmentStoreAccess}}` to its WGSL, the vertex one after `{{vertexFetch}}`, whose code declares `inst`, and
    * `{{storeAccess}}` to each GLSL stage, after the vertex `{{input}}`.
    *
-   * Don't add bindings of your own to `global` or `camera`, which the engine fills from fixed
-   * buffers, or the draw can fail. The `pipe` group belongs to the {@link DrawPipe} that draws: a pipe of your own
+   * Don't add bindings of your own to `camera`, which the engine fills from a fixed buffer, or the
+   * draw can fail. A value of your own in `global` is declared on the view, as
+   * {@link View3DOptions#globalUniforms}; a bit may list it here too, and the compile throws for a
+   * `global` field the view doesn't have. The `pipe` group belongs to the {@link DrawPipe} that draws: a pipe of your own
    * puts its own values there, as grass does, and binds the group itself. A material's shader always
-   * has the engine's fields in `global` and `camera`, so a bit reads them without declaring them,
-   * as `camera.uCameraPosition` in WGSL or `uCameraPosition` in GLSL.
+   * has the engine's fields in `global` and `camera`, and the view's `globalUniforms`, so a bit reads
+   * them without declaring them, as `camera.uCameraPosition` in WGSL or `uCameraPosition` in GLSL.
    */
   bindings?: Partial<Record<BIND_GROUPS[number], BindingGroup>>;
   /** Specialization constants, keyed by name; see {@link ShaderOverrideType} */
