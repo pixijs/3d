@@ -23,8 +23,8 @@ import { getOrCreateMaterialDataClass } from './utils/createMaterialDataClass';
 import type { MaterialData } from './utils/createMaterialDataClass';
 import { getOrCreateMaterialTexturesClass } from './utils/createMaterialTexturesClass';
 import type { MaterialTextures } from './utils/createMaterialTexturesClass';
-import { refreshBindGroup } from './utils/refreshBindGroup';
 import { textureSetId } from './utils/textureSetId';
+import { unbindDestroyed } from './utils/unbindDestroyed';
 import { collectTextureNames, toTextureSlot } from './utils/validateMaterialTextureSlots';
 import type { MaterialTextureSlot } from './utils/validateMaterialTextureSlots';
 
@@ -1721,7 +1721,8 @@ export class BaseMaterial3D<
 
   /**
    * Binds a destroyed source too, so the draw fails loudly rather than sampling the slot's previous
-   * source; such a source has no style, so the previous style binding stays
+   * source; such a source has no style, so the previous style binding stays. Sets a source or style
+   * already in its slot too, since that is when pixi re-keys a resized or unloaded source or an updated style
    */
   private _refreshTextureBindingsOf(group: BindGroup): void {
     const textures = this._textures;
@@ -1730,7 +1731,7 @@ export class BaseMaterial3D<
       group.setResourceUnwatched(source, t * 2);
       if (source.style) group.setResourceUnwatched(source.style, t * 2 + 1);
     }
-    refreshBindGroup(group);
+    unbindDestroyed(group);
   }
 
   /** Drops the groups without destroying them, since a draw command built earlier may still bind one */
