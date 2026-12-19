@@ -52,8 +52,8 @@ jsDelivr serves the CDN build from the `dist` folder of the npm package. Its fil
   {
     "imports": {
       "pixi.js": "https://cdn.jsdelivr.net/npm/pixi.js@8.24.0/dist/pixi.min.mjs",
-      "@pixi/3d": "https://cdn.jsdelivr.net/npm/@pixi/3d@0.1.0/dist/pixijs-3d.min.mjs",
-      "@pixi/3d/extras": "https://cdn.jsdelivr.net/npm/@pixi/3d@0.1.0/dist/pixijs-3d-extras.min.mjs"
+      "@pixi/3d": "https://cdn.jsdelivr.net/npm/@pixi/3d@0.2.0/dist/pixijs-3d.min.mjs",
+      "@pixi/3d/extras": "https://cdn.jsdelivr.net/npm/@pixi/3d@0.2.0/dist/pixijs-3d-extras.min.mjs"
     }
   }
 </script>

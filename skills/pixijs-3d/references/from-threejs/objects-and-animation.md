@@ -67,7 +67,7 @@ Methods take an optional `out`; without it they change `this`.
 | `new BufferGeometry()` + `setAttribute(...)`            | `new Geometry3D({ positions, normals, uvs, tangents, colors, joints, weights, indices })` | Item sizes fixed: 3, 3, 2, 4, 4, 4, 4. Colours are RGBA.               |
 | attribute `position`, `normal`, `uv`, `uv1`, `color`    | `aPosition`, `aNormal`, `aUV`, `aUV1`, `aColor`                                           | Pass `uv1` as the `uvs1` option, two per vertex.                       |
 | setIndex([...])                                         | `indices: Uint16Array \| Uint32Array`                                                     | Plain arrays aren't accepted.                                          |
-| attr.needsUpdate = true, DynamicDrawUsage               | `dynamic: true` at construction, then `geometry.attributes.aPosition.buffer.update()`     | Edits to a non-dynamic geometry never show. [geometry](../geometry.md) |
+| attr.needsUpdate = true, DynamicDrawUsage               | `dynamic: true` at construction, then `geometry.attributes.aPosition.buffer.update()`     | After rare edits, call `geometry.unload()`. [geometry](../geometry.md) |
 | setDrawRange(0, count)                                  | `indexCount` on a dynamic geometry                                                        |                                                                        |
 | computeVertexNormals(), computeTangents()               | none                                                                                      | Compute in JS before constructing, or `flatShading: true`.             |
 | reading attribute data                                  | `getAttributeData(geometry, 'aNormal', 3)`                                                | A float copy whatever the stored format.                               |
@@ -208,7 +208,6 @@ All take one options object.
 - Sized points: particles, `Sprite3D`.
 - getMatrixAt: keep your own matrices.
 - `LOD`: swap `mesh.geometry` by camera distance ([instancing](../instancing.md#level-of-detail)).
-- Every hit from a ray, or a ray from any origin into the scene: `Ray` maths against your own shapes.
 - Attaching to a bone, `skeleton.pose()`, `SkeletonHelper`: none public.
 - `warp`, syncWith, LoopPingPong, `repetitions`, additive clips, a mixer-wide `timeScale`: weight ramps and `onLoop` counts.
 - Colour, boolean and string keyframe tracks: `NumberTrack` on numeric properties only.
