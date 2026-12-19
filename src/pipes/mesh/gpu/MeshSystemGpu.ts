@@ -53,11 +53,17 @@ export class MeshSystemGpu {
     return (this._batcher ??= new Mesh3DBatcherGpu(this._renderer.material3d));
   }
 
+  /** The atlas pool outlives a device restore, which leaves this renderer's copies of its buffers empty */
+  public contextChange(): void {
+    this._atlasPool?.invalidateUploads(this._renderer.uid);
+  }
+
   public destroy(): void {
     this._morphStoreBuffer?.destroy();
     this._morphStoreBuffer = null;
     this._geometryDataStoreBuffer?.destroy();
     this._geometryDataStoreBuffer = null;
+    this._atlasPool?.invalidateUploads(this._renderer.uid);
     this._atlasPool = null;
     this._batcher = null;
   }

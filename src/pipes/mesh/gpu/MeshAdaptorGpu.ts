@@ -84,7 +84,7 @@ export class MeshAdaptorGpu implements MeshAdaptor {
   public update(): void {
     const { atlasPool, geometryDataStoreBuffer: geometryStore, morphStoreBuffer: morphStore } = this._renderer.mesh3d;
     geometryStore.update();
-    atlasPool.update();
+    atlasPool.update(this._renderer);
 
     if (
       this._lastAtlasBufferVersion !== atlasPool.bufferVersion ||
