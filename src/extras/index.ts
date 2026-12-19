@@ -1,6 +1,10 @@
 // Auto-generated code, do not edit manually
 export * from './cameras/FPSCamera';
 export * from './cameras/OrbitCamera';
+export * from './crowd/bakeCrowd';
+export * from './crowd/crowdBit';
+export * from './crowd/CrowdClips';
+export * from './crowd/CrowdMesh3D';
 export * from './debug/DepthMapViewer';
 export * from './debug/GeometryThumbnailGenerator';
 export * from './debug/GraphDebugOverlay';

@@ -2,6 +2,8 @@
 title: Animation
 description: Playing and blending a model's animation clips, posing skinned meshes, setting morph target weights, and building keyframe animations in code.
 category: animation
+children:
+  - ../../extras/__docs__/crowds.md
 ---
 
 # Animation
@@ -186,5 +188,6 @@ A model's {@link Model3D#destroy | destroy} also destroys its player and skeleto
 
 ## Next steps
 
+- [Crowds](../../extras/__docs__/crowds.md): hundreds to thousands of characters playing their own clips, posed on the GPU.
 - [Loading models](../../assets/__docs__/models.md): where models and their clips come from.
 - [Scene graph and transforms](../../__docs__/concepts/scene-graph.md#rotation-and-quaternion): how a node's `rotation` and `quaternion` relate, and which one the node uses.
