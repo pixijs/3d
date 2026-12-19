@@ -35,6 +35,16 @@ export class EnvironmentSystem {
     this._renderer = renderer;
   }
 
+  /**
+   * Forgets every texture, so each view's next frame makes them again: they are drawn on the GPU, and the new
+   * context pixi makes after a loss gives them back empty. Pixi has already dropped their GPU copies
+   */
+  public contextChange(): void {
+    this._brdfLutTexture = undefined;
+    for (const source of this._prefilteredEnvironments.keys()) source.off('destroy', this._onEnvironmentDestroy);
+    this._prefilteredEnvironments.clear();
+  }
+
   /** The BRDF lookup texture, made the first time a view draws with an environment */
   public getBrdfLut(): Texture {
     return (this._brdfLutTexture ||= generateBrdfLut({ renderer: this._renderer }));

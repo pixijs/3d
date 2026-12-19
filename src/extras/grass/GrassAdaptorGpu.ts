@@ -101,6 +101,8 @@ export class GrassAdaptorGpu {
   private readonly _culls: Record<number, GrassCullStateGpu | undefined> = Object.create(null);
   private _pipeline: GPUComputePipeline | null = null;
   private _layout: GPUBindGroupLayout | null = null;
+  /** The device `_pipeline` belongs to; pixi replaces a lost device with a new one */
+  private _pipelineDevice: GPUDevice | null = null;
   private readonly _cullData = new Float32Array(GRASS_CULL_BYTES / 4);
   private readonly _cullGrid = new Uint32Array(this._cullData.buffer, GRASS_CULL_BYTES - 16, 4);
 
@@ -154,7 +156,7 @@ export class GrassAdaptorGpu {
     device.queue.writeBuffer(renderer.buffer.getGPUBuffer(cullState.cullUniforms), 0, data);
     device.queue.writeBuffer(renderer.buffer.getGPUBuffer(cullState.args), 4, ZERO_COUNT);
 
-    if (!this._pipeline) this._buildPipeline(device);
+    if (this._pipelineDevice !== device) this._buildPipeline(device);
 
     const pipeline = this._pipeline!;
     const encoder = device.createCommandEncoder({ label: 'grass_cull' });
@@ -203,6 +205,7 @@ export class GrassAdaptorGpu {
     this._blades.destroy();
     this._pipeline = null;
     this._layout = null;
+    this._pipelineDevice = null;
   }
 
   private _buildPipeline(device: GPUDevice): void {
@@ -214,5 +217,6 @@ export class GrassAdaptorGpu {
 
     this._pipeline = pipeline;
     this._layout = pipeline.getBindGroupLayout(0);
+    this._pipelineDevice = device;
   }
 }
