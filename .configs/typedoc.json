@@ -100,6 +100,7 @@
     "extras:post-processing",
     "extras:particles",
     "extras:grass",
+    "extras:crowd",
     "maths",
     "geometry",
     "extras:camera",
