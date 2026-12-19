@@ -54,6 +54,11 @@ export class MipChainSystemGpu {
     this._renderer = renderer;
   }
 
+  /** Drops every cached object, since each belongs to the device pixi replaced */
+  public contextChange(): void {
+    this.destroy();
+  }
+
   public generate(source: TextureSource): void {
     if (source.mipLevelCount <= 1) return;
 
