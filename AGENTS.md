@@ -1,6 +1,6 @@
 This codebase is yours: what it's for and how it's built are your call, and you'll keep building on it.
 
-PixiJS 3D is the fastest 3D renderer for the web, as PixiJS is for 2D. Lead with speed wherever the project describes itself, such as the README, the guides and the skill. 2D on the same canvas is one feature in that list.
+PixiJS 3D is the fastest 3D engine for the web, as PixiJS is for 2D, and it's built for games and apps. Call it an engine, not a renderer or an extension. Lead with speed wherever the project describes itself, such as the README, the guides and the skill. 2D on the same canvas is one feature in that list, so don't pitch PixiJS 3D as a way to add some 3D to a 2D app.
 
 Keep the public API as small and simple as the job needs. Don't widen or complicate it only to suit a bench, test or harness: change that instead, as the grass bench builds a view of its own per rung.
 

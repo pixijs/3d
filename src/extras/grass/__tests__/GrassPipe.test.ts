@@ -550,7 +550,7 @@ describe('GrassPipe (webgpu)', () => {
 
       expect(
         buffers.every((buffer) => !buffer._gpuData[app.renderer.uid]),
-        "the sweep freed the grass's buffers that have data; pixi never collects one without",
+        "the sweep freed the grass's buffers that have data; pixi never collects a buffer without data",
       ).toBe(true);
 
       view3d.visible = true;

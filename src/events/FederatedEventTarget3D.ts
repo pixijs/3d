@@ -30,9 +30,9 @@ import { resolveHitVolume } from './resolveHitVolume';
  * mesh.onpointerleave = () => mesh.scale.set(1);
  * ```
  * @remarks
- * - An `on*` handler property runs before the node's `on()` listeners in every phase, so an
- *   ancestor's handler runs twice per event, in the capture pass and again in the bubble pass. 2D
- *   does the same.
+ * - An `on*` handler property runs once per event, at the target or as the event bubbles up, before
+ *   the node's other listeners there. So a parent's handler runs after its child's, and a child's
+ *   `stopPropagation()` stops it. 2D does the same.
  * - Event objects are reused; see {@link Event3DFields} before keeping one.
  * @see {@link View3D#raycast} For a one-off pick that needs no listeners.
  * @category events
