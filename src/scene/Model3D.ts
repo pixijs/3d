@@ -313,6 +313,8 @@ export class Model3D extends Container3D {
 
   private readonly _builtMeshes: BuiltMesh[] = [];
 
+  private readonly _extras = new WeakMap<Container3D, Readonly<Record<string, unknown>>>();
+
   /** A batch slot has no `castShadow`, so `materials` reads this to set a slot's passes */
   private readonly _castShadow: boolean;
 
@@ -618,6 +620,8 @@ export class Model3D extends Container3D {
 
     if (nodeData.visible === false) container.visible = false;
 
+    if (nodeData.extras) this._extras.set(container, nodeData.extras);
+
     if (childContainers.length) container.addChild(...childContainers);
 
     build.nodeMap[index] = container;
@@ -692,6 +696,25 @@ export class Model3D extends Container3D {
   }
 
   /**
+   * The glTF `extras` of the file node that `node` was built from, as the file holds it
+   *
+   * Blender writes an object's custom properties there when you export with Include > Data >
+   * Custom Properties turned on. `undefined` for a node this model didn't build, or a file node
+   * whose `extras` isn't an object. Every model built from one source shares the object, so treat
+   * it as read-only.
+   * @example
+   * ```ts
+   * const wheel = car.getChildByLabel('Wheel', true)!;
+   * const spinSpeed = Number(car.getExtras(wheel)?.spinSpeed ?? 1);
+   * ```
+   * @param node - A node this model built, also after you move it out of the model.
+   * @returns The node's `extras`, or `undefined`.
+   */
+  public getExtras(node: Container3D): Readonly<Record<string, unknown>> | undefined {
+    return this._extras.get(node);
+  }
+
+  /**
    * Builds a `Model3D` from a source; the same as `new Model3D({ ...options, source })`
    * @example
    * ```ts
@@ -757,6 +780,7 @@ export class Model3D extends Container3D {
     (this.skeletons as Skeleton[] | null) = null;
     (this.cameras as Camera3D[] | null) = null;
     (this._builtMeshes as BuiltMesh[] | null) = null;
+    (this._extras as WeakMap<Container3D, Readonly<Record<string, unknown>>> | null) = null;
     this._materials = undefined;
 
     super.destroy(options);

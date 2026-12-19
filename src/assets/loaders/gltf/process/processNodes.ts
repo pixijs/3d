@@ -83,6 +83,10 @@ export function processNodes(gltfRaw: GltfFormat, buffers: ArrayBuffer[], descri
       node.skin = nodeRaw.skin;
     }
 
+    if (typeof nodeRaw.extras === 'object' && nodeRaw.extras !== null) {
+      node.extras = nodeRaw.extras as Record<string, unknown>;
+    }
+
     return node;
   });
 }
