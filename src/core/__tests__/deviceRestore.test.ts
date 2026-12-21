@@ -1,12 +1,15 @@
 import { getApp, renderFrame } from '@test-utils';
+import { Container, Graphics } from 'pixi.js';
 import type { Application, ApplicationOptions, Renderer, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { ColorCubeTexture } from '~/core/textures/ColorCubeTexture';
+import { ContainerTexture } from '~/core/textures/ContainerTexture';
 import { GrassPipe } from '~/extras/grass/GrassPipe';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { SphereGeometry } from '~/geometry/SphereGeometry';
+import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Material3D } from '~/materials/pbr/Material3D';
 import { DirectionalLight } from '~/scene/lights/DirectionalLight';
 import { Mesh3D } from '~/scene/Mesh3D';
@@ -51,7 +54,7 @@ function pixelsChangedPastRounding(a: Uint8ClampedArray, b: Uint8ClampedArray): 
 
 async function expectSameFrameAfterContextLoss(
   preference: 'webgpu' | 'webgl',
-  build: (view3d: View3D) => void,
+  build: (view3d: View3D, renderer: Renderer) => void,
   viewOptions: Partial<View3DOptions> = {},
   appOptions: Partial<ApplicationOptions> = {},
 ): Promise<void> {
@@ -65,7 +68,7 @@ async function expectSameFrameAfterContextLoss(
     app.stage.addChild(view3d);
     view3d.camera.position.set(0, 1.5, 4);
     view3d.camera.lookAt({ x: 0, y: 0, z: 0 });
-    build(view3d);
+    build(view3d, app.renderer);
 
     await renderFrame(app);
     const before = await renderFrame(app);
@@ -163,6 +166,23 @@ for (const preference of ['webgpu', 'webgl'] as const) {
         },
         { shadowQuality: 'medium' },
       );
+    });
+
+    it('a ContainerTexture rendered once, without autoUpdate, draws its container again', async () => {
+      await expectSameFrameAfterContextLoss(preference, (view3d, renderer) => {
+        const board = new Container();
+        board.addChild(
+          new Graphics().rect(0, 0, 64, 32).fill(0xffc46b),
+          new Graphics().rect(0, 0, 32, 32).fill(0x3060ff),
+        );
+        const texture = new ContainerTexture({ container: board, width: 64, height: 32, renderer });
+        view3d.root.addChild(
+          new Mesh3D({
+            geometry: new PlaneGeometry({ width: 3, height: 1.5 }),
+            material: new FlatMaterial({ baseColorTexture: texture }),
+          }),
+        );
+      });
     });
   });
 }
