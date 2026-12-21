@@ -64,7 +64,7 @@ export class MeshAdaptorGl implements MeshAdaptor {
    */
   public update(): void {
     const { atlasPool, geometryDataStoreBuffer: geometryStore, morphStoreBuffer: morphStore } = this._renderer.mesh3d;
-    atlasPool.update();
+    atlasPool.update(this._renderer);
     geometryStore.update();
 
     if (

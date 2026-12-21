@@ -47,6 +47,7 @@ export * from './render-passes/shadow/shadowPassUtils';
 export * from './render-passes/shadow/ShadowRenderPassBase';
 export * from './render-passes/transmission/TransmissionRenderPass';
 export * from './render-passes/transparent/TransparentRenderPass';
+export * from './retire';
 export * from './shader/bitRegistry';
 export * from './shader/bits/alphaMaskBit';
 export * from './shader/bits/alphaOpaqueBit';
