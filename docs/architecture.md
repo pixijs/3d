@@ -15,6 +15,7 @@ Where each cross-file contract starts. Read on from the entry point a line names
 - **Camera.** `prepareCamera` builds each camera once per `RenderSession`, for the target it draws into.
   - `CameraData.set` edits only the camera's GPU copy of its matrices (`toGpuMatrix`): jitter, then the target's Y flip, then the WebGPU depth remap. The camera's own `projection`, `viewProjection` and `frustum`, which culling and the shadow cascades read, stay free of the jitter. They do carry `Camera3D.viewOffset`, which `Camera3D.computeProjection` applies, so a change to it reads as motion. A camera that stands in for another, as `PortalPass`'s does, copies `viewOffset` with the other projection settings.
   - `syncFromCamera` also turns the camera's previous `viewProjection` into a GPU matrix the same way, with this render's jitter and target, as `uPreviousViewProjectionMatrix`. The jitter cancels when a shader subtracts the two positions.
+  - Every render moves that previous `viewProjection` on unless `Camera3D.historyMode` is `'manual'`; then only `Camera3D.advanceHistory` does, so every render of a frame measures from the previous frame.
 - **Render graph.**
   - `createDefaultGraph3D` (`src/scene/utils/`) declares the default passes in run order, and `RenderGraph` compiles and runs them.
   - A pass whose work leaves the graph, such as a readback, calls `PassBuilder.sideEffect`, or the graph drops it.
