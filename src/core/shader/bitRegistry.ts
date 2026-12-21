@@ -2,40 +2,37 @@ import type { ShaderBit } from './ShaderBit';
 import { resolveBindGroups } from './ShaderBitTemplate';
 import type { ResolvedBindGroup, ShaderBitTemplate } from './ShaderBitTemplate';
 
-const registry = new Map<string, ShaderBit>();
+/** For each name, the first bit with each distinct code; a bit's index here is its key's version */
+const registry = new Map<string, ShaderBit[]>();
 
-/** Leaves out the `_` fields stamped on a bit, which differ between a checked bit and its copy */
+/** Leaves out the `_` fields stamped on a bit, which differ between a keyed bit and its copy */
 function contentSnapshot(bit: ShaderBit): string {
   return (bit._contentSnapshot ??= JSON.stringify(bit, (key, value) => (key.startsWith('_') ? undefined : value)));
 }
 
+function claimKey(bit: ShaderBit): string {
+  const versions = registry.get(bit.name);
+
+  if (!versions) {
+    registry.set(bit.name, [bit]);
+
+    return bit.name;
+  }
+
+  const snapshot = contentSnapshot(bit);
+  let version = versions.findIndex((other) => contentSnapshot(other) === snapshot);
+  if (version === -1) version = versions.push(bit) - 1;
+
+  return version === 0 ? bit.name : `${bit.name}:v${version + 1}`;
+}
+
 /**
- * Throws when a different bit owns `bit`'s name, since cache keys hold bit names; a bit with the same
- * content is one module loaded twice, such as after a hot reload, and takes the name over
+ * Stands for `bit` in every shader cache key in place of its name, which a bit with other code can share,
+ * such as the same bit edited by a hot reload; a copy with the same code gets the same key
  * @internal
  */
-export function assertBitIdentity(bit: ShaderBit): void {
-  if (bit._identityChecked) return;
-
-  const existing = registry.get(bit.name);
-
-  if (existing === undefined || existing === bit) {
-    registry.set(bit.name, bit);
-    bit._identityChecked = true;
-    return;
-  }
-
-  if (contentSnapshot(existing) === contentSnapshot(bit)) {
-    registry.set(bit.name, bit);
-    bit._identityChecked = true;
-    return;
-  }
-
-  throw new Error(
-    `[bitRegistry] Two different shader bits share the name '${bit.name}'. Bit names are shader-cache ` +
-      `identities, so this would silently serve one bit's compiled shader for the other. Rename one of ` +
-      `them — or, if you didn't define a second '${bit.name}', two copies of a module/library are loaded.`,
-  );
+export function bitKey(bit: ShaderBit): string {
+  return (bit._key ??= claimKey(bit));
 }
 
 /** In the order a mesh draw binds them, which `PIPE_GROUP` and `MATERIAL_GROUP` index */

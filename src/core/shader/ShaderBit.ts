@@ -277,7 +277,12 @@ export type ShaderBit<
   FRAGMENT_TAGS extends readonly string[] = readonly string[],
   BIND_GROUPS extends readonly string[] = readonly string[],
 > = {
-  /** A unique name; shaders are cached by their bits' names, so two different bits with one name throw */
+  /**
+   * Names the bit in error messages
+   *
+   * Two bits with one name and different code, such as a bit before and after a hot reload edits it,
+   * each get their own shaders.
+   */
   name: string;
   /** The vertex attributes this bit reads; a name redeclared with another format warns, and the first wins */
   attributes?: Record<string, VertexFormat>;
@@ -445,7 +450,7 @@ export type ShaderBit<
   };
 
   /** @internal */
-  _identityChecked?: boolean;
+  _key?: string;
   /** @internal */
   _contentSnapshot?: string;
   /**

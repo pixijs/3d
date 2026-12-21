@@ -12,7 +12,7 @@ import type { InstanceDataLayout } from '../../batcher/instanceDataLayout';
 import { MaterialDataStoreBuffer } from '../../buffers/MaterialDataStoreBuffer';
 import { addPassMaterialBits } from '../../render-graph/sceneOutputs';
 import type { RenderPass } from '../../render-passes/RenderPass';
-import { assertBindGroups, assertBitIdentity, MATERIAL_GROUP } from '../../shader/bitRegistry';
+import { assertBindGroups, bitKey, MATERIAL_GROUP } from '../../shader/bitRegistry';
 import { alphaOpaqueBit } from '../../shader/bits/alphaOpaqueBit';
 import { anisotropyTangentVariant } from '../../shader/bits/anisotropyBit';
 import { cameraBit } from '../../shader/bits/cameraBit';
@@ -280,8 +280,8 @@ export class MaterialSystemGl {
   }
 
   /**
-   * Every bit added here, the layout bit's name and the form join the key, so a material is checked only at
-   * compile. Plugins don't, as `MaterialSystemGpu.compileShader` says.
+   * Every bit added here and the layout bit join the key through `bitKey`, as does the form, so a material is
+   * checked only at compile. Plugins don't, as `MaterialSystemGpu.compileShader` says.
    * Names the program by the key, so pixi's compile error log lists the bits
    * @internal
    */
@@ -295,17 +295,14 @@ export class MaterialSystemGl {
   ): { shader: Shader; bindsMaterial: boolean } {
     const finalBits: ShaderBit[] = [...pipeBits];
     let key = '';
-    for (let i = 0; i < pipeBits.length; i++) {
-      assertBitIdentity(pipeBits[i]);
-      key += `${pipeBits[i].name}|`;
-    }
+    for (let i = 0; i < pipeBits.length; i++) key += `${bitKey(pipeBits[i])}|`;
     if (descriptor.includeGlobal ?? true) {
       finalBits.push(globalBitGl);
-      key += `${globalBitGl.name}|`;
+      key += `${bitKey(globalBitGl)}|`;
     }
     if (descriptor.includeCamera ?? true) {
       finalBits.push(cameraBit);
-      key += `${cameraBit.name}|`;
+      key += `${bitKey(cameraBit)}|`;
     }
 
     const bits = descriptor.bitsGl;
@@ -325,7 +322,7 @@ export class MaterialSystemGl {
     const textureUvSets = readsMaterial && readsUv1 ? material._textureUvSets : undefined;
     if (textureUvSets) key += `|uvSets:${textureUvSets.join('')}`;
 
-    if (readsMaterial) key += `|${materialLayoutBit.name}|${form}`;
+    if (readsMaterial) key += `|${bitKey(materialLayoutBit)}|${form}`;
 
     let entry = this._shaderCache.get(key);
 

@@ -1,6 +1,5 @@
 import { collectTextures } from '../../../materials/utils/validateMaterialTextureSlots';
 import type { MaterialTextureSlot } from '../../../materials/utils/validateMaterialTextureSlots';
-import { assertBitIdentity } from '../bitRegistry';
 import { materialStructSnapshot, mergeMaterialStruct } from '../codegen/materialStruct';
 import { resolveShaderBits } from '../resolveShaderBits';
 import type { BindingGroup, ShaderBit, StructDefinition } from '../ShaderBit';
@@ -18,7 +17,7 @@ import type { BindingGroup, ShaderBit, StructDefinition } from '../ShaderBit';
  */
 export type MaterialShaderForm = 'direct' | 'merged';
 
-/** Keyed as the bit's name is, so each name stands for one bit, as `assertBitIdentity` requires */
+/** Keyed as the bit's name is, so each name stands for one bit */
 const materialBits = new Map<string, ShaderBit>();
 
 /**
@@ -45,7 +44,7 @@ export function materialBindingsBit(bits: readonly ShaderBit[], form: MaterialSh
 
 const layoutBits = new Map<string, ShaderBit>();
 
-/** Hashes the content, so a module evaluated twice names a layout the same (`assertBitIdentity`) */
+/** Hashes the content, so a module evaluated twice names a layout the same and shares its shaders (`bitKey`) */
 function layoutId(key: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193);
@@ -64,7 +63,6 @@ export function materialLayoutBit(struct: StructDefinition, textures: readonly M
   if (bit) return bit;
 
   bit = { name: `materialLayout:${layoutId(key)}`, bindings: { material: struct }, textures: [...textures] };
-  assertBitIdentity(bit);
   layoutBits.set(key, bit);
 
   return bit;

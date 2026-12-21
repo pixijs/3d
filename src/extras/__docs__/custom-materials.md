@@ -111,7 +111,7 @@ ground.data.highColor = [1, 1, 1];
 ground.data.frequency = 4;
 ```
 
-- **{@link ShaderBit#name | name}** must be unique. Two different bits with the same name throw.
+- **{@link ShaderBit#name | name}** names the bit in error messages. Two bits with the same name and different code, such as a bit before and after a hot reload edits it, each get their own shader.
 - **`bindings.material`** declares the bit's own values. The shader reads them as `material.<name>`, and you write them through {@link BaseMaterial3D#data | material.data}. If you change a vector in place, call {@link BaseMaterial3D#update | update()} afterwards. The shader gets each value exactly as you write it. A lit material works in linear light, so convert a colour you picked with {@link srgbToLinear}, as [Colour and opacity](../../materials/__docs__/materials.md#colour-and-opacity) explains.
 - **`gpu` and `gl`** hold the code, keyed by stage, then by the slot in the shader it fills. Helper functions and constants go in `gpu.header` and `gl.header`. A helper there can't read `material`, so pass it the values as arguments, as {@link ShaderBit#bindings} says.
 - **`requires`** lists bits that hold functions or constants your code uses, such as {@link mathConstantsBit} for `PI`.
