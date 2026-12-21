@@ -15,6 +15,7 @@ import { EMPTY_BUFFER_RESOURCE } from '../emptyBufferResource';
 import { instanceAccessPlugin } from './instanceAccessPlugin';
 import { meshPipeVertexBitGpu } from './meshPipeVertexBitGpu';
 import { morphTargetBitGpu, morphTargetNormalBitGpu } from './morphTargetBitGpu';
+import { previousModelMatrixPlugin } from './previousModelMatrixPlugin';
 import { skinningBitGpu } from './skinningBitGpu';
 
 const meshBits: ShaderBit[] = [];
@@ -66,13 +67,14 @@ export function meshShaderBitsGpu(mesh: Mesh3DData): readonly ShaderBit[] {
 
 /**
  * The plugins the mesh pipe passes to `material3d.compilePassShader`, run before the defaults: the instance reader,
- * which only a `BatchedMesh3D` slot's instance data feeds
+ * which only a `BatchedMesh3D` slot's instance data feeds, and the previous transform's reader
  * @internal
  */
-export const meshPipePluginsGpu: readonly ShaderCompilerPlugin[] = [instanceAccessPlugin];
+export const meshPipePluginsGpu: readonly ShaderCompilerPlugin[] = [instanceAccessPlugin, previousModelMatrixPlugin];
 
 /**
- * `uInstanceStorage` is the slot `instanceAccessPlugin` declares, only in shaders that read it
+ * `instanceAccessPlugin` declares `uInstanceStorage`, and `previousModelMatrixPlugin` `uPreviousRenderableStorage`,
+ * only in shaders that read them
  * @internal
  */
 export function createMeshPipeBindGroupGpu(meshPipe: MeshPipe): BindGroup {
@@ -83,5 +85,6 @@ export function createMeshPipeBindGroupGpu(meshPipe: MeshPipe): BindGroup {
     uMorphStorage: EMPTY_BUFFER_RESOURCE,
     uGeometryStorage: EMPTY_BUFFER_RESOURCE,
     uInstanceStorage: EMPTY_BUFFER_RESOURCE,
+    uPreviousRenderableStorage: EMPTY_BUFFER_RESOURCE,
   });
 }

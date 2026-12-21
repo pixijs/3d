@@ -67,7 +67,7 @@ export function meshShaderInputs(mesh: Mesh3DData): MaterialShaderInputs {
  * @internal
  */
 export interface MeshAdaptor {
-  /** The mesh stores, bound at `PIPE_GROUP`; `bindBatchStorage` points three of its slots at each batch */
+  /** The mesh stores, bound at `PIPE_GROUP`; `bindBatchStorage` points four of its slots at each batch */
   readonly bindGroup: BindGroup;
 
   /** The key the batcher splits its runs on, from the mesh's entry for the pass; the entry must exist */
@@ -271,6 +271,7 @@ export class MeshPipe implements DrawPipe {
     this._refillBonePit();
     session.renderer.mesh3d.morphStoreBuffer.sync(this.morphedMeshes.items);
 
+    this._keepPreviousStores();
     this._updateSceneBatch(session.renderer, adaptor);
     this._updateUserBatches(session.renderer, adaptor);
 
@@ -433,6 +434,15 @@ export class MeshPipe implements DrawPipe {
       }
     }
     bonePit.update();
+  }
+
+  /** Runs before the batch walks, so a store row a mesh takes this frame starts its previous copy at its own value */
+  private _keepPreviousStores(): void {
+    const keep = this.view3d._readsPreviousTransforms;
+    const batches = this.batches;
+    for (let b = 0; b < batches.length; b++) {
+      if (batches[b].storeBuffer.keepPrevious(keep)) batches[b].invalidateBundleCaches();
+    }
   }
 
   /**
