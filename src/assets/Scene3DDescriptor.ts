@@ -49,6 +49,7 @@ export interface Scene3DNode {
   /** A skeleton node with no mesh below it, which `Model3D` builds no container for */
   isJoint?: boolean;
   visible?: boolean;
+  extras?: Readonly<Record<string, unknown>>;
 }
 
 /** @internal */

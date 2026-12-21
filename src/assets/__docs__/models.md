@@ -85,6 +85,13 @@ car.logHierarchy();
 //   ...
 ```
 
+**Custom properties.** A glTF node can carry your app's own data in its `extras`, such as a spawn point's team or how fast a wheel spins. Blender writes an object's custom properties there when you export with Include > Data > Custom Properties turned on. {@link Model3D#getExtras | model.getExtras} returns them for a node the model built, as the file holds them. The loader keeps the `extras` of nodes only, not those of meshes, materials or scenes.
+
+```ts
+const wheel = car.getChildByLabel('Wheel', true)!;
+const spinSpeed = Number(car.getExtras(wheel)?.spinSpeed ?? 1);
+```
+
 **Instanced meshes.** A node with the `EXT_mesh_gpu_instancing` extension draws its mesh many times, such as the trees of a forest. It becomes a {@link Container3D} holding one {@link BatchedMesh3D}, with a slot for each part of each copy. Each copy takes its position, rotation and scale from the file. Moving the node moves them all. Each copy draws in the same passes as a mesh with its material, an outline included.
 
 The loader ignores any other value the file gives each copy, such as a colour. A skinned mesh ignores the extension and draws once. On WebGPU, copies whose material has an {@link BaseMaterial3D#alphaMode | alphaMode} of `'blend'` can overlap in the wrong order unless every node above them, the model included, sits at the origin, unturned and unscaled. A `'mask'` material avoids that where the look allows. [Batched meshes](../../scene/__docs__/batched-mesh.md) covers what a batch can do.

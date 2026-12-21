@@ -284,6 +284,7 @@ export namespace GltfFormat {
     translation?: number[];
     weights?: number[];
     name?: string;
+    extras?: unknown;
     extensions?: {
       KHR_lights_punctual?: { light: Id };
       KHR_node_visibility?: KHRNodeVisibility;
