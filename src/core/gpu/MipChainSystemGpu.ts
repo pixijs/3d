@@ -54,7 +54,6 @@ export class MipChainSystemGpu {
     this._renderer = renderer;
   }
 
-  /** Drops every cached object, since each belongs to the device pixi replaced */
   public contextChange(): void {
     this.destroy();
   }
@@ -128,7 +127,10 @@ export class MipChainSystemGpu {
     return pipeline;
   }
 
-  /** The cached WebGPU objects have no `destroy()`, so dropping them is their release */
+  /**
+   * The cached WebGPU objects have no `destroy()`, so dropping them is their release. `contextChange` calls it too, so
+   * it must leave the system usable
+   */
   public destroy(): void {
     this._shaderModule = null;
     this._sampler = null;

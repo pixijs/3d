@@ -148,7 +148,6 @@ export class ComputeSystemGpu {
     this._renderer = renderer;
   }
 
-  /** Drops the pipelines and bind groups, which belong to the device pixi replaced */
   public contextChange(): void {
     this._zeroPipeline = null;
     this._compactPipeline = null;

@@ -5,9 +5,7 @@ import type { View3D } from '../scene/View3D';
 
 /**
  * Enrols a renderer's Views in pixi's GC and is their one texture pool `evict` listener, so the global pool holds
- * no View once the renderer is destroyed; pixi's internal `GCManagedHash` nulls dropped entries, whatever its type says.
- * It also unloads every View when pixi replaces the renderer's WebGPU device or WebGL context, so each pipe frees what
- * it made on the old one in `unload` and makes it again in `init`
+ * no View once the renderer is destroyed; pixi's internal `GCManagedHash` nulls dropped entries, whatever its type says
  * @internal
  */
 export class View3DGCRegistry {
@@ -30,7 +28,7 @@ export class View3DGCRegistry {
     }
   };
 
-  /** Called by pixi's `contextChange` runner, after its own systems have dropped what the old device or context held */
+  /** Unloads every View once pixi has a new device or context, as `DrawPipe.unload` documents */
   public contextChange(): void {
     const views = Object.values(this._managedViews.items);
     for (let i = 0; i < views.length; i++) views[i]?.unload();

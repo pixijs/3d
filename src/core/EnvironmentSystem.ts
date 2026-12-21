@@ -36,8 +36,8 @@ export class EnvironmentSystem {
   }
 
   /**
-   * Forgets every texture, so each view's next frame makes them again: they are drawn on the GPU, and the new
-   * context pixi makes after a loss gives them back empty. Pixi has already dropped their GPU copies
+   * Forgets the textures without destroying them, since pixi has already dropped their GPU copies. They're drawn on
+   * the GPU, so pixi can't refill them; each view's next frame draws them again
    */
   public contextChange(): void {
     this._brdfLutTexture = undefined;

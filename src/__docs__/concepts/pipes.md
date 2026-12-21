@@ -257,12 +257,13 @@ On WebGPU a pipe can run its own compute pass each frame, on the device pixi alr
 - Call a changed pixi `Buffer`'s `update()` before you submit. It uploads at once if the buffer has a GPU copy, so the pass reads the new data. `renderer.buffer.getGPUBuffer` makes that copy, which is also how your bind group gets the buffer.
 - A `Buffer` made with a `size` and no `data` keeps its contents only on the GPU. Fill it with `renderer.buffer.write`, not `update()`. The garbage collector never frees it, so destroy it yourself: in {@link DrawPipe#releasePass | releasePass} if it belongs to one pass, and otherwise in {@link DrawPipe#unload | unload}, then make it again in {@link DrawPipe#init | init}.
 - [The renderer's garbage collector](./resources.md#the-renderers-garbage-collector) frees the GPU copy of a `Buffer` made with `data` once nothing has used it for a minute, such as while the view is hidden. `getGPUBuffer` then makes a new copy from `data`, which loses what your pass wrote, unless you set the buffer's `autoGarbageCollect` to `false`. A bind group you made once would bind the freed copy, so get each buffer from `getGPUBuffer` every frame and make the bind group again when one differs, as {@link GrassPipe} does.
-- What you make straight from the device, such as a compute pipeline, its bind group layout and its bind groups, belongs to that device. When the browser loses the device, as after a GPU reset or a laptop waking from sleep, pixi makes a new one and the view calls {@link DrawPipe#unload | unload} on every pipe. Free those objects there and make them again on their next use, as {@link GrassPipe} does, or the pipe stops drawing.
+- What you make straight from the device, such as a compute pipeline, its bind group layout and its bind groups, belongs to that device. When the browser loses the device, as after a GPU reset or a laptop waking from sleep, pixi makes a new one. Every view then calls {@link DrawPipe#unload | unload} on its pipes. Free those objects there and make them again on their next use, as {@link GrassPipe} does, or the pipe stops drawing.
 
 ```ts
 import { RendererType } from 'pixi.js';
 import type { WebGPURenderer } from 'pixi.js';
 
+let movePipeline: GPUComputePipeline | null = null;
 let moveBindGroup: GPUBindGroup | null = null;
 let boundParams: GPUBuffer | null = null;
 let boundParticles: GPUBuffer | null = null;
@@ -275,7 +276,12 @@ function moveSwarm(session: RenderSession): void {
   const params = renderer.buffer.getGPUBuffer(swarmParams);
   const particles = renderer.buffer.getGPUBuffer(swarmParticles);
 
-  if (params !== boundParams || particles !== boundParticles) {
+  movePipeline ??= device.createComputePipeline({
+    layout: 'auto',
+    compute: { module: device.createShaderModule({ code: moveSource }), entryPoint: 'main' },
+  });
+
+  if (!moveBindGroup || params !== boundParams || particles !== boundParticles) {
     boundParams = params;
     boundParticles = particles;
     moveBindGroup = device.createBindGroup({
@@ -297,6 +303,12 @@ function moveSwarm(session: RenderSession): void {
   pass.dispatchWorkgroups(Math.ceil(PARTICLE_COUNT / 64));
   pass.end();
   device.queue.submit([encoder.finish()]);
+}
+
+// call this from the pipe's unload
+function unloadSwarm(): void {
+  movePipeline = null;
+  moveBindGroup = null;
 }
 ```
 

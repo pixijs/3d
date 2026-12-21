@@ -1,5 +1,5 @@
 import { getApp, renderFrame } from '@test-utils';
-import type { Application, Renderer, WebGLRenderer, WebGPURenderer } from 'pixi.js';
+import type { Application, ApplicationOptions, Renderer, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import { ColorCubeTexture } from '~/core/textures/ColorCubeTexture';
@@ -53,10 +53,11 @@ async function expectSameFrameAfterContextLoss(
   preference: 'webgpu' | 'webgl',
   build: (view3d: View3D) => void,
   viewOptions: Partial<View3DOptions> = {},
+  appOptions: Partial<ApplicationOptions> = {},
 ): Promise<void> {
   const app = await getApp<Renderer>({
     id: 'context-restore',
-    appOptions: { preference, width: SIZE, height: SIZE, backgroundColor: 0x203040 },
+    appOptions: { preference, width: SIZE, height: SIZE, backgroundColor: 0x203040, ...appOptions },
   });
   try {
     expect(app.renderer.name).toBe(preference);
@@ -81,7 +82,7 @@ async function expectSameFrameAfterContextLoss(
 
 for (const preference of ['webgpu', 'webgl'] as const) {
   describe(`after pixi replaces a lost WebGPU device or WebGL context (${preference})`, () => {
-    it('the mesh pipe, with enough meshes to cull on the GPU, draws the same frame', async () => {
+    it('the mesh pipe, with enough meshes for WebGPU to cull in a compute pass, draws the same frame', async () => {
       await expectSameFrameAfterContextLoss(preference, (view3d) => {
         const geometry = new CubeGeometry({ width: 0.2, height: 0.2, depth: 0.2 });
         const material = new Material3D({ baseColor: 0xcc4422 });
@@ -111,7 +112,7 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       }
     });
 
-    it('image-based lighting comes back', async () => {
+    it('image-based lighting draws the same frame', async () => {
       await expectSameFrameAfterContextLoss(preference, (view3d) => {
         view3d.environment = ColorCubeTexture.fromRGB(200, 180, 120);
         view3d.root.addChild(
@@ -124,18 +125,23 @@ for (const preference of ['webgpu', 'webgl'] as const) {
     });
 
     it('transmission, which samples a mip chain of the opaque frame, draws the same frame', async () => {
-      await expectSameFrameAfterContextLoss(preference, (view3d) => {
-        const back = new Mesh3D({ geometry: new PlaneGeometry({ width: 6, height: 6 }), material: new Material3D() });
-        back.position.z = -2;
-        view3d.root.addChild(
-          back,
-          new Mesh3D({
-            geometry: new CubeGeometry(),
-            material: new Material3D({ roughness: 0.4, transmission: { factor: 1, thickness: 0.5 } }),
-          }),
-          new DirectionalLight({ intensity: 3 }),
-        );
-      });
+      await expectSameFrameAfterContextLoss(
+        preference,
+        (view3d) => {
+          const back = new Mesh3D({ geometry: new PlaneGeometry({ width: 6, height: 6 }), material: new Material3D() });
+          back.position.z = -2;
+          view3d.root.addChild(
+            back,
+            new Mesh3D({
+              geometry: new CubeGeometry(),
+              material: new Material3D({ roughness: 0.4, transmission: { factor: 1, thickness: 0.5 } }),
+            }),
+            new DirectionalLight({ intensity: 3 }),
+          );
+        },
+        {},
+        { useBackBuffer: true },
+      );
     });
 
     it('a shadow that updates only on request draws again', async () => {
