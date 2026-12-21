@@ -105,7 +105,7 @@ Any template of your own that draws meshes, a material's `descriptor` template a
 
 `gpu` is WGSL for WebGPU and `gl` is GLSL ES 3.0 for WebGL. PixiJS tries WebGL first unless `preference: 'webgpu'` is set, so most users run the `gl` half. Write both halves and test both.
 
-- WGSL reads varyings and time as `input.vPosition`, `input.vNormal`, `input.vUV`, `global.uTime`. GLSL reads them bare: `vPosition`, `vUV`, `uTime`. `vPosition` is in world space and `uTime` is seconds; don't declare either. Both backends read `material.<field>`.
+- WGSL reads varyings and time as `input.vPosition`, `input.vNormal`, `input.vUV`, `global.uTime`. GLSL reads them bare: `vPosition`, `vUV`, `uTime`. `vPosition` is in world space and `uTime` is seconds: `view.time` when you set it, else the seconds since the page loaded, so set `view.time` from your game clock and the shader pauses with the game. Don't declare either. Both backends read `material.<field>`.
 - WGSL `let x = 1.0;` `vec3<f32>(...)`; GLSL `float x = 1.0;` `vec3(...)`, and GLSL won't mix ints and floats: write `3.0`, not `3`.
 - Wrap slot code in `{ ... }`. All bits share one function, so two bits that each declare `let t` collide.
 - Give each bit a unique `name`. Shaders are cached by name, and two different bits with the same name throw.

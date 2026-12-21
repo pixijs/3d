@@ -693,6 +693,18 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    * @default 1.0
    */
   public exposure = 1.0;
+  /**
+   * The clock shaders read as `uTime`, in seconds, or `null` for the seconds since the page loaded
+   *
+   * The view doesn't advance it: set it every frame from your own clock, for example one that pauses
+   * or runs slow, and time-based shader bits follow that clock.
+   * @example
+   * ```ts
+   * view.time = gameClock.seconds;
+   * ```
+   * @default null
+   */
+  public time: number | null = null;
   private _background: CubeTexture | Hemisphere | number | null = null;
 
   private _toneMapping: ToneMapping = 'none';

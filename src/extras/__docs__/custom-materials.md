@@ -128,7 +128,7 @@ The slots you'll use most:
 
 When {@link BaseMaterial3D#alphaMode | alphaMode} is `'opaque'`, the default, the material sets `alpha` back to 1 after your code runs.
 
-Fragment code can also read the world position and the texture coordinates: `input.vPosition` and `input.vUV` in WGSL, `vPosition` and `vUV` in GLSL. Every material's shader also has `global.uTime`, the seconds since the page loaded, and `camera.uCameraPosition`, the camera's position. In GLSL they're `uTime` and `uCameraPosition`.
+Fragment code can also read the world position and the texture coordinates: `input.vPosition` and `input.vUV` in WGSL, `vPosition` and `vUV` in GLSL. Every material's shader also has `global.uTime` and `camera.uCameraPosition`, the camera's position. In GLSL they're `uTime` and `uCameraPosition`. `uTime` counts seconds: the view's {@link View3D#time | time} when you set it, such as a game clock that pauses, else the seconds since the page loaded.
 
 Shadows and outlines run a bit's vertex code only when the bit sets {@link ShaderBit#level | level} to `'shape'`. Without it, the shadow and outline stay where the vertices were. A bit that discards pixels with `level: 'cutout'` cuts the same holes in the shadow, but not in the outline. A bit with a level can use only the template's locals, such as `albedo`, `alpha` and `finalColor`, unless it requires the bit that declares the local. Put code that writes `emissive` or `roughness` in a second bit with no level.
 
