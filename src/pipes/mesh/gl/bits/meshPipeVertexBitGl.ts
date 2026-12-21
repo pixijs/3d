@@ -52,6 +52,7 @@ export const meshPipeVertexBitGl: ShaderBit = {
       vec2 morphData = vec2(
         float(fetchStoreTexel(storeTexel + ${MORPH.texel}).${MORPH.component}),
         float(int(indexLanes.${GEOMETRY.component})));
+      uint meshIndex = renderInstance.x;
       `,
     },
   },
