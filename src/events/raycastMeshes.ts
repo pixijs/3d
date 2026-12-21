@@ -154,9 +154,14 @@ function toLocalRay(ray: Ray, inverse: Matrix4): number {
   return length;
 }
 
-/** Negated when the transform mirrors, which reverses each triangle's winding; the normal follows the winding */
-function normalMatrixOf(mesh: Mesh3D, determinant: number): Matrix4 {
-  const normalMatrix = mesh._getInverseWorldTransform().transpose(_normalMatrix);
+/**
+ * Negated when the transform mirrors, which reverses each triangle's winding; the normal follows the winding. Every
+ * call returns the same matrix, so use it before the next call. `determinant` is that of the node's world transform,
+ * and must not be 0
+ * @internal
+ */
+export function normalMatrixOf(node: Container3D, determinant: number): Matrix4 {
+  const normalMatrix = node._getInverseWorldTransform().transpose(_normalMatrix);
   return determinant < 0 ? normalMatrix.multiplyScalar(-1) : normalMatrix;
 }
 
