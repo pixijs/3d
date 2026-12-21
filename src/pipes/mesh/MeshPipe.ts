@@ -6,6 +6,7 @@ import type { DrawPipe, PipeDrawOptions } from '../../core/DrawPipe';
 import { RenderPassBit } from '../../core/render-passes/RenderPass';
 import type { RenderPass } from '../../core/render-passes/RenderPass';
 import type { RenderSession } from '../../core/render-passes/RenderSession';
+import { bitKey } from '../../core/shader/bitRegistry';
 import type { MaterialShaderInputs } from '../../core/shader/MaterialShaderInputs';
 import type { ColorSpace } from '../../materials/BaseMaterial3D';
 import { Box } from '../../math/shapes/Box';
@@ -671,7 +672,7 @@ export class MeshPipe implements DrawPipe {
   private _computeShaderKey(mesh: Mesh3DData, batch: Mesh3DBatch, bit: number): number {
     const geometry = mesh.geometry;
     let extraBits = '';
-    for (let i = 0; i < geometry.extraBits.length; i++) extraBits += `${geometry.extraBits[i].name},`;
+    for (let i = 0; i < geometry.extraBits.length; i++) extraBits += `${bitKey(geometry.extraBits[i])},`;
 
     const name =
       `${bit}|${geometry.attributeKey}|${extraBits}|${geometry.hasMorphNormals}|${mesh.billboardMode}|` +

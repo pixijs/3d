@@ -1,29 +1,33 @@
 import { describe, expect, it } from 'vitest';
 
-import { assertBindGroups, assertBitIdentity } from '~/core/shader/bitRegistry';
+import { assertBindGroups } from '~/core/shader/bitRegistry';
 import type { ShaderBit } from '~/core/shader/ShaderBit';
 import type { ShaderBitTemplate } from '~/core/shader/ShaderBitTemplate';
 import { ShaderDescriptor } from '~/core/shader/ShaderDescriptor';
 
 describe('bitRegistry', () => {
-  it('throws when two different bits share a name', () => {
-    const a: ShaderBit = { name: 'collide', gpu: { fragment: { material: 'let x = 1.0;' } } };
-    const b: ShaderBit = { name: 'collide', gpu: { fragment: { material: 'let x = 2.0;' } } };
+  it('keys a bit that takes a known name with new code apart, so it compiles its own shader', () => {
+    const paint = (code: string): ShaderBit => ({ name: 'edited', gpu: { fragment: { material: code } } });
+    const keyOf = (bit: ShaderBit) => new ShaderDescriptor({ bitsGpu: [bit], bitsGl: [bit] }).keyGpu;
 
-    new ShaderDescriptor({ bitsGpu: [a], bitsGl: [a] });
-    expect(() => new ShaderDescriptor({ bitsGpu: [b], bitsGl: [b] })).toThrow(/share the name 'collide'/);
+    const before = keyOf(paint('let x = 1.0;'));
+    const after = keyOf(paint('let x = 2.0;'));
+
+    expect(after).not.toBe(before);
+    expect(keyOf(paint('let x = 1.0;')), 'undoing the edit finds the first shader again').toBe(before);
+    expect(keyOf(paint('let x = 2.0;'))).toBe(after);
   });
 
-  it('accepts a recreated byte-identical bit (hot reload / double-bundled module)', () => {
+  it('keys a recreated byte-identical bit as the first (hot reload / double-bundled module)', () => {
     const make = (): ShaderBit => ({
       name: 'recreated',
       textures: ['recreatedMap'],
       gpu: { fragment: { material: 'let y = 1.0;' } },
     });
+    const keyOf = (bit: ShaderBit) => new ShaderDescriptor({ bitsGpu: [bit], bitsGl: [bit] }).keyGpu;
+    const first = keyOf(make());
 
-    new ShaderDescriptor({ bitsGpu: [make()], bitsGl: [make()] });
-    expect(() => new ShaderDescriptor({ bitsGpu: [make()], bitsGl: [make()] })).not.toThrow();
-    expect(() => assertBitIdentity(make()), 'the stamps on earlier copies stay out of the comparison').not.toThrow();
+    expect(keyOf(make()), 'the stamps on earlier copies stay out of the comparison').toBe(first);
   });
 
   it('keys descriptors by template identity, since a template changes the compiled output', () => {

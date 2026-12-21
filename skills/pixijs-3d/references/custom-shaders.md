@@ -14,7 +14,7 @@ import { Application } from 'pixi.js';
 
 // One bit, written twice: WGSL for WebGPU (`gpu`) and GLSL for WebGL (`gl`).
 const lavaBit: ShaderBit = {
-  name: 'lava', // must be unique: compiled shaders are cached by bit name
+  name: 'lava',
   // Per-material values, read in the shader as `material.<name>`, written from JS via `material.data`
   bindings: { material: { amplitude: 'f32', speed: 'f32', hotColor: 'vec4<f32>' } },
   gpu: {
@@ -108,7 +108,6 @@ Any template of your own that draws meshes, a material's `descriptor` template a
 - WGSL reads varyings and time as `input.vPosition`, `input.vNormal`, `input.vUV`, `global.uTime`. GLSL reads them bare: `vPosition`, `vUV`, `uTime`. `vPosition` is in world space and `uTime` is seconds; don't declare either. Both backends read `material.<field>`.
 - WGSL `let x = 1.0;` `vec3<f32>(...)`; GLSL `float x = 1.0;` `vec3(...)`, and GLSL won't mix ints and floats: write `3.0`, not `3`.
 - Wrap slot code in `{ ... }`. All bits share one function, so two bits that each declare `let t` collide.
-- Give each bit a unique `name`. Shaders are cached by name, and two different bits with the same name throw.
 
 ## Unlit custom colour: FlatMaterial
 

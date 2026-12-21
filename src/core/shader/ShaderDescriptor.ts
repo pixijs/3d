@@ -1,4 +1,4 @@
-import { assertBitIdentity } from './bitRegistry';
+import { bitKey } from './bitRegistry';
 import { DEFAULT_OUTPUT_LOCATIONS } from './codegen/collectFragmentOutputs';
 import type { ShaderBit } from './ShaderBit';
 import type { ShaderBitTemplate } from './ShaderBitTemplate';
@@ -152,13 +152,9 @@ export class ShaderDescriptor {
     return this;
   }
 
-  /** Checks each bit's claim to its name first, since the keys hold bit names in place of the bits */
   private _updateKeys(): void {
-    for (let i = 0; i < this.bitsGpu.length; i++) assertBitIdentity(this.bitsGpu[i]);
-    for (let i = 0; i < this.bitsGl.length; i++) assertBitIdentity(this.bitsGl[i]);
-
-    let keyGpu = this.bitsGpu.map((b) => b.name).join('|');
-    let keyGl = this.bitsGl.map((b) => b.name).join('|');
+    let keyGpu = this.bitsGpu.map(bitKey).join('|');
+    let keyGl = this.bitsGl.map(bitKey).join('|');
 
     if (this.overrides) {
       const overrideKey = Object.entries(this.overrides)
