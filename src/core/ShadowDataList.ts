@@ -4,7 +4,7 @@ import type { CascadeSlot } from './render-passes/shadow/shadowPassUtils';
 const FLOATS_PER_SHADOW_SLOT = 24;
 
 /**
- * Packs one slot at `offset`, in the layout `ShadowDataStructGl` and `shadowBitsGpu` read; an unused split is 1e30,
+ * Packs one slot at `offset`, in the layout `shadowBitsGl` and `shadowBitsGpu` read; an unused split is 1e30,
  * not 0, so the shaders' `step(splits, viewDepth)` never counts it as crossed
  */
 function writeCascadeSlot(slot: CascadeSlot, buffer: Float32Array, offset: number): void {

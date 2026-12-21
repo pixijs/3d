@@ -69,13 +69,3 @@ export const LightStructGl = {
   shadowDataIndex: 'f32',
   radiusPow4: 'f32',
 } as const;
-
-/**
- * Must match `ShadowDataList`'s layout
- * @internal
- */
-export const ShadowDataStructGl = {
-  lightSpaceMatrix: 'mat4x4<f32>',
-  shadowParams: 'vec4<f32>',
-  cascadeSplits: 'vec4<f32>',
-} as const;

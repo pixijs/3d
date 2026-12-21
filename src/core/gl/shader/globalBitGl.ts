@@ -6,7 +6,7 @@ import { View3DGlobalData } from '../../../scene/View3DGlobalData';
 import { createGlobalUniformGroup } from '../../GlobalUniformGroup';
 import { MAX_LIGHTS } from '../../lightLimits';
 import { MAX_SHADOW_SLOTS } from '../../render-passes/shadow/shadowPassUtils';
-import { LightStructGl, ShadowDataStructGl } from '../../shader/bits/shaderStructs';
+import { LightStructGl } from '../../shader/bits/shaderStructs';
 import type { ShaderBit } from '../../shader/ShaderBit';
 import { CUBETEXTURE_EMPTY, DEPTH_EMPTY, UINT_EMPTY } from '../../textures/DefaultTextures';
 
@@ -19,7 +19,6 @@ export const globalBitGl: ShaderBit = {
   name: 'globalGl',
   structs: {
     Light: LightStructGl,
-    ShadowData: ShadowDataStructGl,
   },
   bindings: {
     global: {
