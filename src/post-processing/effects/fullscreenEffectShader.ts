@@ -23,6 +23,7 @@ export const fxhBit: ShaderBit = {
       uFxTexel: 'vec4<f32>',
       uFxInputClamp: 'vec4<f32>',
       uFxInput2Clamp: 'vec4<f32>',
+      uFxInput3Clamp: 'vec4<f32>',
     },
   },
   gpu: {
@@ -113,33 +114,38 @@ vec2 inputTexel() {
   },
 };
 
-/**
- * Clamps with its own rect, since the second input can sit in a different pool bucket from the first
- * @internal
- */
-export const color2ReadBit: ShaderBit = {
-  name: 'effectColor2Read',
-  bindings: {
-    fx: {
-      uTexture2: 'texture_2d<f32>',
-      uTexture2Sampler: 'sampler',
+/** Each input past the first clamps with its own rect, since it can sit in a different pool bucket from the first */
+function createColorReadBit(slot: 2 | 3): ShaderBit {
+  return {
+    name: `effectColor${slot}Read`,
+    bindings: {
+      fx: {
+        [`uTexture${slot}`]: 'texture_2d<f32>',
+        [`uTexture${slot}Sampler`]: 'sampler',
+      },
     },
-  },
-  gpu: {
-    header: /* wgsl */ `
-fn sampleColor2(uv: vec2<f32>) -> vec4<f32> {
-  return textureSampleLevel(uTexture2, uTexture2Sampler, fxInputUv(uv, fxh.uFxInput2Clamp), 0.0);
+    gpu: {
+      header: /* wgsl */ `
+fn sampleColor${slot}(uv: vec2<f32>) -> vec4<f32> {
+  return textureSampleLevel(uTexture${slot}, uTexture${slot}Sampler, fxInputUv(uv, fxh.uFxInput${slot}Clamp), 0.0);
 }
 `,
-  },
-  gl: {
-    header: /* glsl */ `
-vec4 sampleColor2(vec2 uv) {
-  return textureLod(uTexture2, fxInputUv(uv, uFxInput2Clamp), 0.0);
+    },
+    gl: {
+      header: /* glsl */ `
+vec4 sampleColor${slot}(vec2 uv) {
+  return textureLod(uTexture${slot}, fxInputUv(uv, uFxInput${slot}Clamp), 0.0);
 }
 `,
-  },
-};
+    },
+  };
+}
+
+/** @internal */
+export const color2ReadBit: ShaderBit = createColorReadBit(2);
+
+/** @internal */
+export const color3ReadBit: ShaderBit = createColorReadBit(3);
 
 /**
  * `DEPTH_HELPER_CALL` in `PostEffect.ts` must name each helper here but `fxDepthContent`. The helpers map
