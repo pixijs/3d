@@ -357,9 +357,15 @@ export class MeshAdaptorGpu implements MeshAdaptor {
   }
 }
 
-/** Binds the empty buffer for a batch with no instance store, so no draw reads another batch's store */
+/**
+ * Binds the empty buffer for a batch with no instance store, so no draw reads another batch's store, and the store
+ * itself as its previous copy while it keeps none, which reads as no motion
+ */
 function bindBatchStorage(pipeBindGroup: BindGroup, batch: Mesh3DBatch, result: CullResult): void {
-  pipeBindGroup.setResource(batch.storeBuffer.bufferResource, 'uRenderableStorage');
+  const store = batch.storeBuffer;
+
+  pipeBindGroup.setResource(store.bufferResource, 'uRenderableStorage');
+  pipeBindGroup.setResource((store.previous ?? store).bufferResource, 'uPreviousRenderableStorage');
   pipeBindGroup.setResource(result.survivors.bufferResource, 'uRenderableInstanceStorage');
   pipeBindGroup.setResource(batch.instanceStoreBuffer?.bufferResource ?? EMPTY_BUFFER_RESOURCE, 'uInstanceStorage');
 }

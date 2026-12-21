@@ -67,7 +67,7 @@ export function meshShaderInputs(mesh: Mesh3DData): MaterialShaderInputs {
  * @internal
  */
 export interface MeshAdaptor {
-  /** The mesh stores, bound at `PIPE_GROUP`; `bindBatchStorage` points three of its slots at each batch */
+  /** The mesh stores, bound at `PIPE_GROUP`; `bindBatchStorage` points four of its slots at each batch */
   readonly bindGroup: BindGroup;
 
   /** The key the batcher splits its runs on, from the mesh's entry for the pass; the entry must exist */
@@ -254,8 +254,12 @@ export class MeshPipe implements DrawPipe {
    * The first update with a mesh or a batch makes the mesh adaptor, so a view with none makes neither it nor the renderer's
    * mesh stores. Until then the queue can hold only nodes that left, which it drops. It checks `meshes`, since
    * `meshSlots.count` would count the holes meshes leave.
+   *
+   * The bone pit refills first, even with no mesh, since it counts renders to tell last render's bones from older ones.
    */
   public update(session: RenderSession): void {
+    this._refillBonePit();
+
     if (!this.adaptor) {
       if (this.meshes.items.length === 0 && this.batches.length === 1) {
         const queue = this.renderablesToUpdate;
@@ -268,9 +272,9 @@ export class MeshPipe implements DrawPipe {
     }
     const adaptor = this.adaptor;
 
-    this._refillBonePit();
-    session.renderer.mesh3d.morphStoreBuffer.sync(this.morphedMeshes.items);
+    session.renderer.mesh3d.morphStoreBuffer.sync(this.morphedMeshes.items, this.view3d._readsPreviousTransforms);
 
+    this._keepPreviousStores();
     this._updateSceneBatch(session.renderer, adaptor);
     this._updateUserBatches(session.renderer, adaptor);
 
@@ -415,11 +419,12 @@ export class MeshPipe implements DrawPipe {
   }
 
   /**
-   * The pit refills every frame, so a skeleton's base moves when a skinned mesh joins or leaves, and the store row that
-   * bakes the base is re-emitted when it moves
+   * The pit refills every frame, so a skeleton's base moves when a skinned mesh joins or leaves, or the pit starts or
+   * stops keeping previous matrices, and the store row that bakes the base is re-emitted when it moves
    */
   private _refillBonePit(): void {
     const bonePit = this.bonePit;
+    const relaid = bonePit.keepPrevious(this.view3d._readsPreviousTransforms);
     bonePit.clear();
     const skinnedMeshes = this.skinnedMeshes.items;
     for (let i = 0; i < skinnedMeshes.length; i++) {
@@ -427,12 +432,21 @@ export class MeshPipe implements DrawPipe {
       const skeleton = mesh.skeleton!;
       skeleton.updateWorld();
       const base = bonePit.add(skeleton);
-      if (mesh._lastBonePitIndex !== base) {
+      if (relaid || mesh._lastBonePitIndex !== base) {
         mesh._lastBonePitIndex = base;
         mesh._markStoreDirty();
       }
     }
     bonePit.update();
+  }
+
+  /** Runs before the batch walks, so a store row a mesh takes this frame starts its previous copy at its own value */
+  private _keepPreviousStores(): void {
+    const keep = this.view3d._readsPreviousTransforms;
+    const batches = this.batches;
+    for (let b = 0; b < batches.length; b++) {
+      if (batches[b].storeBuffer.keepPrevious(keep)) batches[b].invalidateBundleCaches();
+    }
   }
 
   /**
