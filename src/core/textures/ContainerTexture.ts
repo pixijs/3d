@@ -22,11 +22,12 @@ export type ContainerTextureOptions = ContainerSourceOptions;
  * Use it in any material texture slot, on any geometry. To make several textures over one
  * container, build a {@link ContainerSource} and create `Texture`s from it.
  *
- * Unless {@link ContainerTexture#autoUpdate | autoUpdate} is on, nothing redraws it. Call
- * {@link ContainerTexture#render} after setup and after each change, before you render your scene,
- * or keep a renderer and set `autoUpdate` for animated content. Until its first render it's
- * transparent black; a `renderer` option renders it once as it's made, unless
- * {@link ContainerSourceOptions#firstRender | firstRender} is `false`.
+ * Unless {@link ContainerTexture#autoUpdate | autoUpdate} is on, it doesn't redraw itself when the
+ * container changes. Call {@link ContainerTexture#render} after setup and after each change, before
+ * you render your scene, or keep a renderer and set `autoUpdate` for animated content. Until its
+ * first render it's transparent black; a `renderer` option renders it once as it's made, unless
+ * {@link ContainerSourceOptions#firstRender | firstRender} is `false`. After pixi restores a lost
+ * WebGPU device or WebGL context, the texture redraws itself.
  *
  * In an opaque material, the parts the container leaves empty draw black;
  * {@link ContainerSourceOptions#clearColor | clearColor} says how to keep their edges smooth.

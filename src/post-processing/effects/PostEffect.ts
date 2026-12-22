@@ -27,14 +27,22 @@ const DEPTH_HELPER_CALL = /\b(?:sampleDepth|viewPos|depthTexel)\s*\(/;
  *    `depthTexel()`: one depth texel as a UV step, coarser than `texel()` when the effect runs at a
  *    finer resolution than the scene
  *  - `linearDepth(d)`: linear depth from a raw depth value. It and `viewPos` assume a perspective
- *    camera, and give wrong values under an orthographic one.
+ *    camera, and give wrong values under an orthographic one. The `x` and `y` of `viewPos` also
+ *    assume that the view isn't rotated on screen.
  *  - `texel()`: one pixel of the pass's target as a UV step
  *  - `viewTexel()`: one physical pixel of the view on screen as a UV step, for a size that has to
  *    look the same at any `View3D.resolution` and in any pass of the effect
+ *  - `projectionScale()`: the camera's projection[0] and projection[5], for projecting samples of
+ *    your own
+ *  - `projectionShift()`: the camera's projection[8] and projection[9]. They're nonzero when the
+ *    camera has a {@link Camera3D#viewOffset | viewOffset} or a jitter, or its image is partly
+ *    off-screen.
  *
- * Declared uniforms are `fx.<name>` in WGSL and plain `<name>` in GLSL. To project samples of your
- * own, `fxh.uFxClip` in WGSL and `uFxClip` in GLSL hold (near, far, projection[0], projection[5]),
- * set so that `viewPos` and points projected with them are in view space, Y up, on both backends.
+ * Declared uniforms are `fx.<name>` in WGSL and plain `<name>` in GLSL. The camera's near and far
+ * plane distances are `camera.uNearFar` in WGSL and `uNearFar` in GLSL. `projectionScale().y` can
+ * be negative. The signs of `projectionScale().y` and `projectionShift().y` keep view space Y up on
+ * both backends. On the same assumptions as `viewPos`, a view-space point `p` is at the UV
+ * `(p.xy * projectionScale() / -p.z - projectionShift()) * 0.5 + 0.5`.
  * @category filters
  * @advanced
  */

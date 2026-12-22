@@ -1,0 +1,75 @@
+name: Bundle Size (Pull Request)
+
+# Builds the PR and its base, and comments the gzip size change of the CDN entry files and of
+# small pixi.js apps bundled against the npm build, split into core and extras, plus any code
+# that loads upfront where it shouldn't (`scripts/build/bundle/size.mts`). The comment appears once a PR changes
+# the size of a CDN file or an app, and is edited in place on every later push. The report
+# also lands in the job summary, which is the only place a fork's PR gets it: a fork's
+# token can't comment.
+on:
+  pull_request:
+    branches: ['**']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    name: Report
+    if: github.repository == 'pixijs/3d'
+    runs-on: namespace-profile-linux-8-16
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # The checkout is the PR merged into its base branch, so the merge commit's first
+      # parent is the base the PR is measured against.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+
+      - uses: ./.github/actions/setup
+
+      - name: Build the PR
+        run: npm run build
+
+      - name: Build the base
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          cd "$RUNNER_TEMP/base"
+          npm ci --prefer-offline --no-audit --no-fund
+          npm run build
+
+      - name: Compare
+        id: compare
+        run: |
+          node scripts/build/bundle/size.mts "$RUNNER_TEMP/base" . > "$RUNNER_TEMP/bundle-size.md"
+          cat "$RUNNER_TEMP/bundle-size.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v8
+        env:
+          CHANGED: ${{ steps.compare.outputs.changed }}
+          REPORT: ${{ runner.temp }}/bundle-size.md
+        with:
+          script: |
+            const marker = '<!-- bundle-size -->';
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+              per_page: 100,
+            });
+            const comment = comments.find((c) => c.user?.login === 'github-actions[bot]' && c.body?.includes(marker));
+
+            if (!comment && process.env.CHANGED !== 'true') return;
+
+            const body = `${marker}\n${require('node:fs').readFileSync(process.env.REPORT, 'utf8')}`;
+
+            if (comment) await github.rest.issues.updateComment({ owner, repo, comment_id: comment.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });

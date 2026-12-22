@@ -166,14 +166,18 @@ export class ContainerSource extends TextureSource {
     this.render();
   };
 
-  /**
-   * Sets `_renderer` directly, not through `_setRenderer`, since the runner calls it mid-emit and a
-   * remove then would skip the next hook
-   */
-  private readonly _onRendererDestroy = {
+  private readonly _rendererHooks = {
+    /**
+     * Sets `_renderer` directly, not through `_setRenderer`, since the runner calls it mid-emit and a
+     * remove then would skip the next hook
+     */
     destroy: (): void => {
       this._renderer = null;
       this._configureAutoUpdate();
+    },
+    /** The new device or context starts with an empty texture, and nothing else would draw a source rendered once */
+    contextChange: (): void => {
+      this.render();
     },
   };
 
@@ -339,9 +343,11 @@ export class ContainerSource extends TextureSource {
 
   private _setRenderer(value: Renderer | null): void {
     if (value === this._renderer) return;
-    this._renderer?.runners.destroy.remove(this._onRendererDestroy);
+    this._renderer?.runners.destroy.remove(this._rendererHooks);
+    this._renderer?.runners.contextChange.remove(this._rendererHooks);
     this._renderer = value;
-    value?.runners.destroy.add(this._onRendererDestroy);
+    value?.runners.destroy.add(this._rendererHooks);
+    value?.runners.contextChange.add(this._rendererHooks);
     this._configureAutoUpdate();
   }
 

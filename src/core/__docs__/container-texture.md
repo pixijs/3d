@@ -43,7 +43,7 @@ An opaque material, the default {@link BaseMaterial3D#alphaMode | alphaMode}, dr
 
 ## Updating the texture
 
-The texture doesn't redraw itself unless you turn on `autoUpdate`, described below. With a `renderer`, the texture draws once when you create it, unless you turn {@link ContainerSourceOptions#firstRender | firstRender} off. Without one, it stays empty until its first {@link ContainerTexture#render | render}, and an opaque material shows it black. The texture keeps the renderer you give it, in its options or in a `render` call, so later calls can leave it out.
+The texture doesn't redraw itself when the container changes, unless you turn on `autoUpdate`, described below. With a `renderer`, the texture draws once when you create it, unless you turn {@link ContainerSourceOptions#firstRender | firstRender} off. Without one, it stays empty until its first {@link ContainerTexture#render | render}, and an opaque material shows it black. The texture keeps the renderer you give it, in its options or in a `render` call, so later calls can leave it out. When pixi restores a lost WebGPU device or WebGL context, as after a laptop wakes from sleep, the texture redraws itself with that renderer.
 
 **When the content changes.** A score or a health bar changes far less often than every frame, so render the texture after each change. In between, the surface keeps the last picture and nothing draws the 2D content again:
 
