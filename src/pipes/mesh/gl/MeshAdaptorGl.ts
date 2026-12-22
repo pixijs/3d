@@ -30,11 +30,20 @@ export class MeshAdaptorGl implements MeshAdaptor {
   private _lastAtlasBufferVersion = -1;
   private _lastMorphStoreBufferVersion = -1;
 
+  /** Binding numbers of the slots each batch fills, since `setResourceUnwatched` takes no name */
+  private readonly _meshStoreSlot: number = 0;
+  private readonly _renderInstanceSlot: number = 0;
+  private readonly _instanceStoreSlot: number = 0;
+
   constructor(meshPipe: MeshPipe, renderer: WebGLRenderer) {
     this._meshPipe = meshPipe;
     this._view3d = meshPipe.view3d;
     this._renderer = renderer;
     this.bindGroup = createMeshPipeBindGroupGl(renderer.mesh3d.batcher);
+    const slots = this.bindGroup.layout!;
+    this._meshStoreSlot = slots.uMeshStoreTexture;
+    this._renderInstanceSlot = slots.uRenderInstanceTexture;
+    this._instanceStoreSlot = slots.uInstanceStoreTexture;
   }
 
   /** The shader, state and topology of the mesh's entry for the pass, packed: the batcher splits its runs on it */
@@ -127,21 +136,34 @@ export class MeshAdaptorGl implements MeshAdaptor {
         });
       }
 
-      bindBatchStorage(pipeBindGroup, batch, list);
+      this._bindBatchStorage(batch, list);
       batcher.draw(renderer, list, batch, cullFrustum, cameraData, pipeBindGroup);
     }
+
+    this._releaseBatchStorage();
   }
 
   public destroy(): void {
     this.bindGroup.destroy();
   }
-}
 
-/** Binds a batch's store textures before its draws, so no draw reads another batch's stores */
-function bindBatchStorage(pipeBindGroup: BindGroup, batch: Mesh3DBatch, list: DrawList): void {
-  pipeBindGroup.setResource(batch.storeBuffer.texture.source, 'uMeshStoreTexture');
-  if (list.glData.indexTexture) {
-    pipeBindGroup.setResource(list.glData.indexTexture.texture.source, 'uRenderInstanceTexture');
+  /**
+   * Unwatched, since `setResource` would move the group's change listener onto each batch's textures, an allocation per
+   * batch, per pass, per frame; `_releaseBatchStorage` must run once the batches are drawn
+   */
+  private _bindBatchStorage(batch: Mesh3DBatch, list: DrawList): void {
+    const group = this.bindGroup;
+    const { indexTexture } = list.glData;
+    group.setResourceUnwatched(batch.storeBuffer.texture.source, this._meshStoreSlot);
+    if (indexTexture) group.setResourceUnwatched(indexTexture.texture.source, this._renderInstanceSlot);
+    group.setResourceUnwatched(batch.instanceStoreBuffer?.texture.source ?? UINT_EMPTY.source, this._instanceStoreSlot);
   }
-  pipeBindGroup.setResource(batch.instanceStoreBuffer?.texture.source ?? UINT_EMPTY.source, 'uInstanceStoreTexture');
+
+  /** Puts back the empty textures the group was built with, so it holds no batch's texture that could be destroyed */
+  private _releaseBatchStorage(): void {
+    const group = this.bindGroup;
+    group.setResourceUnwatched(UINT_EMPTY.source, this._meshStoreSlot);
+    group.setResourceUnwatched(UINT_EMPTY.source, this._renderInstanceSlot);
+    group.setResourceUnwatched(UINT_EMPTY.source, this._instanceStoreSlot);
+  }
 }
