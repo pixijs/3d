@@ -3,7 +3,6 @@ import type { BindGroup, Shader, WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import { DrawModeBit } from '../../core/DrawPipe';
 import type { DrawPipe, PipeDrawOptions } from '../../core/DrawPipe';
-import { RenderPassBit } from '../../core/render-passes/RenderPass';
 import type { RenderPass } from '../../core/render-passes/RenderPass';
 import type { RenderSession } from '../../core/render-passes/RenderSession';
 import type { MaterialShaderInputs } from '../../core/shader/MaterialShaderInputs';
@@ -600,7 +599,7 @@ export class MeshPipe implements DrawPipe {
       (materialEntry && materialEntry.shaderDescriptor) || (pass.descriptor && pass.descriptor.shaderDescriptor);
     const drawsAsPass = !!pass.level || !!ownDescriptor;
 
-    if (!drawsAsPass && bit !== (material._passBit & RenderPassBit.MATERIAL_PASS_MASK)) return;
+    if (!drawsAsPass && bit !== material._ownPassBit) return;
 
     const passDescriptor = drawsAsPass ? pass.descriptor : undefined;
     const state = (materialEntry && materialEntry.state) || (passDescriptor && passDescriptor.state) || material.state;

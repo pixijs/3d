@@ -608,9 +608,21 @@ export class BaseMaterial3D<
   /**
    * The passes the material draws in, read live by meshes; joining one goes through
    * `_markDescriptorDirty` so a joining mesh builds its pass cache that frame; leaving one only queues meshes
+   *
+   * Its core pass (opaque, transparent, transmission) is set aside while `forwardPass` names a pass, whose bit
+   * takes its place.
    * @internal
    */
   public _passBit: number = RenderPassBit.OPAQUE;
+
+  /** Bit of the pass `forwardPass` names, or `0` while the core pass draws the material @internal */
+  public _forwardPassBit = 0;
+
+  /** Name of the pass {@link BaseMaterial3D#forwardPass} holds, or `null` */
+  private _forwardPassName: string | null = null;
+
+  /** The core pass set aside while a forward pass draws the material, given back when it is cleared */
+  private _shelvedPassBit = 0;
 
   /**
    * The pipes of your own that draw this material and hear when it changes; see {@link MaterialUser}
@@ -1171,6 +1183,64 @@ export class BaseMaterial3D<
   }
 
   /**
+   * The forward pass that draws this material with its own shader and state, in place of its core pass
+   *
+   * A material belongs to one core pass: opaque, transparent (`alphaMode: 'blend'`) or transmission. Naming a
+   * pass here takes the material out of it: meshes using the material are drawn by the {@link ShadedRenderPass}
+   * or {@link MeshPass} of that name instead, which must have no `level` and no shader of its own, with the
+   * material's own shader, blend and depth state, as the core pass would. It lets a pass that runs elsewhere in
+   * the graph draw a family of materials unchanged: effects composited after a post effect, an overlay drawn over
+   * the finished scene. A view with no pass of that name draws them nowhere. `null` gives the core pass back, the
+   * one `alphaMode` or transmission picked meanwhile, and a blended material in a forward pass still casts no
+   * shadow. {@link BatchedMesh3D} slots don't follow: their passes come from {@link BatchedMesh3D#setPassesAt}.
+   * @example
+   * ```ts
+   * view.passes = [new MeshPass({ name: 'overlay', stage: 'afterTransparent', sort: 'distance' })];
+   * sparks.material.alphaMode = 'blend';
+   * sparks.material.forwardPass = 'overlay';
+   * ```
+   */
+  get forwardPass(): string | null {
+    return this._forwardPassName;
+  }
+
+  /**
+   * Moves the material to the named forward pass, or back to its core pass
+   * @param name - A custom pass's `name`, or `null` for the core pass.
+   */
+  set forwardPass(name: string | null) {
+    const bit = name === null ? 0 : passBitRegistry.getOrAllocate(name);
+    if (bit === this._forwardPassBit) return;
+    if (bit !== 0 && bit < 1 << 8) {
+      throw new Error(`[BaseMaterial3D] forwardPass "${name}" is a built-in pass; name a custom pass.`);
+    }
+    const core = this._corePassBit;
+
+    this._passBit =
+      (this._passBit & ~RenderPassBit.MATERIAL_PASS_MASK & ~this._forwardPassBit) | (bit === 0 ? core : bit);
+    this._shelvedPassBit = core;
+    this._forwardPassBit = bit;
+    this._forwardPassName = bit === 0 ? null : name;
+    this._markDescriptorDirty();
+  }
+
+  /**
+   * The pass whose cache entry holds the material's own shader: its forward pass, else its core pass
+   * @internal
+   */
+  get _ownPassBit(): number {
+    return this._forwardPassBit || this._passBit & RenderPassBit.MATERIAL_PASS_MASK;
+  }
+
+  /**
+   * The material's core pass, opaque, transparent or transmission, set aside or not
+   * @internal
+   */
+  get _corePassBit(): number {
+    return this._forwardPassBit ? this._shelvedPassBit : this._passBit & RenderPassBit.MATERIAL_PASS_MASK;
+  }
+
+  /**
    * Removes this material from a custom render pass
    *
    * Meshes using the material leave the pass on the next render, except one that joined it through
@@ -1236,7 +1306,9 @@ export class BaseMaterial3D<
     this.state.depthMask = !isBlend;
 
     const coreMask = RenderPassBit.OPAQUE | RenderPassBit.TRANSPARENT;
-    this._passBit = (this._passBit & ~coreMask) | (isBlend ? RenderPassBit.TRANSPARENT : RenderPassBit.OPAQUE);
+    const core = isBlend ? RenderPassBit.TRANSPARENT : RenderPassBit.OPAQUE;
+    if (this._forwardPassBit) this._shelvedPassBit = (this._shelvedPassBit & ~coreMask) | core;
+    else this._passBit = (this._passBit & ~coreMask) | core;
     this.update();
     this._invalidateDescriptor();
   }
@@ -1568,6 +1640,7 @@ export class BaseMaterial3D<
 
     copy.colorSpace = this.colorSpace;
     copy.lit = this.lit;
+    copy.forwardPass = this._forwardPassName;
 
     return copy;
   }
@@ -1585,7 +1658,11 @@ export class BaseMaterial3D<
    */
   protected _toOptions(): TOptions {
     const passes: NonNullable<BaseMaterial3DOptions['passes']> = {};
-    for (let custom = this._passBit & ~RenderPassBit.MATERIAL_PASS_MASK; custom; custom &= custom - 1) {
+    for (
+      let custom = this._passBit & ~RenderPassBit.MATERIAL_PASS_MASK & ~this._forwardPassBit;
+      custom;
+      custom &= custom - 1
+    ) {
       const bit = custom & -custom;
       const name = passBitRegistry.nameOf(bit);
       if (name) passes[name] = this._passes[bit] ?? true;
