@@ -138,6 +138,21 @@ const arenaSun = new DirectionalLight({
 const worldSun = new DirectionalLight({ castShadow: true, shadow: { cascades: 3, maxDistance: 80 } });
 ```
 
+By default every shadow map redraws every frame, even when nothing moves. For still scenery, draw it once with `update: 'manual'` and call `refreshShadows()` after a change:
+
+```ts
+const stillSun = new DirectionalLight({
+  castShadow: true,
+  shadow: { bounds: Box.fromCenterSize({ x: 0, y: 1, z: 0 }, 70), update: 'manual' },
+});
+stillSun.refreshShadows(); // after a caster, the light or its bounds change: one redraw, on the next frame
+
+stillSun.shadow.update = 4; // every 4th frame; 1 (default) is every frame
+worldSun.shadow.update = [1, 2, 8]; // one rate per cascade; 0 makes that cascade manual
+```
+
+Until a manual light redraws, moving casters leave their old shadow behind. Cascades follow the camera, so manual ones also need a refresh when it moves; fixed `bounds` don't.
+
 Striped acne on lit faces: raise `shadow.bias` (default 0.001) or `shadow.normalBias`. Turn shadows off per mesh with `castShadow: false` / `receiveShadow: false` in the `Mesh3D` options or as properties.
 
 ## Fill light and background
