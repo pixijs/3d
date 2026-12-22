@@ -133,8 +133,6 @@ lamp.refreshShadows();
 
 Until a light redraws, its shadow doesn't change, even when a caster moves or the light moves or turns. With cascades, the same holds when the camera moves. Changing the light's `bounds`, `cascades`, `maxDistance`, `lambda` or `normalBias` also needs a redraw, as does changing a spot light's `coneAngle` or `range`.
 
-With `'manual'`, also call `refreshShadows` after any light changes its cascades or starts or stops casting a shadow, such as when you hide, show, add or remove it. That includes the `'manual'` light itself.
-
 ## Fixing shadow acne and floating shadows
 
 A shadow map holds one depth per pixel, so a surface can end up shadowing itself. Two settings, {@link LightShadow#bias | bias} and {@link LightShadow#normalBias | normalBias}, push the lookup off the surface:
