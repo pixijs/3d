@@ -155,7 +155,7 @@ export class Mesh3DDataStoreBuffer extends DataStoreBuffer<Mesh3D> {
   public override set(item: Mesh3D): number {
     const index = super.set(item);
     if (index >= 0) {
-      this._storeVisibility(index, item._worldVisible);
+      this._storeVisibility(index, item._worldDrawn);
       const geometry = item.geometry;
       this.writeBoundingSphere(
         index,
@@ -193,19 +193,19 @@ export class Mesh3DDataStoreBuffer extends DataStoreBuffer<Mesh3D> {
     this.markDirty(index);
   }
 
-  public writeVisibility(index: number, worldVisible: number): void {
-    this._storeVisibility(index, worldVisible);
+  public writeVisibility(index: number, worldDrawn: number): void {
+    this._storeVisibility(index, worldDrawn);
     this.markDirty(index);
   }
 
   /** Marks nothing for upload, since the block's allocation already did */
-  public writeVisibilityRange(first: number, count: number, worldVisible: number): void {
-    for (let i = first, end = first + count; i < end; i++) this._storeVisibility(i, worldVisible);
+  public writeVisibilityRange(first: number, count: number, worldDrawn: number): void {
+    for (let i = first, end = first + count; i < end; i++) this._storeVisibility(i, worldDrawn);
   }
 
-  private _storeVisibility(index: number, worldVisible: number): void {
-    this.u32Data[index * MESH3D_STORE_STRIDE + MESH3D_LANE_VISIBILITY] = worldVisible;
-    this.visible[index] = worldVisible;
+  private _storeVisibility(index: number, worldDrawn: number): void {
+    this.u32Data[index * MESH3D_STORE_STRIDE + MESH3D_LANE_VISIBILITY] = worldDrawn;
+    this.visible[index] = worldDrawn;
   }
 
   public override destroy(): void {

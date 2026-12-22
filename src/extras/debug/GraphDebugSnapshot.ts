@@ -214,6 +214,8 @@ export interface GraphDebugMeshSnapshot {
   materialId: number;
   /** Whether the mesh and every one of its ancestors is visible */
   visible: boolean;
+  /** Whether the mesh and every one of its ancestors is visible and {@link Container3D#renderable | renderable} */
+  drawn: boolean;
 }
 
 /**
@@ -1080,6 +1082,7 @@ function captureMesh(
       geometryId: mesh.geometry.uid,
       materialId: mesh.material.uid,
       visible: mesh._worldVisible !== 0,
+      drawn: mesh._worldDrawn !== 0,
     });
   }
 

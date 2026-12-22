@@ -24,7 +24,7 @@ export class Mesh3DSlot implements Mesh3DData {
 
   public receiveShadow = true;
   public billboardMode: BillboardMode = 'none';
-  public _worldVisible = 1;
+  public _worldDrawn = 1;
 
   private readonly _batch: Mesh3DBatch;
   private _boundingSphere: Sphere | null = null;
@@ -33,6 +33,11 @@ export class Mesh3DSlot implements Mesh3DData {
     this.uid = uid;
     this._storeIndex = storeIndex;
     this._batch = batch;
+  }
+
+  /** A slot has no `renderable`, so `setVisibleAt` decides both */
+  public get _worldVisible(): number {
+    return this._worldDrawn;
   }
 
   public get boundingSphere(): Sphere {

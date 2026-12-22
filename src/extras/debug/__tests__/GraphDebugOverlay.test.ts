@@ -842,8 +842,8 @@ const SNAPSHOT: GraphDebugSnapshot = {
     },
   ],
   meshes: [
-    { id: 1, label: 'Car', type: 'Mesh3D', geometryId: 10, materialId: 20, visible: true },
-    { id: 2, label: null, type: 'Mesh3D', geometryId: 10, materialId: 20, visible: true },
+    { id: 1, label: 'Car', type: 'Mesh3D', geometryId: 10, materialId: 20, visible: true, drawn: true },
+    { id: 2, label: null, type: 'Mesh3D', geometryId: 10, materialId: 20, visible: true, drawn: true },
   ],
   geometries: [
     { id: 10, type: 'Geometry3D', vertexCount: 4, indexCount: 6, topology: 'triangle-list', dynamic: false },

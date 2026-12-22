@@ -92,7 +92,7 @@ export class MeshAdaptorGl implements MeshAdaptor {
     const pipeBindGroup = this.bindGroup;
 
     for (const batch of this._meshPipe.batches) {
-      if (!batch.renderData._worldVisible) continue;
+      if (!batch.renderData._worldDrawn) continue;
       const list = batch.drawLists[passBit];
       if (!list) continue;
       const renderables = list.view;
