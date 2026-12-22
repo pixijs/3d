@@ -109,6 +109,7 @@ Any template of your own that draws meshes, a material's `descriptor` template a
 - WGSL `let x = 1.0;` `vec3<f32>(...)`; GLSL `float x = 1.0;` `vec3(...)`, and GLSL won't mix ints and floats: write `3.0`, not `3`.
 - Wrap slot code in `{ ... }`. All bits share one function, so two bits that each declare `let t` collide.
 - Give each bit a unique `name`. Shaders are cached by name, and two different bits with the same name throw.
+- A value many materials share each frame, such as wind, goes on the view, not in every material's `data`: `new View3D({ globalUniforms: { windDirection: 'vec3<f32>', windStrength: 'f32' } })`, then `view.globalUniforms.windStrength = 2` and `view.globalUniforms.windDirection.set([1, 0, 0])`. Shaders read `global.windStrength` (WGSL) or `windStrength` (GLSL), like `uTime`. Values start at zero, the fields are fixed when the view is made, and writing never recompiles.
 
 ## Unlit custom colour: FlatMaterial
 

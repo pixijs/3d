@@ -4,6 +4,7 @@ import type { InstructionPipe, InstructionSet, Texture, WebGLRenderer } from 'pi
 import { writeLinearRgb } from '../../materials/BaseMaterial3D';
 import { updateView3DScene } from '../../scene/utils/updateView3DScene';
 import type { ToneMapping, View3D } from '../../scene/View3D';
+import { writeViewGlobalUniforms } from '../GlobalUniformGroup';
 import { prepareLights } from '../prepareLights';
 import type { DrawTarget } from '../render-graph/RenderGraph';
 import type { ColorHandle, DepthHandle } from '../render-graph/ResourceHandle';
@@ -241,6 +242,7 @@ export class View3DPipeGl implements View3DPipe, InstructionPipe<View3D> {
       fogParams[2] = fog.density || 0;
     }
 
+    writeViewGlobalUniforms(glData.globalUniformGroup, view3d);
     glData.globalUniformGroup.update();
   }
 }

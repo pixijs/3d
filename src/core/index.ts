@@ -104,6 +104,7 @@ export * from './shader/collectOverrideDefs';
 export * from './shader/CompilePassShaderOptions';
 export * from './shader/compileShader';
 export * from './shader/createLightingBit';
+export * from './shader/globalUniforms';
 export * from './shader/MaterialShaderInputs';
 export * from './shader/resolveShaderBits';
 export * from './shader/ShaderBit';

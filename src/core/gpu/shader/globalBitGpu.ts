@@ -7,6 +7,7 @@ import { createGlobalUniformGroup } from '../../GlobalUniformGroup';
 import { MAX_LIGHTS } from '../../lightLimits';
 import { MAX_SHADOW_SLOTS } from '../../render-passes/shadow/shadowPassUtils';
 import { LightStructGpu } from '../../shader/bits/shaderStructs';
+import { globalUniformData } from '../../shader/globalUniforms';
 import type { ShaderBit } from '../../shader/ShaderBit';
 import { CUBETEXTURE_EMPTY, DEPTH_EMPTY, DEPTH_VIEW_PLACEHOLDER, UINT_EMPTY } from '../../textures/DefaultTextures';
 
@@ -73,7 +74,11 @@ const LIGHT_SPOT: f32 = 2.0;
 export function getGlobalGpuData(view3d: View3D, renderer: WebGPURenderer): View3DGlobalData {
   let data = view3d._gpuData[renderer.uid];
   if (!data) {
-    const globalUniformGroup = createGlobalUniformGroup(view3d._lightDataList.data, view3d._shadowDataList.data);
+    const globalUniformGroup = createGlobalUniformGroup(
+      view3d._lightDataList.data,
+      view3d._shadowDataList.data,
+      globalUniformData(view3d._globalUniformTypes, view3d.globalUniforms),
+    );
 
     renderer.ubo.ensureUniformGroup(globalUniformGroup);
     globalUniformGroup.buffer!.autoGarbageCollect = false;

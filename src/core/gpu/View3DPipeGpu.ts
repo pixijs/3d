@@ -5,6 +5,7 @@ import { writeLinearRgb } from '../../materials/BaseMaterial3D';
 import { updateView3DScene } from '../../scene/utils/updateView3DScene';
 import type { ToneMapping, View3D } from '../../scene/View3D';
 import { fullscreenTriangleGeometry } from '../fullscreenTriangleGeometry';
+import { writeViewGlobalUniforms } from '../GlobalUniformGroup';
 import { prepareLights } from '../prepareLights';
 import type { DrawTarget } from '../render-graph/RenderGraph';
 import type { ColorHandle, DepthHandle } from '../render-graph/ResourceHandle';
@@ -281,6 +282,7 @@ export class View3DPipeGpu implements View3DPipe, InstructionPipe<View3D> {
       fogParams[2] = fog.density || 0;
     }
 
+    writeViewGlobalUniforms(globalUniformGroup, view3d);
     globalUniformGroup.update();
     this.renderer.ubo.updateUniformGroup(globalUniformGroup);
   }
