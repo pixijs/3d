@@ -1,5 +1,5 @@
 import { getApp, renderFrame } from '@test-utils';
-import { Container, Graphics, Ticker } from 'pixi.js';
+import { Container, Graphics, SystemRunner, Ticker } from 'pixi.js';
 import type { ColorSource, Renderer } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -101,12 +101,11 @@ describe('ContainerTexture / ContainerSource destroy, without a renderer', () =>
 });
 
 describe('ContainerSource renderer retention & autoUpdate', () => {
-  type DestroyHook = { destroy: () => void };
-  type BatcherRegistry = Record<number, Record<string, DestroyHook>>;
-  type StubRenderer = Renderer & { hooks: DestroyHook[]; batchers: BatcherRegistry };
+  type BatcherRegistry = Record<number, Record<string, { destroy: () => void }>>;
+  type StubRenderer = Renderer & { batchers: BatcherRegistry };
 
   const stubRenderer = (render?: (options: { container: Container }) => void): StubRenderer => {
-    const hooks: DestroyHook[] = [];
+    const runners = { destroy: new SystemRunner('destroy'), contextChange: new SystemRunner('contextChange') };
     const batchers: BatcherRegistry = {};
     const renderPipes = {
       batch: {
@@ -119,7 +118,6 @@ describe('ContainerSource renderer retention & autoUpdate', () => {
       },
     };
     const stub: Record<string, unknown> = {
-      hooks,
       batchers,
       render:
         render ??
@@ -130,17 +128,9 @@ describe('ContainerSource renderer retention & autoUpdate', () => {
           batchers[instructionSet.uid] ??= { default: { destroy: () => {} } };
         }),
       renderPipes,
-      runners: {
-        destroy: {
-          add: (item: DestroyHook) => void hooks.push(item),
-          remove: (item: DestroyHook) => {
-            const i = hooks.indexOf(item);
-            if (i !== -1) hooks.splice(i, 1);
-          },
-        },
-      },
+      runners,
       destroy: () => {
-        for (const hook of hooks) hook.destroy();
+        runners.destroy.emit();
         stub.renderPipes = null;
       },
     };
@@ -280,13 +270,13 @@ describe('ContainerSource renderer retention & autoUpdate', () => {
       autoUpdate: true,
     });
     expect(Ticker.shared.count).toBe(base + 1);
-    expect(renderer.hooks.length, 'the retention hook is all the source registers').toBe(1);
+    expect(renderer.runners.destroy.items, 'the retention hook is all the source registers').toHaveLength(1);
 
     renderer.destroy();
 
     expect(src.renderer).toBeNull();
     expect(Ticker.shared.count, 'no tick left to render through a dead renderer').toBe(base);
-    expect(renderer.hooks.length, 'the hook never mutates the runner mid-emit').toBe(1);
+    expect(renderer.runners.destroy.items, 'the hook never mutates the runner mid-emit').toHaveLength(1);
 
     expect(() => src.destroy()).not.toThrow();
     expect(renderer.batchers, "freed through the pipes the root's instruction set was built with").toEqual({});
@@ -295,15 +285,19 @@ describe('ContainerSource renderer retention & autoUpdate', () => {
   it('destroy() and renderer swaps unhook from the retained renderer', () => {
     const first = stubRenderer();
     const second = stubRenderer();
+    const hooks = (renderer: Renderer) => ({
+      destroy: renderer.runners.destroy.items.length,
+      contextChange: renderer.runners.contextChange.items.length,
+    });
     const src = new ContainerSource({ container: new Container(), width: 8, height: 8, renderer: first });
-    expect(first.hooks.length).toBe(1);
+    expect(hooks(first)).toEqual({ destroy: 1, contextChange: 1 });
 
     src.renderer = second;
-    expect(first.hooks.length).toBe(0);
-    expect(second.hooks.length).toBe(1);
+    expect(hooks(first), 'the old renderer no longer reaches the source').toEqual({ destroy: 0, contextChange: 0 });
+    expect(hooks(second)).toEqual({ destroy: 1, contextChange: 1 });
 
     src.destroy();
-    expect(second.hooks.length).toBe(0);
+    expect(hooks(second), 'a destroyed source never redraws on a restore').toEqual({ destroy: 0, contextChange: 0 });
   });
 });
 

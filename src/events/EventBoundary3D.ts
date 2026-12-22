@@ -1069,7 +1069,6 @@ export class EventBoundary3D {
         if (!cur.isInteractive()) continue;
         event.currentTarget = cur as unknown as FederatedMouseEvent['currentTarget'];
         storage.currentTarget = cur;
-        onHandlerOf(cur, onKey)?.call(cur, event);
         notifyListeners3D(cur, captureKey, event);
         if (event.propagationStopped || event.propagationImmediatelyStopped) {
           stopped = true;

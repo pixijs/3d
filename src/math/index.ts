@@ -14,6 +14,7 @@ export * from './shapes/Spherical';
 export * from './utils/clamp';
 export * from './utils/misc';
 export * from './utils/seededRandom';
+export * from './utils/shiftProjection';
 export * from './vector/EulerDegrees';
 export * from './vector/ObservableVector3';
 export * from './vector/PointData3D';

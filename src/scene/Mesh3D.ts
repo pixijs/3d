@@ -127,6 +127,15 @@ export interface Mesh3DOptions extends Container3DOptions {
    */
   billboardMode?: BillboardMode;
   /**
+   * Where the mesh draws among blended meshes; see {@link Mesh3D#renderOrder}
+   * @default 0
+   * @example
+   * ```ts
+   * const arrow = new Mesh3D({ geometry, material: overlay, renderOrder: 1 });
+   * ```
+   */
+  renderOrder?: number;
+  /**
    * The {@link DrawPipe#id | id} of the view's pipe that draws the mesh; see {@link Container3D#renderPipeId}
    * @default 'mesh'
    * @advanced
@@ -227,6 +236,20 @@ export class Mesh3D extends Container3D implements Mesh3DData {
    * ```
    */
   public receiveShadow: boolean;
+
+  /**
+   * Where the mesh draws among blended meshes; a higher order draws later, over lower ones, at any distance
+   *
+   * Meshes with the same order draw back to front by the distance from the camera to each mesh's origin. Opaque and
+   * masked meshes ignore it, and every blended mesh, whatever its order, draws before a {@link BatchedMesh3D}'s blended
+   * slots. It takes a whole number from -1000000 to 1000000.
+   * @default 0
+   * @example
+   * ```ts
+   * arrow.renderOrder = 1; // stays over the blended zone it marks, from any angle
+   * ```
+   */
+  public renderOrder = 0;
 
   /**
    * Bit mask that {@link View3D#raycastAll} matches against its `layers` option, to test only some
@@ -342,6 +365,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
       castShadow,
       receiveShadow,
       billboardMode,
+      renderOrder,
       weights,
       layers,
       hitVolume,
@@ -364,6 +388,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
     if (castShadow) this._enabledPassBits = RenderPassBit.SHADOW;
     this.receiveShadow = receiveShadow!;
     this._billboardMode = billboardMode!;
+    if (renderOrder !== undefined) this.renderOrder = renderOrder;
     if (layers !== undefined) this.layers = layers;
     if (geometry.morphTargetCount > 0) {
       this._morph = new Morph(weights ?? new Float32Array(geometry.morphTargetCount));
