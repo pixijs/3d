@@ -88,6 +88,9 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
   /** Layers the shadow map holds: the most slots claimed, never shrinking, since each growth re-records every bundle */
   private _layerCount = 0;
 
+  /** The `CascadeSlot.uid` each layer was last drawn for, or -1: a light's layers move when a light before it goes */
+  private readonly _layerOwners = new Int32Array(MAX_SHADOW_SLOTS).fill(-1);
+
   protected _quality: ShadowQuality = 'medium';
   protected _frameCount = 0;
   private _hasCastersValue = false;
@@ -179,12 +182,16 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
     this._releaseTarget();
   }
 
-  /** Frees a light's cascades and drops its shadow data; the view calls it when the light leaves */
+  /**
+   * Frees a light's cascades and drops its shadow data; the view calls it when the light leaves. The refresh fits and
+   * draws the light's next cascades, which a slow update rate would otherwise skip
+   */
   public releaseShadow(light: Light): void {
     if (!light._gpuShadowData) return;
 
     this._releaseShadowCascades(light._gpuShadowData, 0);
     light._gpuShadowData = null;
+    light.refreshShadows();
   }
 
   /**
@@ -208,18 +215,11 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
     cascades.length = first;
   }
 
-  /**
-   * Calls `releaseShadow` and then `refreshShadows()` on each of the view's lights, since a light's new data starts
-   * current and a slow update rate would otherwise skip its redraw
-   */
   private _releaseAllShadows(): void {
     const lights = this._view3d?.lights;
     if (!lights) return;
 
-    for (let i = 0; i < lights.length; i++) {
-      this.releaseShadow(lights[i]);
-      lights[i].refreshShadows();
-    }
+    for (let i = 0; i < lights.length; i++) this.releaseShadow(lights[i]);
   }
 
   /**
@@ -370,7 +370,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
 
   /**
    * Fits a light's shadow and fills its cascade slots for `uShadowData`; a cascade its update rate
-   * skips keeps its matrices, and re-renders only when the map was discarded since
+   * skips keeps its matrices, and re-renders only when the map was discarded or its layer drawn for another since
    */
   public updateLightShadowData(light: Light, view3d: View3D): void {
     if (!light.canCastShadow) return;
@@ -416,7 +416,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
       slot.mapSize = mapSize;
       slot.cascadeCount = 0;
       slot.splits = null;
-      slot.needsRender = targetStale || !renderSkip;
+      slot.needsRender = targetStale || !renderSkip || this._layerOwners[light._shadowDataIndex] !== slot.uid;
       return;
     }
 
@@ -456,7 +456,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
       slot.mapSize = mapSize;
       slot.cascadeCount = c === 0 && cascadeCount > 1 ? cascadeCount : 0;
       if (c > 0) slot.splits = null;
-      slot.needsRender = targetStale || !renderSkip;
+      slot.needsRender = targetStale || !renderSkip || this._layerOwners[light._shadowDataIndex + c] !== slot.uid;
     }
   }
 
@@ -465,7 +465,11 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
    * done only on a frame that drew the light
    */
   protected _completeShadowUpdate(light: Light): void {
-    if (light._gpuShadowData) light._gpuShadowData.targetVersion = this.targetVersion;
+    const data = this.getShadowGPUData(light);
+    const cascades = data.cascades!;
+    for (let c = 0; c < cascades.length; c++) this._layerOwners[light._shadowDataIndex + c] = cascades[c].uid;
+
+    data.targetVersion = this.targetVersion;
     light._shadowRefreshRequested = false;
   }
 

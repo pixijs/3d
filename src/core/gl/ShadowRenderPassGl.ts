@@ -44,7 +44,10 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl> {
   /** WebGL keeps the native [-1, 1] depth range, which `shadowBitsGl` maps to [0, 1] when it samples */
   protected override readonly _applyZRangeFix = false;
 
-  /** Layers are bound, not pushed, so `session.activeTarget` is reset */
+  /**
+   * Layers are bound, not pushed, so `session.activeTarget` is reset. Each camera is marked changed before its draws,
+   * since pixi skips the upload of an unchanged one even after another cascade's camera went to the same program
+   */
   public override render(session: RenderSession): void {
     const { view3d, lights } = session;
 
@@ -66,6 +69,8 @@ export class ShadowRenderPassGl extends ShadowRenderPassBase<View3DPipeGl> {
         if (!slot.needsRender) continue;
 
         renderer.renderTarget.bind({ target: this.renderTarget, clear: true, layer: light._shadowDataIndex + c });
+
+        slot.cameraData.uniformGroup.update();
 
         options.passUid = slot.uid;
         options.cameraData = slot.cameraData;
