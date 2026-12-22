@@ -35,6 +35,16 @@ export class EnvironmentSystem {
     this._renderer = renderer;
   }
 
+  /**
+   * Forgets the textures without destroying them, since pixi has already dropped their GPU copies. They're drawn on
+   * the GPU, so pixi can't refill them; each view's next frame draws them again
+   */
+  public contextChange(): void {
+    this._brdfLutTexture = undefined;
+    for (const source of this._prefilteredEnvironments.keys()) source.off('destroy', this._onEnvironmentDestroy);
+    this._prefilteredEnvironments.clear();
+  }
+
   /** The BRDF lookup texture, made the first time a view draws with an environment */
   public getBrdfLut(): Texture {
     return (this._brdfLutTexture ||= generateBrdfLut({ renderer: this._renderer }));

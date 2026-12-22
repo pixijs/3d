@@ -6,7 +6,7 @@ category: getting-started
 
 # Introduction
 
-PixiJS 3D, the `@pixi/3d` package, is a 3D renderer for the web built for speed. It draws with WebGPU or WebGL2 inside a PixiJS application. A {@link View3D} holds the scene, and you add it to the stage like a sprite. [Hello cube](/3d/examples?example=start_hello-cube) shows the smallest scene, a cube and a light in a view.
+PixiJS 3D, the `@pixi/3d` package, is the fastest 3D engine for the web, built for games and apps. It draws with WebGPU or WebGL2 inside a PixiJS application. A {@link View3D} holds the scene, and you add it to the stage like a sprite. [Hello cube](/3d/examples?example=start_hello-cube) shows the smallest scene, a cube and a light in a view.
 
 Coming from Three.js? [Porting from Three.js](./porting-from-threejs.md) covers how the APIs differ, starting with the changes that alter the picture without an error.
 

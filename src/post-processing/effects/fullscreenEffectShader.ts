@@ -2,8 +2,12 @@ import type { ShaderBit } from '../../core/shader/ShaderBit';
 import type { ShaderBitTemplate } from '../../core/shader/ShaderBitTemplate';
 
 /**
- * `fxInputUv` needs each clamp rect inset half a texel, as `RenderGraph._inputClamp` writes it; `linearDepth`
- * needs depth stored as `(ndc + 1) / 2`, which the depth remap in `CameraData.ts` gives WebGPU too
+ * The `fxh` fields and their order must match the uniform group `FullscreenPass` builds
+ *
+ * `fxInputUv` needs each clamp rect inset half a texel, as `RenderGraph._inputClamp` writes it. WebGL stores
+ * depth as `(ndc + 1) / 2`, so the GLSL `linearDepth` turns it back into NDC first. On WebGPU, the camera
+ * block's `uProjectionMatrix` already maps depth to 0 to 1. `projectionScale` and `projectionShift` negate Y
+ * on WebGPU, where `FullscreenPass` flips V.
  * @internal
  */
 export const fxhBit: ShaderBit = {
@@ -16,7 +20,6 @@ export const fxhBit: ShaderBit = {
   },
   bindings: {
     fxh: {
-      uFxClip: 'vec4<f32>',
       uFxTexel: 'vec4<f32>',
       uFxInputClamp: 'vec4<f32>',
       uFxInput2Clamp: 'vec4<f32>',
@@ -25,10 +28,14 @@ export const fxhBit: ShaderBit = {
   gpu: {
     header: /* wgsl */ `
 fn linearDepth(d: f32) -> f32 {
-  let n = fxh.uFxClip.x;
-  let f = fxh.uFxClip.y;
-  let z = d * 2.0 - 1.0;
-  return 2.0 * n * f / (f + n - z * (f - n));
+  return camera.uProjectionMatrix[3].z / (d + camera.uProjectionMatrix[2].z);
+}
+fn projectionScale() -> vec2<f32> {
+  return vec2<f32>(camera.uProjectionMatrix[0].x, -camera.uProjectionMatrix[1].y);
+}
+fn projectionShift() -> vec2<f32> {
+  let shift = camera.uProjectionMatrix[2].xy;
+  return vec2<f32>(shift.x, -shift.y);
 }
 fn texel() -> vec2<f32> {
   return fxh.uFxTexel.xy;
@@ -44,10 +51,13 @@ fn fxInputUv(uv: vec2<f32>, clampRect: vec4<f32>) -> vec2<f32> {
   gl: {
     header: /* glsl */ `
 float linearDepth(float d) {
-  float n = uFxClip.x;
-  float f = uFxClip.y;
-  float z = d * 2.0 - 1.0;
-  return 2.0 * n * f / (f + n - z * (f - n));
+  return uProjectionMatrix[3].z / (d * 2.0 - 1.0 + uProjectionMatrix[2].z);
+}
+vec2 projectionScale() {
+  return vec2(uProjectionMatrix[0].x, uProjectionMatrix[1].y);
+}
+vec2 projectionShift() {
+  return uProjectionMatrix[2].xy;
 }
 vec2 texel() {
   return uFxTexel.xy;
@@ -158,8 +168,8 @@ fn sampleDepth(uv: vec2<f32>) -> f32 {
 }
 fn viewPos(uv: vec2<f32>) -> vec3<f32> {
   let lz = linearDepth(sampleDepth(uv));
-  let ndc = uv * 2.0 - 1.0;
-  return vec3<f32>(ndc.x * lz / fxh.uFxClip.z, ndc.y * lz / fxh.uFxClip.w, -lz);
+  let shifted = uv * 2.0 - 1.0 + projectionShift();
+  return vec3<f32>(shifted * lz / projectionScale(), -lz);
 }
 `,
   },
@@ -191,8 +201,8 @@ float sampleDepth(vec2 uv) {
 }
 vec3 viewPos(vec2 uv) {
   float lz = linearDepth(sampleDepth(uv));
-  vec2 ndc = uv * 2.0 - 1.0;
-  return vec3(ndc.x * lz / uFxClip.z, ndc.y * lz / uFxClip.w, -lz);
+  vec2 shifted = uv * 2.0 - 1.0 + projectionShift();
+  return vec3(shifted * lz / projectionScale(), -lz);
 }
 `,
   },

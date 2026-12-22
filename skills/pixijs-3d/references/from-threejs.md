@@ -26,6 +26,7 @@ Most often hit first. Each line is the fix.
 - `ticker.deltaTime` counts 60 fps frames: use `ticker.deltaMS / 1000` for getDelta(). `deltaMS` is capped at 100 ms (and scaled by `ticker.speed`), so below 10 fps motion slows; use `ticker.elapsedMS / 1000` where simulated time must keep up with the clock.
 - `OrbitCamera`, `FPSCamera`, `model.player` and `ParticleSystem3D` step themselves on `Ticker.shared`, not `app.ticker`: pass `autoUpdate: false` and call `update(ticker)` from `app.ticker` where three called `controls.update()` or `mixer.update(dt)`.
 - Camera defaults are fov 60 and far 1000 (three: 50 and 2000): set both.
+- A setViewOffset(w, h, x, y, w, h) that shifts the image becomes `camera.viewOffset.set(-x / w, -y / h)`: fractions, not pixels, and the opposite way. One tile of a larger picture needs `camera.zoom` and a different offset.
 
 **Colour and output**
 
@@ -53,8 +54,8 @@ Most often hit first. Each line is the fix.
 - Weights are relative shares, so a lone state at 0.3 plays in full, and a finished one-shot stops contributing: start its fade-out before it ends.
 - setColorAt has no equivalent: give `BatchedMesh3D` an `instanceData` field, read it in a shader bit, write it with `setInstanceDataAt` ([instancing](instancing.md)). Every slot also needs `setGeometryAt`, `setMaterialAt` and `setPassesAt`, or it draws nothing.
 - Geometry shapes: `TorusGeometry` lies in XZ (`rotation.x = Math.PI / 2` to match), cylinder and cone default to height 2, capsule `height` includes the caps. There's no `geometry.translate`: move the pivot into the matrix or `origin`.
-- Geometry data is final once constructed: build per-frame vertex edits with `dynamic: true` and call `buffer.update()`.
-- `Points` with a size, colour and alpha ShaderMaterial ports to `ParticleContainer3D.setParticleAt` with no shader: write size 0 into slots freed since the last frame (there's no setDrawRange), call `upload()` once per frame, and order blended containers by their `position` (there's no renderOrder) ([objects-and-animation](from-threejs/objects-and-animation.md#points-and-lines)).
+- Edits to a geometry's arrays don't show on their own: call `geometry.unload()` after an occasional edit, or build it with `dynamic: true` and call `buffer.update()` for per-frame edits ([geometry](geometry.md)).
+- `Points` with a size, colour and alpha ShaderMaterial ports to `ParticleContainer3D.setParticleAt` with no shader: write size 0 into slots freed since the last frame (there's no setDrawRange), call `upload()` once per frame, and order blended containers by setting `container.renderOrder` ([objects-and-animation](from-threejs/objects-and-animation.md#points-and-lines)).
 - Picking: only nodes with `eventMode: 'static'` hit or block, against their bounding box unless `hitVolume: 'geometry'`. `view.screenToRay` takes pixels, not NDC. Listen with `view.on('pointermove', …)` and read `e.target3D` (the view's own `onpointermove` runs before the 3D dispatch), and check `e.button`: `pointertap` fires for every button ([picking-and-input](picking-and-input.md)).
 
 **Effects and lifetime**

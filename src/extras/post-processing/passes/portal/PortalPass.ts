@@ -113,8 +113,8 @@ export class PortalPass extends Pass3D {
    * The camera the far side is drawn from
    *
    * The pass adds it as a child of `entry`, then each frame overwrites its pose and copies the view
-   * camera's `mode`, `fov`, `zoom`, `near`, `far` and `orthographicSize`, so setting those, or its
-   * position and rotation, has no effect.
+   * camera's `mode`, `fov`, `zoom`, `near`, `far`, `orthographicSize` and `viewOffset`, so setting
+   * those, or its position and rotation, has no effect.
    *
    * It draws no sky. To give the feed one, add a {@link BackgroundPass} on this camera from a
    * `'beforeOpaque'` pass listed before the portal. That pass runs even on frames the portal skips.
@@ -230,6 +230,7 @@ export class PortalPass extends Pass3D {
     camera.near = viewCamera.near;
     camera.far = viewCamera.far;
     camera.orthographicSize = viewCamera.orthographicSize;
+    camera.viewOffset.copyFrom(viewCamera.viewOffset);
 
     mirrorCameraThroughPortal(
       this.entry.worldTransform,

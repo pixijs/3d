@@ -1,9 +1,10 @@
-import { cullResultFor, getApp } from '@test-utils';
+import { cullResultFor, getApp, renderFrame } from '@test-utils';
 import type { Buffer, Renderer, WebGPURenderer } from 'pixi.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { RenderPassBit } from '~/core/render-passes/RenderPass';
 import { CubeGeometry } from '~/geometry/CubeGeometry';
+import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Material3D } from '~/materials/pbr/Material3D';
 import { Matrix4 } from '~/math/matrix/Matrix4';
 import type { Mesh3DBatch } from '~/pipes/mesh/batch/Mesh3DBatch';
@@ -149,6 +150,44 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
         expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
         expect(opaque.commandList.dirtyId, 'a mode switch keeps the command list').toBe(commandListDirtyId);
+      } finally {
+        app.destroy();
+      }
+    });
+
+    it("draws what the camera's viewOffset brings into view and culls what it moves out", async () => {
+      const app = await getApp<Renderer>({
+        id: `batched-cull-view-offset-${preference}`,
+        appOptions: { preference, width: SIZE, height: SIZE, resolution: 1, backgroundColor: 0x000000 },
+      });
+
+      try {
+        const scene = buildScene('cpu');
+        const { view3d } = scene;
+        app.stage.addChild(view3d);
+
+        const place = (x: number): Mesh3D => {
+          const mesh = new Mesh3D({ geometry: new CubeGeometry(), material: new FlatMaterial() });
+          mesh.position.set(x, 0, 0);
+          view3d.root.addChild(mesh);
+          return mesh;
+        };
+        const left = place(-8);
+        const right = place(4);
+        const isLit = (pixels: Uint8ClampedArray, mesh: Mesh3D): boolean => {
+          const { x, y } = view3d.worldToScreen(mesh.position)!;
+          return pixels[(Math.floor(y) * SIZE + Math.floor(x)) * 4] > 128;
+        };
+
+        expect(isLit(await renderFrame(app), right)).toBe(true);
+        expect(await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE)).toBe(1);
+
+        view3d.camera.viewOffset.x = 0.5;
+        expect(isLit(await renderFrame(app), left), 'brought into view').toBe(true);
+        expect(
+          await drawn(app.renderer, preference, scene, view3d._meshPipe.sceneBatch, RenderPassBit.OPAQUE),
+          'the one moved out of view is culled',
+        ).toBe(1);
       } finally {
         app.destroy();
       }

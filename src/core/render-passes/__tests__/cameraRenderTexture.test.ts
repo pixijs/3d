@@ -15,6 +15,7 @@ import { CubeGeometry } from '~/geometry/CubeGeometry';
 import { PlaneGeometry } from '~/geometry/PlaneGeometry';
 import { FlatMaterial } from '~/materials/flat/FlatMaterial';
 import { Material3D } from '~/materials/pbr/Material3D';
+import { Matrix4 } from '~/math/matrix/Matrix4';
 import { Plane } from '~/math/shapes/Plane';
 import { Vector3 } from '~/math/vector/Vector3';
 import { Pass3D } from '~/post-processing/Pass3D';
@@ -144,6 +145,37 @@ describe('updateCameraProjectionForTarget', () => {
     updateCameraProjectionForTarget(plain, 128, 128);
     expect(e[0]).toBeCloseTo(plain.projection.elements[0], 5);
     expect(e[5]).toBeCloseTo(plain.projection.elements[5], 5);
+  });
+
+  it('cuts at a slanted clipping plane with a viewOffset and keeps everything in the picture beyond it', () => {
+    const camera = new Camera3D({ fov: 60, near: 0.1, far: 100 });
+    camera.viewOffset.set(0.3, -0.2);
+    updateCameraProjectionForTarget(camera, 128, 128);
+    const imageToView = new Matrix4().getInverse(camera.projection);
+
+    const plane = new Plane(new Vector3(0.48, 0.36, -0.8), -4);
+    camera.clippingPlane = plane;
+    updateCameraProjectionForTarget(camera, 128, 128);
+
+    const centre = new Vector3(0, 0, -50).applyMatrix4(camera.projection);
+    expect(centre.x).toBeCloseTo(0.6, 5);
+    expect(centre.y).toBeCloseTo(0.4, 5);
+
+    const onPlane = plane.projectPoint(new Vector3(0.5, -0.5, -8), new Vector3());
+    expect(onPlane.applyMatrix4(camera.projection).z).toBeCloseTo(-1, 5);
+
+    let deepest = -Infinity;
+    for (const x of [-1, 1]) {
+      for (const y of [-1, 1]) {
+        const corner = new Vector3(x, y, 1).applyMatrix4(imageToView);
+        if (plane.distanceToPoint(corner) <= 0) continue;
+        corner.applyMatrix4(camera.projection);
+        expect(corner.x).toBeCloseTo(x, 4);
+        expect(corner.y).toBeCloseTo(y, 4);
+        deepest = Math.max(deepest, corner.z);
+      }
+    }
+    expect(deepest, 'the far corner furthest past the plane sits on the new far plane').toBeCloseTo(1, 4);
   });
 });
 
