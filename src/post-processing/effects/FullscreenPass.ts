@@ -193,6 +193,7 @@ export class FullscreenPass extends RenderPass {
   private readonly _state: State;
   private readonly _fxBindGroup: BindGroup;
   private readonly _fxhBindGroup: BindGroup;
+  /** Fields and order must match `fxhBit` */
   private readonly _fxhUniforms: UniformGroup;
   private readonly _colorBinding: TextureBinding | null;
   private readonly _color2Binding: TextureBinding | null;
@@ -226,7 +227,6 @@ export class FullscreenPass extends RenderPass {
     this._depthBinding = fx.depth;
 
     this._fxhUniforms = new UniformGroup({
-      uFxClip: { value: new Float32Array(4), type: 'vec4<f32>' },
       uFxTexel: { value: new Float32Array(4), type: 'vec4<f32>' },
       uFxInputClamp: { value: new Float32Array(WHOLE_TEXTURE_CLAMP), type: 'vec4<f32>' },
       uFxInput2Clamp: { value: new Float32Array(WHOLE_TEXTURE_CLAMP), type: 'vec4<f32>' },
@@ -276,17 +276,10 @@ export class FullscreenPass extends RenderPass {
   }
 
   /**
-   * V flips on WebGPU, and again when the bound target's front-face inversion differs from the default target's;
-   * the Y scale comes from the camera's GPU projection, negated on WebGPU, so `viewPos` is Y up on both backends
+   * V flips on WebGPU, and `projectionScale` and `projectionShift` in `fxhBit` negate Y to match. V flips again
+   * when the bound target's front-face inversion differs from the default target's
    */
   private _updateHeaderUniforms(session: RenderSession): void {
-    const camera = session.view3d.camera;
-    const gpu = getCameraData(camera).projection.elements;
-    const clip = this._fxhUniforms.uniforms.uFxClip as Float32Array;
-    clip[0] = camera.near;
-    clip[1] = camera.far;
-    clip[2] = gpu[0];
-    clip[3] = this._isWebGL ? gpu[5] : -gpu[5];
     const texelLanes = this._fxhUniforms.uniforms.uFxTexel as Float32Array;
     texelLanes[0] = 1 / session.activeViewport.width;
     texelLanes[1] = 1 / session.activeViewport.height;

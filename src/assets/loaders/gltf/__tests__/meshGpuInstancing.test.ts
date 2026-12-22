@@ -16,7 +16,9 @@ import { Container3D } from '~/scene/Container3D';
 import { Model3D } from '~/scene/Model3D';
 import { View3D } from '~/scene/View3D';
 
-function loadInstancedTriangles(): Promise<Scene3DSource> {
+function loadInstancedTriangles(
+  attributes: Record<string, number> = { TRANSLATION: 1, ROTATION: 2 },
+): Promise<Scene3DSource> {
   const bin = new Uint8Array(96);
 
   new Float32Array(bin.buffer, 0, 9).set([0, 0, 0, 1, 0, 0, 0, 1, 0]);
@@ -51,7 +53,7 @@ function loadInstancedTriangles(): Promise<Scene3DSource> {
         name: 'triangles',
         mesh: 0,
         translation: [0, 1, 0],
-        extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 1, ROTATION: 2 } } },
+        extensions: { EXT_mesh_gpu_instancing: { attributes } },
       },
     ],
     scenes: [{ nodes: [0] }],
@@ -101,6 +103,14 @@ describe('EXT_mesh_gpu_instancing', () => {
 
     expect(x, 'the turn takes the X axis onto Y').toBeCloseTo(0, 4);
     expect(y, 'the turn takes the X axis onto Y').toBeCloseTo(1, 4);
+  });
+
+  it('draws the mesh once, in place, when the file gives the copies no transforms', async () => {
+    const model = new Model3D(await loadInstancedTriangles({ _ID: 1 }));
+    const bounds = model.getLocalBounds();
+
+    expect(model.getChildrenByLabel(/./, true).some((node) => node instanceof BatchedMesh3D)).toBe(false);
+    expect([bounds.min.x, bounds.max.x, bounds.min.y, bounds.max.y]).toEqual([0, 1, 1, 2]);
   });
 
   it("measures the instances in the model's bounds, with the node's transform on top", async () => {

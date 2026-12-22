@@ -148,7 +148,7 @@ app.ticker.add((ticker) => {
 
 ## Sprite-sheet frames
 
-A `Texture` from a PixiJS `Spritesheet`, or one made with `new Texture({ source, frame })`, is one frame of a larger image. As the `baseColorTexture` of a `Material3D`, `PhongMaterial` or `FlatMaterial`, it works as it does on a 2D sprite. The material sets its UV transform from the frame, so the mesh shows only that frame. A {@link ToonMaterial} shows the whole image instead.
+A `Texture` from a PixiJS `Spritesheet`, or one made with `new Texture({ source, frame })`, is one frame of a larger image. As the `baseColorTexture` of a `Material3D`, `PhongMaterial`, `FlatMaterial` or {@link ToonMaterial}, it works as it does on a 2D sprite. The material sets its UV transform from the frame, so the mesh shows only that frame.
 
 ```ts
 import { Rectangle, Texture } from 'pixi.js';

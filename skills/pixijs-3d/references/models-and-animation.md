@@ -150,7 +150,7 @@ A node with `EXT_mesh_gpu_instancing` loads as a `Container3D` whose first child
 `dissolveBit` from `@pixi/3d/extras` cuts a surface away in noisy holes with a glowing edge, on any material. Add it to copies, so the other models from the source stay whole:
 
 ```ts
-const enemy = new Model3D({ source, castShadow: false, parent: view3d.root });
+const enemy = new Model3D({ source, parent: view3d.root });
 enemy.materials = (material) => material.clone({ extraBits: [dissolveBit] });
 const holeSize = enemy.getLocalBounds().height / 8; // stored units; 0 means 0.25
 for (const material of enemy.materials) {

@@ -1,10 +1,10 @@
 ---
 name: pixijs-3d
-description: 'Use this skill whenever writing or editing code that uses PixiJS 3D (@pixi/3d): scenes, View3D, Mesh3D, Model3D, lights, shadows, cameras, OrbitCamera, FPSCamera, TransformGizmo handles (TransformControls), materials, Material3D, textures, glTF models and animation, BatchedMesh3D instancing, picking and pointer events, raycasts and collision against mesh triangles (BVH, three-mesh-bvh), post-processing (bloom, SSAO), particles, wide lines and trails (RibbonGeometry), render to texture, ContainerTexture, custom shader bits, 2D HUD over 3D, Sprite3D billboards, tone mapping and HDR environments, scene graph and transforms (local and world space, reparenting, bounds), vector and quaternion math (Vector3, Quaternion, Matrix4, slerp, Box, Ray, Plane, Frustum), porting a Three.js app. Read it before writing any @pixi/3d code: the API is new and differs from Three.js and from pixi3d, an older, unrelated npm package. Triggers on: pixi 3d, Camera3D, Container3D, 3D scene in pixi, port or convert from Three.js.'
+description: 'Use when writing or editing code that uses PixiJS 3D (@pixi/3d): scenes, View3D, Mesh3D, Model3D, lights, shadows, cameras, OrbitCamera, FPSCamera, TransformGizmo handles (TransformControls), materials, Material3D, textures, glTF models and animation, BatchedMesh3D instancing, picking and pointer events, triangle raycasts and collision (BVH, three-mesh-bvh), post-processing (bloom, SSAO), particles, wide lines and trails (RibbonGeometry), grass (GrassPipe), custom draws (DrawPipe), render to texture, ContainerTexture, custom shader bits, 2D HUD over 3D, Sprite3D billboards, tone mapping and HDR environments, scene graph and transforms (local and world space, reparenting, bounds), vector and quaternion math (Vector3, Quaternion, Matrix4, slerp, Box, Ray, Plane, Frustum), porting or converting a Three.js app. Read it before writing any @pixi/3d code: the API is new and differs from Three.js and from pixi3d, an older, unrelated npm package. Triggers on: pixi 3d, Camera3D, Container3D, 3D scene in pixi.'
 license: MIT
 ---
 
-PixiJS 3D (`@pixi/3d`) is the fastest 3D renderer for the web, built on PixiJS. A `View3D` is a display object on the Pixi stage that renders a 3D scene into its rectangle, and 2D sprites, text and UI share the canvas with it. The scene hangs from `view.root`, the view owns its `camera`, lights are nodes in the scene, and the Pixi application ticker is the frame loop.
+PixiJS 3D (`@pixi/3d`) is the fastest 3D engine for the web, built for games and apps, and it runs inside a PixiJS application. A `View3D` is a display object on the Pixi stage that renders a 3D scene into its rectangle, and 2D sprites, text and UI share the canvas with it. The scene hangs from `view.root`, the view owns its `camera`, lights are nodes in the scene, and the Pixi application ticker is the frame loop.
 
 This file gives you the mental model, a complete starting app, and the conventions that catch people. The `references/` folder has one complete, runnable recipe per job; open the one you need.
 
@@ -98,7 +98,7 @@ app.ticker.add((ticker) => {
 - **Lighting.** `DirectionalLight`, `PointLight`, `SpotLight`, `AmbientLight` are nodes. Soft fill comes from the view's `environment`: `{ skyColor, groundColor, intensity }` for a hemisphere, or a `CubeTexture` (`.cubemap` or `.hdr` via `Assets.load`) for image-based lighting. Shadows: `castShadow` on the light, `castShadow` / `receiveShadow` on meshes, `shadowQuality` (`'low' | 'medium' | 'high' | 'ultra'`) on the view.
 - **Materials.** `Material3D` is physically based (`baseColor`, `metallic`, `roughness`, `baseColorTexture`, `alphaMode`, `alpha`); glow is an opt-in group, `emissive: { color, strength }`, never a plain colour. `FlatMaterial` is unlit. Custom looks come from shader bits in `extraBits`, not a ShaderMaterial class. `material.clone(options)` copies a material with options changed or bits added.
 - **Models.** `Assets.load<Scene3DSource>(url)` then `new Model3D({ source })`. Animation clips play through `model.player`. Models from one source share its materials; `model.materials` gives one model its own.
-- **Extras.** `OrbitCamera`, `FPSCamera`, `TransformGizmo`, `ParticleSystem3D`, `BloomEffect`, `SsaoEffect`, `DepthOfFieldEffect`, `MotionBlurEffect`, `TintEffect`, `FxaaEffect`, `ToonMaterial`, `PortalPass`, `PortalMaterial`, `dissolveBit` live in `@pixi/3d/extras`.
+- **Extras.** `OrbitCamera`, `FPSCamera`, `TransformGizmo`, `ParticleSystem3D`, `BloomEffect`, `SsaoEffect`, `DepthOfFieldEffect`, `MotionBlurEffect`, `TintEffect`, `FxaaEffect`, `ToonMaterial`, `PortalPass`, `PortalMaterial`, `GrassPipe`, `dissolveBit` live in `@pixi/3d/extras`.
 - **Many copies.** `BatchedMesh3D` draws thousands of instances in one call (`setMatrixAt`, `setInstanceDataAt`). Separate `Mesh3D` nodes batch into instanced draws on their own when they share a geometry, the same kind of material and the same texture _sources_: the frames of one sprite sheet count as one source, so `Sprite3D`s or textured meshes showing different frames of one sheet still draw together. Pack one effect's images into one sheet.
 - **2D over 3D.** HUD text, buttons and sprites are ordinary Pixi objects added to the stage after the view. `view.worldToScreen(point)` places a 2D label at a 3D position; it always draws over the 3D. For a picture inside the scene that walls can hide, use `new Sprite3D({ texture, height, billboardMode, parent: view.root })`.
 - **The app around it is pixi.js.** `Application` and `await app.init`, `Assets`, `Text`, pointer events and the ticker are pixi.js v8; when the `pixijs` skill is installed, use it for those.
@@ -167,6 +167,10 @@ Each line is the fix; its link owns the rule. These run without errors and draw 
 
 - `ParticleContainer3D` shows nothing until `upload()` after `setParticleAt`. [particles](references/particles.md)
 
+**Grass and draw pipes**
+
+- A view takes its `pipes` only at construction: make the `GrassPipe` first and pass `new View3D({ pipes: [grass] })`. Its blades stand still until you advance `grass.time` in the ticker. [draw-pipes](references/draw-pipes.md)
+
 **Current library limitations** (workarounds until they're fixed)
 
 - A glTF mesh without normals (Fox.glb is one) lights as if every face pointed +Z, black when it turns away: rebuild flat normals with `getAttributeData`. [from-threejs](references/from-threejs.md)
@@ -185,13 +189,14 @@ Each line is the fix; its link owns the rule. These run without errors and draw 
 | built-in geometries, custom vertex data, terrain, lines and points, wide lines, trails and hair (`RibbonGeometry`)                                                            | `references/geometry.md`             |
 | thousands of instances, per-instance data, batching, LOD                                                                                                                      | `references/instancing.md`           |
 | click, hover, drag, move/rotate/scale handles (`TransformGizmo`), raycast, screen-to-world, keyboard, triangle BVH: ground height, line of sight, closest point, collision    | `references/picking-and-input.md`    |
-| camera control, orbit, first-person, orthographic, clipping, follow                                                                                                           | `references/cameras.md`              |
+| camera control, orbit, first-person, orthographic, clipping, follow, room for a UI panel                                                                                      | `references/cameras.md`              |
 | skybox, cubemaps, HDR (.hdr), image-based lighting, fog, tone mapping                                                                                                         | `references/environment-and-sky.md`  |
 | bloom, SSAO, depth of field, tilt-shift, motion blur, FXAA, effect order, scene resolution                                                                                    | `references/post-processing.md`      |
 | emitters, bursts, hand-driven particles                                                                                                                                       | `references/particles.md`            |
 | second camera to a texture, live 2D on a surface, portals                                                                                                                     | `references/render-to-texture.md`    |
 | HUD, labels, Sprite3D billboards, 2D filters and masks, several views, resolution                                                                                             | `references/2d-and-3d-together.md`   |
 | shader bits, custom material effects                                                                                                                                          | `references/custom-shaders.md`       |
+| a field of grass (`GrassPipe`), drawing with your own geometry and shader, or a compute pass, in the view (`DrawPipe`)                                                        | `references/draw-pipes.md`           |
 | port a Three.js app: paired program, differences that change the picture, full name tables                                                                                    | `references/from-threejs.md`         |
 
 ## If you know Three.js or the unrelated pixi3d package

@@ -8,7 +8,7 @@ import type { View3D } from '../../../scene/View3D';
 import type { Mesh3DBatch } from '../batch/Mesh3DBatch';
 import type { Mesh3DData } from '../batch/Mesh3DData';
 import type { DrawList } from '../draw/DrawList';
-import { calculateDistancesFromStore, calculateDistancesFromWorldMatrix } from '../draw/transparentSortUtils';
+import { calculateDistancesFromStore, calculateTransparentDistances } from '../draw/transparentSortUtils';
 import { meshShaderInputs } from '../MeshPipe';
 import type { MeshAdaptor, MeshPipe } from '../MeshPipe';
 import { createMeshPipeBindGroupGl, meshShaderBitsGl, meshPipePluginsGl } from './bits/meshPipeBitGl';
@@ -108,7 +108,7 @@ export class MeshAdaptorGl implements MeshAdaptor {
             batch.renderData.worldTransform,
           );
         } else {
-          calculateDistancesFromWorldMatrix(renderables, cameraData.position);
+          calculateTransparentDistances(renderables, batch.storeBuffer.data, cameraData.position);
         }
         build = list.isDrawStale() || list.isOrderStale();
       } else {

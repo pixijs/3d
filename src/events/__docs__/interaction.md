@@ -89,7 +89,7 @@ PixiJS reuses event objects, so `hit3D` and its vectors change with the next eve
 
 ## Propagation
 
-An event travels through the 3D hierarchy the same way it does through the 2D one. Capture listeners such as `pointerdowncapture` run on the way down, and plain listeners run on the way back up. As in 2D, an `on*` handler property runs in every phase that reaches the node, so a parent's `onpointerdown` runs twice per event.
+An event travels through the 3D hierarchy the same way it does through the 2D one. Capture listeners such as `pointerdowncapture` run on the way down, and plain listeners run on the way back up. An `on*` handler property such as `onpointerdown` runs once per event, with the plain listeners. So a parent's handler runs after its child's, and a child's `stopPropagation()` stops it. To act on a parent first, use a capture listener.
 
 [Event propagation](/3d/examples?example=interaction_event-flow) logs every node a press reaches on its way through a table, a tray and the shapes on the tray, and lets you choose which listener calls `stopPropagation()`.
 

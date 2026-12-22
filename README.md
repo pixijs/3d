@@ -15,7 +15,7 @@
 
 # PixiJS 3D
 
-> The fastest 3D renderer for the web, built on PixiJS.
+> The fastest 3D engine for the web, built for games and apps.
 
 - 🚀 [WebGPU](https://en.wikipedia.org/wiki/WebGPU) & [WebGL2](https://en.wikipedia.org/wiki/WebGL) Renderers
 - ⚡️ Automatic Instanced Batching
@@ -28,9 +28,11 @@
 - ✨ Particles
 - 🪄 Post-Processing Effects such as Bloom and Ambient Occlusion
 - ✋ Pointer Events on 3D Objects
+- 🎯 Raycasts and Collision Against Mesh Triangles
+- 🎥 Orbit and First-Person Cameras
 - 🧩 2D Sprites, Text and UI on the Same Canvas
 
-PixiJS 3D batches and culls for you. Meshes that share a geometry, a shader and textures draw together in instanced draw calls, and the view skips what lies outside the camera's view before it draws. You build the scene one mesh at a time and it stays fast. It runs inside a PixiJS application, so your 2D UI draws over the scene with no extra setup.
+PixiJS 3D batches and culls for you. Meshes that share a geometry, a shader and textures draw together in instanced draw calls, and the view skips what lies outside the camera's view before it draws. You build the scene one mesh at a time and it stays fast. It runs inside a PixiJS application, so your HUD, menus and other 2D UI draw over the scene with no extra setup.
 
 ### Setup
 
@@ -50,7 +52,7 @@ or to add it to an existing project:
 npm install pixi.js @pixi/3d
 ```
 
-`@pixi/3d` needs `pixi.js` 8.23.0 or later. [Installation](src/__docs__/getting-started/installation.md) covers the CDN build.
+`@pixi/3d` needs `pixi.js` 8.24.0 or later. [Installation](src/__docs__/getting-started/installation.md) covers the CDN build.
 
 ### Usage
 

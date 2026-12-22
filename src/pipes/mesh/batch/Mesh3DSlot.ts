@@ -12,6 +12,7 @@ const _sphereScratch = new Float32Array(MESH3D_SPHERE_STRIDE);
 export class Mesh3DSlot implements Mesh3DData {
   public uid = 0;
   public _sortKey = 0;
+  public renderOrder = 0;
   public _storeIndex = 0;
   public _batchDirty = true;
   public _lastRenderPass = 0;

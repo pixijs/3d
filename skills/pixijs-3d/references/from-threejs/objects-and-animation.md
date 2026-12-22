@@ -26,6 +26,7 @@ Three.js scene graph, maths, geometry, instancing, picking, loaders and animatio
 | rotateOnWorldAxis                                        | `node.quaternion.premultiply(q)`                                                    |                                                                                               |
 | translateOnAxis                                          | `position.add(dir.applyQuaternion(node.quaternion).multiplyScalar(d))`              |                                                                                               |
 | `castShadow`, `receiveShadow` (**false**)                | same names (**true** on `Mesh3D` and `Model3D`)                                     |                                                                                               |
+| `renderOrder`                                            | same name on `Mesh3D`                                                               | Opaque and masked meshes ignore it. Takes whole numbers from -1000000 to 1000000.             |
 | frustumCulled = false                                    | `view.cull` (`'gpu'`), `dynamic: true` geometry, or a bigger `bounds3D`             | No per-node switch.                                                                           |
 | `clone()`                                                | `new Mesh3D({ geometry: m.geometry, material: m.material })`, `new Model3D(source)` |                                                                                               |
 | `addEventListener('added' \| 'removed' \| 'childadded')` | `on('added' \| 'removed' \| 'childAdded')`                                          | Positional payload: `(child, container, index)`.                                              |
@@ -66,7 +67,7 @@ Methods take an optional `out`; without it they change `this`.
 | `new BufferGeometry()` + `setAttribute(...)`            | `new Geometry3D({ positions, normals, uvs, tangents, colors, joints, weights, indices })` | Item sizes fixed: 3, 3, 2, 4, 4, 4, 4. Colours are RGBA.               |
 | attribute `position`, `normal`, `uv`, `uv1`, `color`    | `aPosition`, `aNormal`, `aUV`, `aUV1`, `aColor`                                           | Pass `uv1` as the `uvs1` option, two per vertex.                       |
 | setIndex([...])                                         | `indices: Uint16Array \| Uint32Array`                                                     | Plain arrays aren't accepted.                                          |
-| attr.needsUpdate = true, DynamicDrawUsage               | `dynamic: true` at construction, then `geometry.attributes.aPosition.buffer.update()`     | Edits to a non-dynamic geometry never show. [geometry](../geometry.md) |
+| attr.needsUpdate = true, DynamicDrawUsage               | `dynamic: true` at construction, then `geometry.attributes.aPosition.buffer.update()`     | After rare edits, call `geometry.unload()`. [geometry](../geometry.md) |
 | setDrawRange(0, count)                                  | `indexCount` on a dynamic geometry                                                        |                                                                        |
 | computeVertexNormals(), computeTangents()               | none                                                                                      | Compute in JS before constructing, or `flatShading: true`.             |
 | reading attribute data                                  | `getAttributeData(geometry, 'aNormal', 3)`                                                | A float copy whatever the stored format.                               |
@@ -117,16 +118,16 @@ All take one options object.
 
 `Points` with a ShaderMaterial carrying per-particle size, colour and alpha ports to `ParticleContainer3D` with no shader:
 
-| Three.js                                             | @pixi/3d                                                            | note                                                                                                                           |
-| ---------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `Points(geometry, material)`                         | `new ParticleContainer3D({ texture, capacity, blendMode, parent })` |                                                                                                                                |
-| position, size, colour, alpha attributes             | `setParticleAt(i, x, y, z, size, rotation, color, alpha)`           | `size` is a world-space diameter: the gl_PointSize scale uniform and its resize code go away.                                  |
-| attribute.needsUpdate = true                         | `container.upload()` once per frame, after every write              | Nothing shows until `upload()`. On WebGL a second `upload()` in one frame drops the first range.                               |
-| geometry.setDrawRange(0, count)                      | write `size` 0 into every slot freed since the last frame           | Otherwise dead particles stay frozen on screen.                                                                                |
-| AdditiveBlending / NormalBlending, depthWrite: false | `blendMode: 'add' \| 'normal'`                                      | Depth writes are already off.                                                                                                  |
-| renderOrder                                          | the container's `position`                                          | Blended containers sort back to front by node position; world-space particles ignore it, so offset `position.z` to order them. |
-| colours through colorspace_fragment                  | hex numbers                                                         | Drawn as authored under `toneMapping: 'none'`.                                                                                 |
-| frustumCulled = false                                | not needed                                                          |                                                                                                                                |
+| Three.js                                             | @pixi/3d                                                            | note                                                                                                                                                             |
+| ---------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Points(geometry, material)`                         | `new ParticleContainer3D({ texture, capacity, blendMode, parent })` |                                                                                                                                                                  |
+| position, size, colour, alpha attributes             | `setParticleAt(i, x, y, z, size, rotation, color, alpha)`           | `size` is a world-space diameter: the gl_PointSize scale uniform and its resize code go away.                                                                    |
+| attribute.needsUpdate = true                         | `container.upload()` once per frame, after every write              | Nothing shows until `upload()`. On WebGL a second `upload()` in one frame drops the first range.                                                                 |
+| geometry.setDrawRange(0, count)                      | write `size` 0 into every slot freed since the last frame           | Otherwise dead particles stay frozen on screen.                                                                                                                  |
+| AdditiveBlending / NormalBlending, depthWrite: false | `blendMode: 'add' \| 'normal'`                                      | Depth writes are already off.                                                                                                                                    |
+| renderOrder                                          | `container.renderOrder`                                             | A property, not an option. Takes whole numbers from -1000000 to 1000000. Higher draws later; containers with the same order sort back to front by node position. |
+| colours through colorspace_fragment                  | hex numbers                                                         | Drawn as authored under `toneMapping: 'none'`.                                                                                                                   |
+| frustumCulled = false                                | not needed                                                          |                                                                                                                                                                  |
 
 `ParticleSystem3D` emits and simulates for you, but has no live-particle count and a two-stop colour ramp; a CPU simulation with a longer ramp stays on `ParticleContainer3D`.
 
@@ -200,14 +201,13 @@ All take one options object.
 
 - Euler orders other than XYZ, quaternion to Euler: compose from `setFromAxisAngle` and keep your own angles.
 - userData: a `WeakMap`.
-- `layers`, renderOrder: `visible`, a second `View3D`, `mesh.enablePass` / `disablePass(name)`; transparent meshes sort by distance.
+- `layers`: `visible`, a second `View3D`, `mesh.enablePass` / `disablePass(name)`.
 - matrixAutoUpdate = false, `applyMatrix4`: decompose into position, quaternion and scale.
 - toNonIndexed, mergeVertices, geometry transforms: do it in JS before constructing.
 - Circle, Ring, Lathe, Tube, Extrude, Shape, other polyhedra, EdgesGeometry, WireframeGeometry: a custom `Geometry3D`.
 - Sized points: particles, `Sprite3D`.
 - getMatrixAt: keep your own matrices.
 - `LOD`: swap `mesh.geometry` by camera distance ([instancing](../instancing.md#level-of-detail)).
-- Every hit from a ray, or a ray from any origin into the scene: `Ray` maths against your own shapes.
 - Attaching to a bone, `skeleton.pose()`, `SkeletonHelper`: none public.
 - `warp`, syncWith, LoopPingPong, `repetitions`, additive clips, a mixer-wide `timeScale`: weight ramps and `onLoop` counts.
 - Colour, boolean and string keyframe tracks: `NumberTrack` on numeric properties only.

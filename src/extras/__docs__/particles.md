@@ -114,7 +114,7 @@ With {@link ParticleContainer3DOptions#space | space: 'local'}, particles move, 
 
 ## Draw order
 
-The particles in one system draw in slot order, not sorted by distance. With a {@link ParticleContainer3DOptions#blendMode | blendMode} of `'normal'`, a far particle drawn later covers a near one. `'add'`, `'screen'` and `'multiply'` look the same in any order. For hard-edged particles such as leaves, {@link ParticleContainer3DOptions#alphaMode | alphaMode: 'mask'} cuts each one out along its texture's edge, so the nearer particle covers the farther one. When the view sorts a system against other blended meshes, it treats the system as one object at the system's position, wherever its particles have gone.
+The particles in one system draw in slot order, not sorted by distance. With a {@link ParticleContainer3DOptions#blendMode | blendMode} of `'normal'`, a far particle drawn later covers a near one. `'add'`, `'screen'` and `'multiply'` look the same in any order. For hard-edged particles such as leaves, {@link ParticleContainer3DOptions#alphaMode | alphaMode: 'mask'} cuts each one out along its texture's edge, so the nearer particle covers the farther one. When the view sorts a system against other blended meshes, it treats the system as one object at the system's position, wherever its particles have gone. Set the system's {@link Mesh3D#renderOrder | renderOrder} higher to draw it after other blended meshes at any distance.
 
 ## Driving particles yourself
 

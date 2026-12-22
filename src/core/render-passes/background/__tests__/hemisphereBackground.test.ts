@@ -155,6 +155,19 @@ for (const preference of ['webgl', 'webgpu'] as const) {
       });
     });
 
+    it("moves the horizon with the camera's viewOffset", async () => {
+      await withApp('view-offset', (app) => {
+        const view3d = backgroundView(app, { skyColor: 0x0000ff, groundColor: 0xff0000 });
+
+        look(view3d, HORIZON);
+        view3d.camera.viewOffset.y = 0.25;
+        app.render();
+
+        const quarterBelowCentre = readCanvasPixels(app.canvas, SIZE / 2, SIZE / 2 + SIZE / 4, 1, 1);
+        expectRgb(Array.from(quarterBelowCentre.subarray(0, 3)), HORIZON_BLEND);
+      });
+    });
+
     it('puts the sky along its up axis', async () => {
       await withApp('up', (app) => {
         const view3d = backgroundView(app, { skyColor: 0x0000ff, groundColor: 0xff0000, up: DOWN });
