@@ -61,7 +61,7 @@ import type { Shader } from 'pixi.js';
 let gridShader: Shader | null = null;
 
 function drawGrid(options: PipeDrawOptions, session: RenderSession): void {
-  gridShader ??= session.renderer.material3d.compileViewShader([gridBit], gridTemplate);
+  gridShader ??= session.renderer.material3d.compileViewShader([gridBit], gridTemplate, session.view3d);
   gridShader.groups[0] = session.globalBindGroup;
   gridShader.groups[1] = options.cameraData.bindGroup;
   gridShader.groups[2] = gridBindGroup;

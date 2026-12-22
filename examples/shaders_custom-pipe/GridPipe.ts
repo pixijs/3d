@@ -84,7 +84,11 @@ export class GridPipe implements DrawPipe {
   public draw(options: PipeDrawOptions, session: RenderSession): void {
     if (!this.enabled || options.passBit !== RenderPassBit.OPAQUE) return;
 
-    const shader = (this._shader ??= session.renderer.material3d.compileViewShader([gridBit], gridTemplate));
+    const shader = (this._shader ??= session.renderer.material3d.compileViewShader(
+      [gridBit],
+      gridTemplate,
+      session.view3d,
+    ));
 
     // The first two groups are the engine's: the view's values, then this pass's camera. The third is the grid's.
     shader.groups[0] = session.globalBindGroup;

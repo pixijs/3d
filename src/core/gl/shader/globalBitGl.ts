@@ -33,9 +33,9 @@ export const globalBitGl: ShaderBit = {
       uHemisphereSky: 'vec3<f32>',
       uHemisphereGround: 'vec3<f32>',
       uHemisphereUp: 'vec3<f32>',
-      uEnvironmentMaxMipLevel: 'f32',
       uLightData: `array<vec4<f32>, ${MAX_LIGHTS * 4}>`,
       uShadowData: `array<vec4<f32>, ${MAX_SHADOW_SLOTS * 6}>`,
+      uEnvironmentMaxMipLevel: 'f32',
 
       uEnvironmentTexture: 'texture_cube<f32>',
       uBrdfLutTexture: 'texture_2d<f32>',
@@ -71,12 +71,10 @@ type UniformsGl = ReturnType<typeof createUniformsGl>;
 export function getGlobalGlData(view3d: View3D, renderer: WebGLRenderer): View3DGlobalData<UniformsGl> {
   let data = view3d._gpuData[renderer.uid] as View3DGlobalData<UniformsGl> | undefined;
   if (!data) {
-    const globalUniformGroupGl = createGlobalUniformGroup(
-      view3d._lightDataList.data,
-      view3d._shadowDataList.data,
-      createUniformsGl(),
-      globalUniformData(view3d._globalUniformTypes, view3d.globalUniforms),
-    );
+    const globalUniformGroupGl = createGlobalUniformGroup(view3d._lightDataList.data, view3d._shadowDataList.data, {
+      ...createUniformsGl(),
+      ...globalUniformData(view3d._globalUniformTypes, view3d.globalUniforms),
+    });
     const group = new BindGroup({
       global: globalUniformGroupGl,
       uEnvironmentTexture: CUBETEXTURE_EMPTY.source,

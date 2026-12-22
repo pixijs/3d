@@ -77,7 +77,6 @@ export function getGlobalGpuData(view3d: View3D, renderer: WebGPURenderer): View
     const globalUniformGroup = createGlobalUniformGroup(
       view3d._lightDataList.data,
       view3d._shadowDataList.data,
-      undefined,
       globalUniformData(view3d._globalUniformTypes, view3d.globalUniforms),
     );
 

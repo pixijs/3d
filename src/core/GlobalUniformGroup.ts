@@ -12,27 +12,21 @@ import type { GlobalUniforms } from './shader/globalUniforms';
  * shadows upload only when each pipe's `_updateGlobalUniforms` calls `update()`, every frame.
  * @param lightData - `LightDataList.data`, held as `uLightData`, so packing a light writes the uniform.
  * @param shadowData - `ShadowDataList.data`, held as `uShadowData`.
- * @param extra - A backend's own uniforms, laid out before the light data.
- * @param viewUniforms - `View3D.globalUniforms`, laid out last, the order `createGlobalUniformsBit` declares them in.
+ * @param extra - Everything after the shared uniforms, in bit order: a backend's own, then `View3D.globalUniforms`.
  * @internal
  */
 export function createGlobalUniformGroup<TExtra extends Record<string, UniformData> = Record<never, UniformData>>(
   lightData: Float32Array,
   shadowData: Float32Array,
   extra?: TExtra,
-  viewUniforms?: Record<string, UniformData>,
 ) {
   return new UniformGroup(
-    { ...engineGlobalUniforms(lightData, shadowData, extra), ...(viewUniforms as Record<never, UniformData>) },
+    { ...engineGlobalUniforms(lightData, shadowData), ...(extra as TExtra) },
     { isStatic: true, ubo: true },
   );
 }
 
-function engineGlobalUniforms<TExtra extends Record<string, UniformData>>(
-  lightData: Float32Array,
-  shadowData: Float32Array,
-  extra?: TExtra,
-) {
+function engineGlobalUniforms(lightData: Float32Array, shadowData: Float32Array) {
   return {
     uGlobalLightParams: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
     uTime: { value: 0, type: 'f32' },
@@ -43,7 +37,6 @@ function engineGlobalUniforms<TExtra extends Record<string, UniformData>>(
     uHemisphereSky: { value: new Float32Array([0, 0, 0]), type: 'vec3<f32>' },
     uHemisphereGround: { value: new Float32Array([0, 0, 0]), type: 'vec3<f32>' },
     uHemisphereUp: { value: new Float32Array([0, 1, 0]), type: 'vec3<f32>' },
-    ...(extra as TExtra),
     uLightData: { value: lightData, type: 'vec4<f32>', size: MAX_LIGHTS * 4 },
     uShadowData: { value: shadowData, type: 'vec4<f32>', size: MAX_SHADOW_SLOTS * 6 },
   } satisfies Record<string, UniformData>;

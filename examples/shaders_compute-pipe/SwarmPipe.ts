@@ -158,7 +158,11 @@ export class SwarmPipe implements DrawPipe {
   public draw(options: PipeDrawOptions, session: RenderSession): void {
     if (options.passBit !== RenderPassBit.OPAQUE) return;
 
-    const shader = (this._shader ??= session.renderer.material3d.compileViewShader([swarmBit], swarmTemplate));
+    const shader = (this._shader ??= session.renderer.material3d.compileViewShader(
+      [swarmBit],
+      swarmTemplate,
+      session.view3d,
+    ));
 
     shader.groups[0] = session.globalBindGroup;
     shader.groups[1] = options.cameraData.bindGroup;

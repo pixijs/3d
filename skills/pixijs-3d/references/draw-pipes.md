@@ -145,7 +145,7 @@ class GridPipe implements DrawPipe {
   public draw(options: PipeDrawOptions, session: RenderSession): void {
     if (options.passBit !== RenderPassBit.OPAQUE) return; // every colour pass calls draw
 
-    this._shader ??= session.renderer.material3d.compileViewShader([gridBit], gridTemplate);
+    this._shader ??= session.renderer.material3d.compileViewShader([gridBit], gridTemplate, session.view3d);
     this._shader.groups[0] = session.globalBindGroup;
     this._shader.groups[1] = options.cameraData.bindGroup; // this pass's camera
     this._shader.groups[2] = this._bindGroup;
