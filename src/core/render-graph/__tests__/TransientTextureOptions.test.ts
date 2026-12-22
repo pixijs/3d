@@ -141,11 +141,11 @@ describe('antialias left out matches the textures a pass draws it with, settled 
     );
 
     expect(() => g.compile()).toThrow(
-      /pass "outline" attaches 'mask' and 'sceneDepth' with different sample counts.* Give 'mask' and 'sceneDepth' the same `antialias`, or leave it out of one/,
+      /'sceneDepth' is created with `antialias: true` and 'mask' with `antialias: false`.* Give both the same `antialias`, or leave it out of one/,
     );
   });
 
-  it('throws when two passes draw one texture beside textures that disagree, naming both passes', () => {
+  it('throws when two passes draw one texture beside textures that disagree, naming the two that clash', () => {
     const g = msaaScene();
     const mask = g.createColor({ label: 'mask' });
     const lowDepth = g.createDepth({ antialias: false, label: 'lowDepth' });
@@ -163,7 +163,7 @@ describe('antialias left out matches the textures a pass draws it with, settled 
     );
 
     expect(() => g.compile()).toThrow(
-      /pass "lowRes" attaches 'mask' and 'lowDepth'.* 'mask' is multisampled to match 'sceneDepth' in pass "outline".* draw pass "lowRes" into a texture of its own in place of 'mask'/,
+      /'sceneDepth' is created with `antialias: true` and 'lowDepth' with `antialias: false`.* through a texture two passes share/,
     );
   });
 });

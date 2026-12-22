@@ -778,85 +778,45 @@ export class RenderGraph {
    */
   private _settleAntialias(): void {
     const resources = this._resources;
-    const settled: (boolean | null)[] = [];
-    const settledIn: (AddedPass | null)[] = [];
-    const settledFrom: number[] = [];
-    for (let id = 0; id < resources.length; id++) {
+    const group = resources.map((_, id) => id);
+    const find = (id: number): number => (group[id] === id ? id : (group[id] = find(group[id])));
+    const settles = (id: number) => {
       const entry = resources[id];
-      settled.push(entry.kind === 'transient' && entry.descriptor !== null ? entry.antialias : null);
-      settledIn.push(null);
-      settledFrom.push(-1);
+      return entry.kind === 'transient' && entry.descriptor !== null ? entry : null;
+    };
+
+    for (const ap of this._passes) {
+      const ids = ap.colorHandles.map((handle) => handle._id);
+      if (ap.depthHandle !== null) ids.push(ap.depthHandle._id);
+      const drawn = ids.filter(settles);
+      for (let i = 1; i < drawn.length; i++) group[find(drawn[i])] = find(drawn[0]);
     }
 
-    const attached: number[] = [];
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (let i = 0; i < this._passes.length; i++) {
-        const ap = this._passes[i];
-        attached.length = 0;
-        for (let j = 0; j < ap.colorHandles.length; j++) attached.push(ap.colorHandles[j]._id);
-        if (ap.depthHandle !== null) attached.push(ap.depthHandle._id);
-
-        let known = -1;
-        for (let j = 0; j < attached.length; j++) {
-          const id = attached[j];
-          if (settled[id] === null) continue;
-          if (known === -1) known = id;
-          else if (settled[id] !== settled[known]) {
-            throw this._antialiasMismatch(ap, known, id, settled, settledIn, settledFrom);
-          }
-        }
-        if (known === -1) continue;
-
-        for (let j = 0; j < attached.length; j++) {
-          const id = attached[j];
-          const entry = resources[id];
-          if (settled[id] !== null || entry.kind !== 'transient' || entry.descriptor === null) continue;
-          settled[id] = settled[known];
-          settledIn[id] = ap;
-          settledFrom[id] = known;
-          changed = true;
-        }
+    const createdWith = new Map<number, number>();
+    for (let id = 0; id < resources.length; id++) {
+      const entry = settles(id);
+      if (!entry || entry.antialias === null) continue;
+      const other = createdWith.get(find(id));
+      if (other === undefined) createdWith.set(find(id), id);
+      else if (settles(other)!.antialias !== entry.antialias) {
+        const a = settles(other)!.descriptor!;
+        const b = entry.descriptor!;
+        throw new Error(
+          `RenderGraph.compile: '${a.label}' is created with \`antialias: ${!!a.antialias}\` and '${b.label}' with ` +
+            `\`antialias: ${!!b.antialias}\`, but passes draw them together, in one pass or through a texture two ` +
+            "passes share. A pass's attachments need one sample count, or it draws nothing. Give both the same " +
+            '`antialias`, or leave it out of one so the graph matches it to the other.',
+        );
       }
     }
 
     for (let id = 0; id < resources.length; id++) {
-      const entry = resources[id];
-      if (entry.kind !== 'transient' || entry.descriptor === null || entry.antialias !== null) continue;
-      if (settled[id]) entry.descriptor.antialias = true;
-      else delete entry.descriptor.antialias;
+      const entry = settles(id);
+      if (!entry || entry.antialias !== null) continue;
+      const from = createdWith.get(find(id));
+      if (from !== undefined && settles(from)!.antialias) entry.descriptor!.antialias = true;
+      else delete entry.descriptor!.antialias;
     }
-  }
-
-  private _antialiasMismatch(
-    ap: AddedPass,
-    a: number,
-    b: number,
-    settled: (boolean | null)[],
-    settledIn: (AddedPass | null)[],
-    settledFrom: number[],
-  ): Error {
-    const label = (id: number): string =>
-      `'${(this._resources[id] as Extract<ResourceEntry, { /** @internal */ kind: 'transient' }>).descriptor!.label}'`;
-    const root = (id: number): number => (settledIn[id] === null ? id : root(settledFrom[id]));
-    const why = (id: number): string => {
-      const samples = settled[id] ? 'multisampled' : 'single-sampled';
-      const pass = settledIn[id];
-      return pass
-        ? `${label(id)} is ${samples} to match ${label(settledFrom[id])} in pass "${pass.pass.name}"`
-        : `${label(id)} is ${samples} from its own \`antialias\``;
-    };
-    const matched = settledIn[a] !== null ? a : settledIn[b] !== null ? b : -1;
-    const fix =
-      matched === -1
-        ? `Give ${label(a)} and ${label(b)} the same \`antialias\`, or leave it out of one so the graph matches it to the other.`
-        : `Give ${label(root(a))} and ${label(root(b))} the same \`antialias\`, or draw pass "${ap.pass.name}" into ` +
-          `a texture of its own in place of ${label(matched)}.`;
-    return new Error(
-      `RenderGraph.compile: pass "${ap.pass.name}" attaches ${label(a)} and ${label(b)} with different sample ` +
-        `counts: ${why(a)}, and ${why(b)}. A pass's attachments need one sample count, or it draws nothing. ${fix}`,
-    );
   }
 
   /** @internal */
