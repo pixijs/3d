@@ -35,6 +35,11 @@ export class Mesh3DSlot implements Mesh3DData {
     this._batch = batch;
   }
 
+  /** A slot has no `renderable`, so `setVisibleAt` decides both */
+  public get _worldVisible(): number {
+    return this._worldDrawn;
+  }
+
   public get boundingSphere(): Sphere {
     const sphere = (this._boundingSphere ||= new Sphere());
     const store = this._batch.storeBuffer;

@@ -510,8 +510,8 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   /** @internal */
   public _worldTransformDirty = true;
 
-  /** @internal */
-  public _worldVisibleDirty = true;
+  /** `_worldDrawn` is stale; the transform pass refreshes `_worldVisible` under it too @internal */
+  public _worldDrawnDirty = true;
 
   /** @internal */
   public _localTransformDirty = false;
@@ -805,7 +805,7 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
     this.children.push(child);
 
     child._worldTransformDirty = true;
-    child._worldVisibleDirty = true;
+    child._worldDrawnDirty = true;
     child.didChange = true;
     child.parent = this;
 
@@ -1019,7 +1019,7 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
     if (sameParent) return child;
 
     child._worldTransformDirty = true;
-    child._worldVisibleDirty = true;
+    child._worldDrawnDirty = true;
     child.didChange = true;
     child.parent = this;
 
@@ -1706,7 +1706,7 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
     const num = value ? 1 : 0;
     if (this._visible === num) return;
     this._visible = num;
-    this._worldVisibleDirty = true;
+    this._worldDrawnDirty = true;
 
     if (!this.didChange) {
       this.didChange = true;
@@ -1750,7 +1750,7 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
     const num = value ? 1 : 0;
     if (this._renderable === num) return;
     this._renderable = num;
-    this._worldVisibleDirty = true;
+    this._worldDrawnDirty = true;
 
     if (!this.didChange) {
       this.didChange = true;
@@ -1808,8 +1808,8 @@ export class Container3D extends EventEmitter<Container3DEvents & AnyEvent> {
   /** Called by the transform pass right after {@link Container3D.worldTransform} is recomputed @internal */
   public _storeWorldTransform(): void {}
 
-  /** Called by the transform pass right after {@link Container3D.worldVisible} is recomputed @internal */
-  public _storeWorldVisible(): void {}
+  /** Called by the transform pass right after `_worldDrawn` is recomputed @internal */
+  public _storeWorldDrawn(): void {}
 
   /**
    * Destroys this container: it removes its children, leaves its parent and its view, emits

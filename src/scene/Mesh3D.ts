@@ -759,7 +759,7 @@ export class Mesh3D extends Container3D implements Mesh3DData {
   }
 
   /** @internal */
-  public override _storeWorldVisible(): void {
+  public override _storeWorldDrawn(): void {
     const batch = this._sceneBatch;
     if (!batch || this._worldDrawn === this._lastWorldDrawn) return;
     this._lastWorldDrawn = this._worldDrawn;

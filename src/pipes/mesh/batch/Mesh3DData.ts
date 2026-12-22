@@ -126,6 +126,9 @@ export interface Mesh3DData {
   /** How the item turns to face the camera; never `undefined`, so every implementation keeps one hidden class */
   billboardMode: BillboardMode;
 
+  /** Whether the item is visible, as 0 or 1, whatever {@link Container3D#renderable} says */
+  readonly _worldVisible: number;
+
   /**
    * Whether the item draws, as 0 or 1: a scene mesh's world visibility and {@link Container3D#renderable}, a slot's
    * `setVisibleAt`; a hidden item stays in its draw lists

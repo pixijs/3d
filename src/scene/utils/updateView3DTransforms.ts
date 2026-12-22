@@ -57,7 +57,7 @@ export function updateTransformAndChildren3D(
   parent: Container3D,
   updateTick: number,
   transformDirty: boolean,
-  visibleDirty: boolean,
+  drawnDirty: boolean,
 ) {
   if (updateTick === container._updateTick) return;
   container._updateTick = updateTick;
@@ -65,12 +65,12 @@ export function updateTransformAndChildren3D(
   container.didChange = false;
 
   transformDirty ||= container._worldTransformDirty;
-  visibleDirty ||= container._worldVisibleDirty;
+  drawnDirty ||= container._worldDrawnDirty;
 
-  if (visibleDirty) {
+  if (drawnDirty) {
     container._worldVisible = parent._worldVisible * container._visible;
     container._worldDrawn = parent._worldDrawn * container._visible * container._renderable;
-    container._storeWorldVisible();
+    container._storeWorldDrawn();
   }
 
   if (container._worldVisible && transformDirty) {
@@ -92,13 +92,13 @@ export function updateTransformAndChildren3D(
     container._storeWorldTransform();
   }
 
-  container._worldVisibleDirty = false;
+  container._worldDrawnDirty = false;
   container._worldTransformDirty = container._worldVisible ? false : transformDirty;
 
   const children = container.children;
   const length = children.length;
 
   for (let i = 0; i < length; i++) {
-    updateTransformAndChildren3D(children[i], container, updateTick, transformDirty, visibleDirty);
+    updateTransformAndChildren3D(children[i], container, updateTick, transformDirty, drawnDirty);
   }
 }

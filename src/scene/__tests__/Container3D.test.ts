@@ -12,7 +12,7 @@ const fakeView3D = () => {
 
 const resetDirty = (c: Container3D) => {
   c._worldTransformDirty = false;
-  c._worldVisibleDirty = false;
+  c._worldDrawnDirty = false;
   c._localTransformDirty = false;
   c.didChange = false;
 };
@@ -32,7 +32,7 @@ describe('Container3D visibility', () => {
     expect(seen).toEqual([false, true]);
   });
 
-  it('addChild sets both _worldTransformDirty and _worldVisibleDirty on the child', () => {
+  it('addChild sets both _worldTransformDirty and _worldDrawnDirty on the child', () => {
     const parent = new Container3D();
     const child = new Container3D();
     resetDirty(child);
@@ -40,7 +40,7 @@ describe('Container3D visibility', () => {
     parent.addChild(child);
 
     expect(child._worldTransformDirty).toBe(true);
-    expect(child._worldVisibleDirty).toBe(true);
+    expect(child._worldDrawnDirty).toBe(true);
     expect(child.didChange).toBe(true);
   });
 });

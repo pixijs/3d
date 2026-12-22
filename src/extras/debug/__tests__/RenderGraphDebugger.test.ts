@@ -175,6 +175,18 @@ describe('RenderGraphDebugger', () => {
     expect(snapshot.summary.drawnInstanceCount).toBe(1);
   });
 
+  it('reports a mesh that is visible but not renderable as visible and not drawn', () => {
+    const fixture = makeFixture();
+    (fixture.meshes[1] as { _worldDrawn: number })._worldDrawn = 0;
+
+    const snapshot = new RenderGraphDebugger({ view: fixture.view }).capture()!;
+
+    expect(snapshot.meshes.map(({ visible, drawn }) => ({ visible, drawn }))).toEqual([
+      { visible: true, drawn: true },
+      { visible: true, drawn: false },
+    ]);
+  });
+
   it('excludes non-scene pass state from workload totals', () => {
     const fixture = makeFixture();
     delete (fixture.pass as unknown as { _drawOptions?: unknown })._drawOptions;
@@ -508,6 +520,7 @@ function makeMesh(id: number, geometry: Mesh3DData['geometry'], material: Mesh3D
     _storeIndex: id - 1,
     geometry,
     material,
+    _worldVisible: 1,
     _worldDrawn: 1,
     boundingSphere: { center: { x: 0, y: 0, z: 0 }, radius: 0.5 },
     _passCache: {
