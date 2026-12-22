@@ -140,7 +140,9 @@ const usage = {
   get shadowMaps(): number {
     let count = 0;
 
-    for (const light of view3d.lights) if (light.visible && light.canCastShadow) count++;
+    for (const light of view3d.lights) {
+      if (light.visible && light.castShadow && light.canCastShadow) count++;
+    }
 
     return count;
   },

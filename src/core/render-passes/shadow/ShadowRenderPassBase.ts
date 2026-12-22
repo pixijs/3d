@@ -263,7 +263,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
     const lights = session.lights;
 
     for (let i = 0; i < lights.length; i++) {
-      if (lights[i].canCastShadow) return this._hasCasters(session.view3d);
+      if (lights[i].castShadow && lights[i].canCastShadow) return this._hasCasters(session.view3d);
     }
 
     return false;
@@ -373,7 +373,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
    * skips keeps its matrices, and re-renders only when the map was discarded since
    */
   public updateLightShadowData(light: Light, view3d: View3D): void {
-    if (!light.canCastShadow) return;
+    if (!light.castShadow || !light.canCastShadow) return;
 
     const camera = view3d.camera;
     const shadowData = this.getShadowGPUData(light);
@@ -561,7 +561,7 @@ export abstract class ShadowRenderPassBase<P extends View3DPipe = View3DPipe> ex
    * when it can't cast, nothing casts, or the budget is full
    */
   private _claimShadowSlots(light: Light, view3d: View3D, claimed: number): number {
-    const castsShadow = light.canCastShadow && this._hasCasters(view3d);
+    const castsShadow = light.castShadow && light.canCastShadow && this._hasCasters(view3d);
     const cascadeCount = cascadeCountFor(light);
 
     if (castsShadow && claimed + cascadeCount <= MAX_SHADOW_SLOTS) {
