@@ -2,6 +2,8 @@ import { stubGlobalTextureBindings } from '@test-utils';
 import type { BindableTexture } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
+import type { GraphRenderPass } from '~/core/render-graph/GraphRenderPass';
+import type { PassBuilder } from '~/core/render-graph/PassBuilder';
 import { RenderGraph } from '~/core/render-graph/RenderGraph';
 import type { RenderGraphOptions } from '~/core/render-graph/RenderGraph';
 import type { ResourceDescriptor, ResourceHandle } from '~/core/render-graph/ResourceHandle';
@@ -33,6 +35,12 @@ function describeOf(graph: RenderGraph, handle: ResourceHandle): ResourceDescrip
   if (entry.kind !== 'transient') throw new Error('expected a transient');
   return entry.describe(SESSION);
 }
+
+const pass = (name: string, setup: (b: PassBuilder) => void): GraphRenderPass => ({
+  name,
+  setup,
+  render() {},
+});
 
 const sizeOf = (graph: RenderGraph, handle: ResourceHandle): [number, number] => {
   const d = describeOf(graph, handle);
@@ -95,5 +103,67 @@ describe("resolution: 'inherit' follows RenderGraph.resolution", () => {
 
     // @ts-expect-error the scene pair is sized at RenderGraph.resolution, unscaled
     makeGraph({ sceneColor: { resolutionScale: 0.5 }, sceneDepth: {} });
+  });
+});
+
+describe('antialias left out matches the textures a pass draws it with, settled at compile', () => {
+  const msaaScene = (): RenderGraph =>
+    makeGraph({
+      sceneColor: { antialias: true, label: 'sceneColor' },
+      sceneDepth: { antialias: true, label: 'sceneDepth' },
+    });
+
+  it('a colour drawn beside the multisampled scene depth is multisampled, and one drawn alone is not', () => {
+    const g = msaaScene();
+    const mask = g.createColor({ label: 'mask' });
+    const blur = g.createColor({ label: 'blur' });
+    g.addPass(
+      pass('outline', (b) => {
+        b.writeColor(mask);
+        b.writeDepth(g.sceneDepth);
+      }),
+    );
+    g.addPass(pass('blur', (b) => b.writeColor(blur)));
+    g.compile();
+
+    expect(describeOf(g, mask).antialias).toBe(true);
+    expect(describeOf(g, blur).antialias, 'nothing it is drawn with sets antialias').toBeUndefined();
+  });
+
+  it('throws when a pass draws textures whose own antialias differ, naming both and the fix', () => {
+    const g = msaaScene();
+    const mask = g.createColor({ antialias: false, label: 'mask' });
+    g.addPass(
+      pass('outline', (b) => {
+        b.writeColor(mask);
+        b.writeDepth(g.sceneDepth);
+      }),
+    );
+
+    expect(() => g.compile()).toThrow(
+      /'sceneDepth' is created with `antialias: true` and 'mask' with `antialias: false`.* Give both the same `antialias`, or leave it out of one/,
+    );
+  });
+
+  it('throws when two passes draw one texture beside textures that disagree, naming the two that clash', () => {
+    const g = msaaScene();
+    const mask = g.createColor({ label: 'mask' });
+    const lowDepth = g.createDepth({ antialias: false, label: 'lowDepth' });
+    g.addPass(
+      pass('outline', (b) => {
+        b.writeColor(mask);
+        b.writeDepth(g.sceneDepth);
+      }),
+    );
+    g.addPass(
+      pass('lowRes', (b) => {
+        b.writeColor(mask);
+        b.writeDepth(lowDepth);
+      }),
+    );
+
+    expect(() => g.compile()).toThrow(
+      /'sceneDepth' is created with `antialias: true` and 'lowDepth' with `antialias: false`.* through a texture two passes share/,
+    );
   });
 });

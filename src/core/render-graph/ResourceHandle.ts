@@ -107,7 +107,8 @@ export interface TransientTextureOptions {
    * triangle with no edges to smooth, and the samples take four times the texture's memory. Passes
    * sample it like any other texture, since the graph resolves it after it's written, but each
    * sampled depth costs a copy into a single-sample texture every frame.
-   * @default false
+   * @default matches the graph textures a pass draws it with, such as {@link RenderGraph#sceneDepth};
+   *   `false` when no pass draws it beside one created with `antialias`
    */
   antialias?: boolean;
   /**

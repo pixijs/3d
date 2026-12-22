@@ -18,13 +18,14 @@ Where each cross-file contract starts. Read on from the entry point a line names
 - **Render graph.**
   - `createDefaultGraph3D` (`src/scene/utils/`) declares the default passes in run order, and `RenderGraph` compiles and runs them.
   - A pass whose work leaves the graph, such as a readback, calls `PassBuilder.sideEffect`, or the graph drops it.
+  - A pass's attachments share one sample count. `RenderGraph._settleAntialias`, run by `compile`, gives each transient created without `antialias` the value of the transients it's attached with, across passes, and throws when two disagree. Imported textures and a camera's target, whose sample count follows its render texture, take no part.
   - A pass that binds a graph texture itself, such as raw WebGPU compute, gets it in `render` from `RenderGraph.getTexture`, which throws by name outside the texture's lifetime.
   - Every transient takes the front-face winding of the view's default target. `RenderGraph.execute` records that target's front-face inversion as `RenderSession.defaultFrontFaceInverted`, and `FullscreenPass` compares its bound target with it to flip V, so a copy lands upright in a texture the app imported.
   - `View3DGCRegistry` relays pixi's `TexturePool` `evict` event to each view's graph, which puts the placeholders back in every transient binding it made. `RenderGraph.destroy` does the same before it destroys its passes.
 - **Scene resolution.**
   - `View3D._ensureInitialized` requests composite mode while the scene's resolution differs from the target's. When the request changes, it rebuilds the graph, except when the graph already composites and the new request is composite mode.
   - It sets `RenderGraph.resolution` every frame: the scene's resolution when the graph composites, otherwise the target's. Every graph texture whose `resolution` is `'inherit'` (the scene pair, the opaque copies, the scene outputs, effect textures) follows it, so a scene pass's attachments stay one size and only the last draw onto the screen works at the view's full size.
-  - A texture's `resolutionScale` multiplies its resolution, inherited or a number, in `RenderGraph._describe`, so an effect texture can stay a fraction of the scene. `RenderGraphOptions.sceneColor` and `sceneDepth` can't take one, since `RenderGraph.sceneViewport` sizes the scene unscaled and `prepareCamera` relies on that.
+  - A texture's `resolutionScale` multiplies its resolution, inherited or a number, in `RenderGraph._createFromOptions`, so an effect texture can stay a fraction of the scene. `RenderGraphOptions.sceneColor` and `sceneDepth` can't take one, since `RenderGraph.sceneViewport` sizes the scene unscaled and `prepareCamera` relies on that.
   - For a camera that draws into the view, `prepareCamera` takes `uViewportUVScale` from `RenderGraph.sceneViewport`, and `cameraFrameToPhysicalViewport` places insets at the scene's resolution, not the screen's.
   - The last draw onto the screen in a composite view, the `OutputPass` or the last effect's, is a `FullscreenPass`, whose input clamp (`RenderGraph._inputClamp`) keeps the stretched draw half a texel inside the scene.
 - **Tone curve.**

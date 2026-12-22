@@ -111,6 +111,10 @@ type ResourceEntry =
       kind: 'transient';
       type: ResourceKind;
       describe: (session: RenderSession) => ResourceDescriptor;
+      /** What `describe` refills, where `compile` settles `antialias`; `null` when `describe` sets its own, as a camera's target does */
+      descriptor: ResourceDescriptor | null;
+      /** `antialias` as created; `null` when left out, so `compile` matches it to the pass's other attachments */
+      antialias: boolean | null;
       /** `null` outside the passes that use it this frame */
       texture: Texture | null;
       cachedTexture: Texture | null;
@@ -413,7 +417,7 @@ export class RenderGraph {
    */
   public createColor(options: TransientTextureOptions = {}): ColorHandle {
     const format = options.format ?? this._sceneColorOptions?.format;
-    return this._createTransient('color', this._describe('color', { ...options, format })) as ColorHandle;
+    return this._createFromOptions('color', { ...options, format }) as ColorHandle;
   }
 
   /**
@@ -422,7 +426,7 @@ export class RenderGraph {
    * @returns The handle for the transient depth resource.
    */
   public createDepth(options: TransientTextureOptions = {}): DepthHandle {
-    return this._createTransient('depth', this._describe('depth', options)) as DepthHandle;
+    return this._createFromOptions('depth', options) as DepthHandle;
   }
 
   /** @internal */
@@ -575,8 +579,8 @@ export class RenderGraph {
     return out;
   }
 
-  /** The returned function refills one descriptor per call, which is safe because the pool only reads it */
-  private _describe(type: ResourceKind, options: TransientTextureOptions): (s: RenderSession) => ResourceDescriptor {
+  /** `describe` refills one descriptor per call, which is safe because the pool only reads it */
+  private _createFromOptions(type: ResourceKind, options: TransientTextureOptions): ResourceHandle {
     const depth = type === 'depth';
     const scaleMode = options.scaleMode ?? (depth ? 'nearest' : undefined);
     const resolutionScale = options.resolutionScale ?? 1;
@@ -589,13 +593,14 @@ export class RenderGraph {
     };
     if (scaleMode) descriptor.scaleMode = scaleMode;
     if (options.antialias) descriptor.antialias = true;
-    return (s: RenderSession) => {
+    const describe = (s: RenderSession): ResourceDescriptor => {
       const resolution = typeof options.resolution === 'number' ? options.resolution : this.resolution;
       this._contentSize(options, resolution * resolutionScale, s, descriptor);
       descriptor.format =
         options.format ?? (depth ? DEPTH_FORMAT : (s.defaultTarget.colorTexture.source.format ?? 'bgra8unorm'));
       return descriptor;
     };
+    return this._createTransient(type, describe, descriptor, options.antialias ?? null);
   }
 
   /**
@@ -642,7 +647,8 @@ export class RenderGraph {
    *
    * It can run again, and starts afresh each time. It throws when a pass both writes and reads one
    * texture, or samples, through a global binding, a texture {@link PassBuilder#sample} says needs
-   * the pass's own bind group.
+   * the pass's own bind group. It also throws when a pass draws into textures whose `antialias`
+   * differ; see {@link TransientTextureOptions#antialias}.
    */
   public compile(): void {
     this._limitsChecked = false;
@@ -747,6 +753,8 @@ export class RenderGraph {
       ap.attachments = attachments;
     }
 
+    this._settleAntialias();
+
     const globalGroup = this.globalTextureBindings.opaqueDepth.group;
     for (let i = 0; i < this._passes.length; i++) {
       const ap = this._passes[i];
@@ -761,6 +769,53 @@ export class RenderGraph {
           );
         }
       }
+    }
+  }
+
+  /**
+   * Attachments of one target must share a sample count; imported textures and a camera's target, whose
+   * `describe` follows its render texture, neither take nor give one
+   */
+  private _settleAntialias(): void {
+    const resources = this._resources;
+    const group = resources.map((_, id) => id);
+    const find = (id: number): number => (group[id] === id ? id : (group[id] = find(group[id])));
+    const settles = (id: number) => {
+      const entry = resources[id];
+      return entry.kind === 'transient' && entry.descriptor !== null ? entry : null;
+    };
+
+    for (const ap of this._passes) {
+      const ids = ap.colorHandles.map((handle) => handle._id);
+      if (ap.depthHandle !== null) ids.push(ap.depthHandle._id);
+      const drawn = ids.filter(settles);
+      for (let i = 1; i < drawn.length; i++) group[find(drawn[i])] = find(drawn[0]);
+    }
+
+    const createdWith = new Map<number, number>();
+    for (let id = 0; id < resources.length; id++) {
+      const entry = settles(id);
+      if (!entry || entry.antialias === null) continue;
+      const other = createdWith.get(find(id));
+      if (other === undefined) createdWith.set(find(id), id);
+      else if (settles(other)!.antialias !== entry.antialias) {
+        const a = settles(other)!.descriptor!;
+        const b = entry.descriptor!;
+        throw new Error(
+          `RenderGraph.compile: '${a.label}' is created with \`antialias: ${!!a.antialias}\` and '${b.label}' with ` +
+            `\`antialias: ${!!b.antialias}\`, but passes draw them together, in one pass or through a texture two ` +
+            "passes share. A pass's attachments need one sample count, or it draws nothing. Give both the same " +
+            '`antialias`, or leave it out of one so the graph matches it to the other.',
+        );
+      }
+    }
+
+    for (let id = 0; id < resources.length; id++) {
+      const entry = settles(id);
+      if (!entry || entry.antialias !== null) continue;
+      const from = createdWith.get(find(id));
+      if (from !== undefined && settles(from)!.antialias) entry.descriptor!.antialias = true;
+      else delete entry.descriptor!.antialias;
     }
   }
 
@@ -1312,12 +1367,19 @@ export class RenderGraph {
     _depthResolveSource.target = null!;
   }
 
-  private _createTransient(type: ResourceKind, describe: (s: RenderSession) => ResourceDescriptor): ResourceHandle {
+  private _createTransient(
+    type: ResourceKind,
+    describe: (s: RenderSession) => ResourceDescriptor,
+    descriptor: ResourceDescriptor | null = null,
+    antialias: boolean | null = null,
+  ): ResourceHandle {
     const id = this._resources.length;
     this._resources.push({
       kind: 'transient',
       type,
       describe,
+      descriptor,
+      antialias,
       texture: null,
       cachedTexture: null,
       cachedDepthView: null,
