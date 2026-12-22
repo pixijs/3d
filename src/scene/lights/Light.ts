@@ -438,17 +438,17 @@ export abstract class Light extends Container3D {
   public castShadow = false;
 
   /**
-   * Whether this light casts shadows: {@link Light.castShadow | castShadow} is on and its kind
-   * can cast
+   * Whether this kind of light can cast shadows: `true` for directional and spot lights, `false`
+   * for point and ambient lights
    *
-   * Point and ambient lights never do, whatever `castShadow` says.
+   * It doesn't say whether the light casts one now, which also takes {@link Light.castShadow | castShadow}.
    * @example
    * ```ts
-   * const shadowCasters = view.lights.filter((light: Light) => light.canCastShadow);
+   * shadowToggle.visible = selectedLight.canCastShadow;
    * ```
    */
   get canCastShadow(): boolean {
-    return this.castShadow;
+    return true;
   }
 
   /**

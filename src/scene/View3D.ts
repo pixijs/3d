@@ -1561,7 +1561,7 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
 
       packedLightCount++;
 
-      if (!light.canCastShadow) continue;
+      if (!light.castShadow || !light.canCastShadow) continue;
 
       this._hasShadows = true;
       this._notifyShaderSettingsChanged();

@@ -20,7 +20,7 @@ share.
 - `AmbientLight`: the same light on every surface, whatever way it faces, for almost nothing.
 - `Light` `color`, `intensity` and `visible`, shared by all four: `color` reads as a pixi `Color`, which
   `setValue` changes in place, and takes any colour on assignment; the view skips a hidden light, so it costs nothing.
-- `View3D` `lights`, read with each light's `type` and `canCastShadow` to count the lights in use against
+- `View3D` `lights`, read with each light's `type`, `castShadow` and `canCastShadow` to count the lights in use against
   `MAX_LIGHTS` (32) and the shadow maps drawn. `view3d.environment = null` leaves out the stage's hemisphere fill.
 - `Mesh3D`, `Container3D` and `PointData3D`: the white clay under each light.
 - `Quaternion` and `Vector3`: the visuals turn the spot's cone outline to the camera and find the logo's shadow.
