@@ -5,6 +5,7 @@ import type { CameraData } from '../../core/CameraData';
 import { Matrix4 } from '../../math/matrix/Matrix4';
 import { Frustum } from '../../math/misc/Frustum';
 import type { Plane } from '../../math/shapes/Plane';
+import { shiftProjection } from '../../math/utils/shiftProjection';
 import type { Destroy3DOptions } from '../../utils/Destroy3DOptions';
 import { Container3D } from '../Container3D';
 import type { Container3DOptions } from '../Container3D';
@@ -374,6 +375,21 @@ export class Camera3D extends Container3D {
   public readonly viewport: Rectangle = new Rectangle(0, 0, 1, 1);
 
   /**
+   * Slides the camera's image without changing its perspective, by fractions of its
+   * {@link Camera3D#viewport | viewport} rect: `+x` right, `+y` down
+   *
+   * Drawing, shadows, post effects, culling, picking and {@link View3D#worldToScreen | worldToScreen}
+   * all follow it. A change counts as camera motion, so call
+   * {@link Camera3D#resetHistory | resetHistory} after a jump.
+   * @example
+   * ```ts
+   * // In a full-screen view, centre what the camera looks at beside a 300px panel on the left
+   * camera.viewOffset.x = 300 / 2 / app.screen.width;
+   * ```
+   */
+  public readonly viewOffset: Point = new Point();
+
+  /**
    * Sub-pixel offset the camera's image is drawn at, in the scene's pixels: `+x` moves it right,
    * `+y` down
    *
@@ -531,6 +547,8 @@ export class Camera3D extends Container3D {
 
       out.makeOrthographic(-size, size, size / aspect, -size / aspect, this.near, this.far);
     }
+
+    shiftProjection(out, this.viewOffset, 2, -2);
 
     return out;
   }

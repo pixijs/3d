@@ -91,13 +91,17 @@ function readInstances(
   gltfRaw: GltfFormat,
   buffers: ArrayBuffer[],
   { TRANSLATION, ROTATION, SCALE }: GltfFormat.EXTMeshGpuInstancing['attributes'],
-): Float32Array {
+): Float32Array | undefined {
+  const sized = TRANSLATION ?? ROTATION ?? SCALE;
+
+  if (sized === undefined) return undefined;
+
   const read = (accessor?: number) =>
     accessor === undefined ? undefined : getBufferAsFloat32(gltfRaw, buffers, accessor);
   const translation = read(TRANSLATION);
   const rotation = read(ROTATION);
   const scale = read(SCALE);
-  const count = gltfRaw.accessors![(TRANSLATION ?? ROTATION ?? SCALE)!].count;
+  const { count } = gltfRaw.accessors![sized];
   const matrices = new Float32Array(count * 16);
 
   _position.set(0);

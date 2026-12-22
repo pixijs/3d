@@ -44,7 +44,7 @@ function computeFragment(normal: { gpu: string; gl: string }): EffectFragment {
   return {
     gpu: /* wgsl */ `
 fn packDepth(ao: f32, z: f32) -> vec4<f32> {
-  let v = clamp(log(z / fxh.uFxClip.x) / log(fxh.uFxClip.y / fxh.uFxClip.x), 0.0, 1.0) * 255.0;
+  let v = clamp(log(z / camera.uNearFar.x) / log(camera.uNearFar.y / camera.uNearFar.x), 0.0, 1.0) * 255.0;
   return vec4<f32>(ao, floor(v) / 255.0, fract(v), 1.0);
 }
 fn effect(uv: vec2<f32>) -> vec4<f32> {
@@ -71,6 +71,8 @@ ${normal.gpu}
   let radius = fx.uParams.x;
   let bias = fx.uParams.y;
   let count = i32(fx.uRange.y);
+  let scale = projectionScale();
+  let axisUv = 0.5 - 0.5 * projectionShift();
   var occ = 0.0;
   for (var i = 0; i < count; i = i + 1) {
     let fi = f32(i);
@@ -81,7 +83,7 @@ ${normal.gpu}
     let dir = tangent * (cx * rc - cy * rs) + bitangent * (cx * rs + cy * rc) + N * sqrt(max(1.0 - r * r, 0.0));
     let samplePos = P + dir * (radius * (0.2 + 0.8 * fi / fx.uRange.y));
 
-    let sUv = vec2<f32>(samplePos.x * fxh.uFxClip.z, samplePos.y * fxh.uFxClip.w) / (-samplePos.z) * 0.5 + 0.5;
+    let sUv = samplePos.xy * scale / (-samplePos.z) * 0.5 + axisUv;
     let sceneZ = -linearDepth(sampleDepth(sUv));
     let rangeCheck = 1.0 - smoothstep(0.0, fx.uRange.x, abs(P.z - sceneZ));
     occ += select(0.0, rangeCheck, sceneZ >= samplePos.z + bias);
@@ -94,7 +96,7 @@ ${normal.gpu}
 `,
     gl: /* glsl */ `
 vec4 packDepth(float ao, float z) {
-  float v = clamp(log(z / uFxClip.x) / log(uFxClip.y / uFxClip.x), 0.0, 1.0) * 255.0;
+  float v = clamp(log(z / uNearFar.x) / log(uNearFar.y / uNearFar.x), 0.0, 1.0) * 255.0;
   return vec4(ao, floor(v) / 255.0, fract(v), 1.0);
 }
 vec4 effect(vec2 uv) {
@@ -119,6 +121,8 @@ ${normal.gl}
 
   float radius = uParams.x;
   float bias = uParams.y;
+  vec2 scale = projectionScale();
+  vec2 axisUv = 0.5 - 0.5 * projectionShift();
   float occ = 0.0;
   for (int i = 0; i < int(uRange.y); i++) {
     float fi = float(i);
@@ -129,7 +133,7 @@ ${normal.gl}
     vec3 dir = tangent * (cx * rc - cy * rs) + bitangent * (cx * rs + cy * rc) + N * sqrt(max(1.0 - r * r, 0.0));
     vec3 samplePos = P + dir * (radius * (0.2 + 0.8 * fi / uRange.y));
 
-    vec2 sUv = vec2(samplePos.x * uFxClip.z, samplePos.y * uFxClip.w) / (-samplePos.z) * 0.5 + 0.5;
+    vec2 sUv = samplePos.xy * scale / (-samplePos.z) * 0.5 + axisUv;
     float sceneZ = -linearDepth(sampleDepth(sUv));
     float rangeCheck = 1.0 - smoothstep(0.0, uRange.x, abs(P.z - sceneZ));
     occ += sceneZ >= samplePos.z + bias ? rangeCheck : 0.0;
@@ -156,7 +160,7 @@ function blurFragment(axis: 'x' | 'y'): EffectFragment {
 fn effect(uv: vec2<f32>) -> vec4<f32> {
   let c = sampleColor(uv);
   let zc = c.g + c.b / 255.0;
-  let sharpness = 10.0 * log(fxh.uFxClip.y / fxh.uFxClip.x);
+  let sharpness = 10.0 * log(camera.uNearFar.y / camera.uNearFar.x);
   let stride = vec2<f32>(${dir}) * texel() * fx.uBlur.x;
   var sum = c.r;
   var weight = 1.0;
@@ -174,7 +178,7 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
 vec4 effect(vec2 uv) {
   vec4 c = sampleColor(uv);
   float zc = c.g + c.b / 255.0;
-  float sharpness = 10.0 * log(uFxClip.y / uFxClip.x);
+  float sharpness = 10.0 * log(uNearFar.y / uNearFar.x);
   vec2 stride = vec2(${dir}) * texel() * uBlur.x;
   float sum = c.r;
   float weight = 1.0;

@@ -3,6 +3,7 @@ import type { PointData } from 'pixi.js';
 
 import { Matrix4 } from '../math/matrix/Matrix4';
 import { Frustum } from '../math/misc/Frustum';
+import { shiftProjection } from '../math/utils/shiftProjection';
 import { Vector3 } from '../math/vector/Vector3';
 import type { Camera3D } from '../scene/cameras/Camera3D';
 import { LIGHT_DEPTH_LANES, LIGHT_TILE_LANES, LightTiles } from './LightTiles';
@@ -21,19 +22,6 @@ function flipProjectionY(projection: Matrix4): void {
   e[13] = -e[13];
 }
 
-function jitterProjection(projection: Matrix4, x: number, y: number): void {
-  const e = projection.elements;
-  e[0] += x * e[3];
-  e[4] += x * e[7];
-  e[8] += x * e[11];
-  e[12] += x * e[15];
-  e[1] += y * e[3];
-  e[5] += y * e[7];
-  e[9] += y * e[11];
-  e[13] += y * e[15];
-}
-
-/** `linearDepth` in `fxhBit` relies on this storing depth as `(ndc + 1) / 2`, as WebGL does */
 function remapProjectionZeroToOne(projection: Matrix4): void {
   const e = projection.elements;
   e[2] = 0.5 * (e[2] + e[3]);
@@ -51,7 +39,7 @@ function remapProjectionZeroToOne(projection: Matrix4): void {
  * @param zeroToOneDepth - Whether to remap clip z to `[0, w]`, for WebGPU.
  */
 function toGpuMatrix(matrix: Matrix4, jitter: PointData, flipY: boolean, zeroToOneDepth: boolean): void {
-  jitterProjection(matrix, jitter.x, jitter.y);
+  shiftProjection(matrix, jitter, 1, 1);
   if (flipY) flipProjectionY(matrix);
   if (zeroToOneDepth) remapProjectionZeroToOne(matrix);
 }
@@ -85,10 +73,11 @@ export class CameraData {
    *   {@link CameraData#previousViewProjection | previousViewProjection}
    * - `uViewportUVScale`, a `vec2<f32>`: {@link CameraData#viewportUvScale | viewportUvScale}
    * - `uFrameSize`, a `vec2<f32>`: {@link CameraData#frameSize | frameSize}
+   * - `uNearFar`, a `vec2<f32>`: {@link CameraData#nearFar | nearFar}
    *
    * A shader from `renderer.material3d`'s `compileViewShader` reads them with no
    * declaration. In a raw shader, any pixi `Shader` you build yourself, a WGSL struct declares them in that order, up
-   * to the last one it reads, and GLSL declares only the uniforms it reads, by name. The fields after these seven are
+   * to the last one it reads, and GLSL declares only the uniforms it reads, by name. The fields after these eight are
    * the engine's.
    * @example
    * ```ts
@@ -140,6 +129,12 @@ export class CameraData {
    * its resolution, or the shadow map's texels. Read it, but don't write it.
    */
   public readonly frameSize = new Point(1, 1);
+  /**
+   * The camera's near and far plane distances, in `x` and `y`
+   *
+   * They're 0 for a shadow cascade. Read it, but don't write it.
+   */
+  public readonly nearFar = new Point();
   /** @internal */
   public readonly lightTiles = new LightTiles();
   /**
@@ -183,6 +178,7 @@ export class CameraData {
       uPreviousViewProjectionMatrix: { value: this.previousViewProjection, type: 'mat4x4<f32>' },
       uViewportUVScale: { value: this.viewportUvScale, type: 'vec2<f32>' },
       uFrameSize: { value: this.frameSize, type: 'vec2<f32>' },
+      uNearFar: { value: this.nearFar, type: 'vec2<f32>' },
       uLightTiles: { value: this.lightTiles.masks, type: 'vec4<i32>', size: LIGHT_TILE_LANES },
       uLightDepthMasks: { value: this.lightTiles.depthMasks, type: 'vec4<i32>', size: LIGHT_DEPTH_LANES },
       uLightDepthPlane: { value: this.lightTiles.depthPlane, type: 'vec4<f32>' },
@@ -255,6 +251,7 @@ export class CameraData {
 
     const pixelScale = camera.renderTexture?.source.resolution ?? 1;
     scratchFrameSize.set(this.frame.width / pixelScale, this.frame.height / pixelScale);
+    this.nearFar.set(camera.near, camera.far);
 
     this.set(
       scratchCameraPosition,

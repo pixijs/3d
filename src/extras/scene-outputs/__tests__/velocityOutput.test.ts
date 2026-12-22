@@ -509,6 +509,38 @@ for (const preference of ['webgpu', 'webgl'] as const) {
       expect(largest(await capture.read()), "the new camera's first render").toBeLessThan(1e-4);
     });
 
+    it('reads a change of viewOffset as motion, and none from a constant one or after resetHistory()', async () => {
+      const capture = new VelocityCapture();
+      await setup('view-offset', [capture]);
+      const camera = view3d.camera;
+      camera.position.set(0, 0, 10);
+      view3d.root.addChild(plane(400, 400));
+
+      camera.viewOffset.set(0.1, -0.05);
+      await renderFrame(app);
+      await capture.read();
+      await renderFrame(app);
+      expect(largest(await capture.read()), 'a constant offset').toBeLessThan(1e-4);
+
+      camera.viewOffset.set(0.225, 0.2);
+      await renderFrame(app);
+      const frame = await capture.read();
+      for (const [x, y] of [
+        [4, 4],
+        [PHYSICAL / 2, PHYSICAL / 2],
+        [PHYSICAL - 4, 9],
+      ]) {
+        const [u, v] = at(frame, x, y);
+        expect(u, 'the image moved right by the change').toBeCloseTo(0.125, 3);
+        expect(Math.abs(v), "v's sign varies with the backend").toBeCloseTo(0.25, 3);
+      }
+
+      camera.viewOffset.set(-0.2, 0.1);
+      camera.resetHistory();
+      await renderFrame(app);
+      expect(largest(await capture.read()), 'a jump with its history reset').toBeLessThan(1e-4);
+    });
+
     it('draws the velocity-writing materials into a target with no velocity attachment', async () => {
       const feed = RenderTexture.create({ width: 16, height: 16, resolution: 1 });
       const feedCamera = new Camera3D({ renderTexture: feed });

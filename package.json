@@ -1,7 +1,7 @@
 {
   "name": "@pixi/3d",
-  "version": "0.1.0",
-  "description": "The fastest 3D renderer for the web, built on PixiJS",
+  "version": "0.2.1",
+  "description": "The fastest 3D engine for the web, built for games and apps",
   "keywords": [
     "3d",
     "game",
@@ -86,7 +86,7 @@
     "test:lint": "oxlint --deny-warnings && oxfmt --check && node scripts/build/index.mts --check",
     "test:docs": "node scripts/lint/check-doc-refs.mts && node scripts/lint/check-doc-links.mts && node scripts/lint/check-example-readmes.mts && node scripts/typedoc/check-examples.mts && node scripts/typedoc/check-guides.mts",
     "test:unused": "node scripts/typedoc/check-unused-internal.mts",
-    "test:bundle": "node scripts/build/check-split.mts && node scripts/build/check-entry-order.mts",
+    "test:bundle": "node scripts/build/bundle/check.mts && node scripts/build/check-entry-order.mts",
     "test:dts": "node scripts/build/check-dts.mts",
     "lint": "oxlint --fix && oxfmt --write",
     "release": "node scripts/release.mts",
@@ -115,7 +115,7 @@
     "oxlint": "^1.94.0",
     "oxlint-tsgolint": "^7.0.2007",
     "pixelmatch": "^7.2.0",
-    "pixi.js": "8.23.0",
+    "pixi.js": "8.24.0",
     "playwright": "^1.65.1",
     "pngjs": "^7.0.0",
     "rolldown": "1.3.3",
@@ -126,7 +126,7 @@
     "vitest": "^5.1.1"
   },
   "peerDependencies": {
-    "pixi.js": "^8.23.0"
+    "pixi.js": "^8.24.0"
   },
   "lint-staged": {
     "*": [

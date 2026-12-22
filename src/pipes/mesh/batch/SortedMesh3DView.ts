@@ -6,9 +6,192 @@ const REMOVED = 1;
 /** Change flag: the item needs a place in the next order, since it arrived or re-keyed */
 const PENDING = 2;
 
-const INSERTION_SHIFT_BUDGET = 32;
+/**
+ * Shifts per item the insertion sort may spend before it gives up for the full sort; kept low, since the full
+ * sort is faster once items move more than a few places each
+ */
+const SMALL_INSERTION_SHIFT_BUDGET = 6;
+const LARGE_INSERTION_SHIFT_BUDGET = 2;
+const LARGE_INSERTION_CUTOFF = 1024;
+const SMALL_FULL_SORT_CUTOFF = 512;
 
+/**
+ * Most frames the insertion sort skips after a failure; it backs off since it keeps failing while the camera turns
+ * fast, or while two cameras sort the view in turn
+ */
 const MAX_INSERTION_BACKOFF = 64;
+
+/** Bias for 21-bit signed `renderOrder` (-1000000 to 1000000) in the wide-range radix pass */
+const RENDER_ORDER_BIAS = 1 << 20;
+
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+/** Scratch shared across `SortedMesh3DView` distance sorts, since only one pass sorts at a time */
+let forcedScratchCap = 0;
+let forcedKeyA = new Uint32Array(0);
+let forcedKeyB = new Uint32Array(0);
+let forcedIdxA = new Uint32Array(0);
+let forcedIdxB = new Uint32Array(0);
+let forcedU64Buf = new ArrayBuffer(0);
+let forcedU64 = new BigUint64Array(forcedU64Buf);
+let forcedU64AsU32 = new Uint32Array(forcedU64Buf);
+
+const hist11Lo = new Uint32Array(2048);
+const hist11Mid = new Uint32Array(2048);
+const hist9Hi = new Uint32Array(512);
+const histOrderLo = new Uint32Array(2048);
+const histOrderHi = new Uint32Array(1024);
+
+function ensureForcedScratch(count: number): void {
+  if (count <= forcedScratchCap) return;
+  forcedScratchCap = Math.max(256, count + (count >> 1));
+  forcedKeyA = new Uint32Array(forcedScratchCap);
+  forcedKeyB = new Uint32Array(forcedScratchCap);
+  forcedIdxA = new Uint32Array(forcedScratchCap);
+  forcedIdxB = new Uint32Array(forcedScratchCap);
+  forcedU64Buf = new ArrayBuffer(forcedScratchCap * 8);
+  forcedU64 = new BigUint64Array(forcedU64Buf);
+  forcedU64AsU32 = new Uint32Array(forcedU64Buf);
+}
+
+/** Sorts descending by `distSq` (farthest first); returns -1 when shifts exceed `budget` */
+function insertionSortUniform(indices: Uint32Array, distSq: Float32Array, count: number, budget: number): number {
+  let shifts = 0;
+
+  for (let i = 1; i < count; i++) {
+    const d = distSq[i];
+    if (distSq[i - 1] >= d) continue;
+
+    const index = indices[i];
+    let j = i - 1;
+    do {
+      distSq[j + 1] = distSq[j];
+      indices[j + 1] = indices[j];
+      j--;
+    } while (j >= 0 && distSq[j] < d);
+    distSq[j + 1] = d;
+    indices[j + 1] = index;
+
+    shifts += i - 1 - j;
+    if (shifts > budget) return -1;
+  }
+
+  return shifts;
+}
+
+/** Sorts ascending by `renderOrders`, then descending by `distSq`; returns -1 when shifts exceed `budget` */
+function insertionSortMixed(
+  indices: Uint32Array,
+  distSq: Float32Array,
+  renderOrders: Int32Array,
+  count: number,
+  budget: number,
+): number {
+  let shifts = 0;
+
+  for (let i = 1; i < count; i++) {
+    const order = renderOrders[i];
+    const d = distSq[i];
+    const prevOrder = renderOrders[i - 1];
+    if (prevOrder < order || (prevOrder === order && distSq[i - 1] >= d)) continue;
+
+    const index = indices[i];
+    let j = i - 1;
+    do {
+      renderOrders[j + 1] = renderOrders[j];
+      distSq[j + 1] = distSq[j];
+      indices[j + 1] = indices[j];
+      j--;
+    } while (j >= 0 && (renderOrders[j] > order || (renderOrders[j] === order && distSq[j] < d)));
+    renderOrders[j + 1] = order;
+    distSq[j + 1] = d;
+    indices[j + 1] = index;
+
+    shifts += i - 1 - j;
+    if (shifts > budget) return -1;
+  }
+
+  return shifts;
+}
+
+/**
+ * Sorts by `renderOrders` ascending, stably, so items with the same `renderOrder` keep their distance order
+ *
+ * `srcLocal` lists positions in `order`, farthest first; `out` gets `order[position]` for each, in the new order.
+ */
+function applyRenderOrderPasses(
+  srcLocal: Uint32Array,
+  order: Uint32Array,
+  out: Uint32Array,
+  renderOrders: Int32Array,
+  count: number,
+  minOrder: number,
+  maxOrder: number,
+): void {
+  const range = maxOrder - minOrder;
+
+  if (range < 2048) {
+    const bins = range + 1;
+    histOrderLo.fill(0, 0, bins);
+    for (let i = 0; i < count; i++) histOrderLo[renderOrders[srcLocal[i]] - minOrder]++;
+    let sum = 0;
+    for (let b = 0; b < bins; b++) {
+      const c = histOrderLo[b];
+      histOrderLo[b] = sum;
+      sum += c;
+    }
+    for (let i = 0; i < count; i++) {
+      const local = srcLocal[i];
+      out[histOrderLo[renderOrders[local] - minOrder]++] = order[local];
+    }
+    return;
+  }
+
+  histOrderLo.fill(0);
+  histOrderHi.fill(0);
+  for (let i = 0; i < count; i++) {
+    const v = (renderOrders[srcLocal[i]] + RENDER_ORDER_BIAS) >>> 0;
+    histOrderLo[v & 0x7ff]++;
+    histOrderHi[v >>> 11]++;
+  }
+
+  let s0 = 0;
+  let s1 = 0;
+  let skip0 = false;
+  let skip1 = false;
+  for (let b = 0; b < 2048; b++) {
+    const c = histOrderLo[b];
+    if (c === count) skip0 = true;
+    histOrderLo[b] = s0;
+    s0 += c;
+  }
+  for (let b = 0; b < 1024; b++) {
+    const c = histOrderHi[b];
+    if (c === count) skip1 = true;
+    histOrderHi[b] = s1;
+    s1 += c;
+  }
+
+  let cur = srcLocal;
+  const tmp = cur === forcedIdxA ? forcedIdxB : forcedIdxA;
+  if (!skip0) {
+    for (let i = 0; i < count; i++) {
+      const local = cur[i];
+      const v = (renderOrders[local] + RENDER_ORDER_BIAS) >>> 0;
+      tmp[histOrderLo[v & 0x7ff]++] = local;
+    }
+    cur = tmp;
+  }
+  if (!skip1) {
+    for (let i = 0; i < count; i++) {
+      const local = cur[i];
+      const v = (renderOrders[local] + RENDER_ORDER_BIAS) >>> 0;
+      out[histOrderHi[v >>> 11]++] = order[local];
+    }
+  } else {
+    for (let i = 0; i < count; i++) out[i] = order[cur[i]];
+  }
+}
 
 /**
  * One pass's sorted view of a batch's items: after a sort, `items[indices[i]]` is the i-th in draw order
@@ -26,7 +209,7 @@ export class SortedMesh3DView<T extends Mesh3DData> {
   public dirty = true;
 
   /**
-   * Bumped when a sort may have changed the order; the insertion sort in `sortForced` bumps it only
+   * Bumped when a sort may have changed the order; the insertion sort in `finishForcedSort` bumps it only
    * when an entry moved, since each bump rebuilds a distance-sorted pass's draws
    */
   public orderDirtyId = 0;
@@ -66,6 +249,8 @@ export class SortedMesh3DView<T extends Mesh3DData> {
 
   private _orderForced = false;
 
+  private _tryInsertion = false;
+
   private _insertionSkip = 0;
 
   private _insertionBackoff = 0;
@@ -81,7 +266,7 @@ export class SortedMesh3DView<T extends Mesh3DData> {
     this._mergeKeys = new Float64Array(initialCapacity);
   }
 
-  /** Whether the last order came from `sortForced`, so it holds no key order to merge into or keep commands against */
+  /** Whether the last order came from a forced sort, so it holds no key order to merge into or keep commands against */
   public get orderForced(): boolean {
     return this._orderForced;
   }
@@ -169,35 +354,72 @@ export class SortedMesh3DView<T extends Mesh3DData> {
   }
 
   /**
-   * Re-reads every key and sorts, dirty or not, trying an insertion sort of the last order first while the items are
-   * unchanged; it backs off after a failure, since a view two cameras take turns sorting fails it every time
+   * Starts a distance sort, returning the item indices in the order to fill distances in, or `null` when empty
+   *
+   * It returns `indices`, the last order, when the insertion sort will try it. Otherwise it returns
+   * `renderableIndices`, so a full sort reads items and stores in sequence. Read it before {@link finishForcedSort},
+   * which may change it.
    */
-  public sortForced(getKey: (item: T) => number): void {
+  public beginForcedSort(): Uint32Array | null {
     const count = this.count;
     if (count === 0) {
       this._resetOrder(0);
       this.orderDirtyId++;
-      return;
+      this._tryInsertion = false;
+      return null;
     }
 
-    let sorted = false;
+    let tryInsertion = false;
     if (this._orderForced && this._sortedCount === count && !this._hasChanges) {
       if (this._insertionSkip > 0) this._insertionSkip--;
-      else sorted = this._insertionSort(getKey);
+      else tryInsertion = true;
     }
+    this._tryInsertion = tryInsertion;
 
-    if (!sorted) {
-      const items = this.items;
-      const keys = this._sortKeys;
-      const renderableIndices = this.renderableIndices;
+    return tryInsertion ? this.indices : this.renderableIndices;
+  }
 
-      for (let i = 0; i < count; i++) {
-        keys[i] = getKey(items[renderableIndices[i]]);
+  /**
+   * Finishes a sort started by {@link beginForcedSort}, ordering by `renderOrders` ascending then `distSq` descending
+   *
+   * `distBits` must alias `distSq`'s buffer as `Uint32Array`; when `minOrder === maxOrder`, `renderOrders` is unread.
+   * May mutate `distSq` and `renderOrders` in place.
+   */
+  public finishForcedSort(
+    distSq: Float32Array,
+    distBits: Uint32Array,
+    renderOrders: Int32Array,
+    minOrder: number,
+    maxOrder: number,
+  ): void {
+    const count = this.count;
+    if (count === 0) return;
+
+    if (this._tryInsertion) {
+      const budget =
+        count * (count < LARGE_INSERTION_CUTOFF ? SMALL_INSERTION_SHIFT_BUDGET : LARGE_INSERTION_SHIFT_BUDGET);
+      const shifts =
+        minOrder === maxOrder
+          ? insertionSortUniform(this.indices, distSq, count, budget)
+          : insertionSortMixed(this.indices, distSq, renderOrders, count, budget);
+
+      if (shifts >= 0) {
+        this._insertionBackoff = 0;
+        if (shifts > 0) this.orderDirtyId++;
+        this._orderForced = true;
+        this.dirty = false;
+        return;
       }
 
-      this._sortFull();
+      this._insertionBackoff = Math.min(MAX_INSERTION_BACKOFF, Math.max(1, this._insertionBackoff * 2));
+      this._insertionSkip = this._insertionBackoff;
+      this._sortForcedFull(this.indices, distBits, renderOrders, minOrder, maxOrder);
+    } else {
+      this._sortForcedFull(this.renderableIndices, distBits, renderOrders, minOrder, maxOrder);
     }
 
+    this.orderDirtyId++;
+    this._resetOrder(count);
     this._orderForced = true;
     this.dirty = false;
   }
@@ -209,6 +431,7 @@ export class SortedMesh3DView<T extends Mesh3DData> {
     this.dirty = true;
     this._resetOrder(-1);
     this._orderForced = false;
+    this._tryInsertion = false;
     this._insertionSkip = 0;
     this._insertionBackoff = 0;
   }
@@ -238,48 +461,151 @@ export class SortedMesh3DView<T extends Mesh3DData> {
     this._resetOrder(count);
   }
 
-  /**
-   * Re-sorts the last order by fresh keys with an insertion sort
-   * @returns `false` when it ran out of budget, so the caller sorts in full
-   */
-  private _insertionSort(getKey: (item: T) => number): boolean {
+  /** Sorts into `indices`; distances must be non-negative, since it sorts their float32 bits as integers */
+  private _sortForcedFull(
+    order: Uint32Array,
+    distBits: Uint32Array,
+    renderOrders: Int32Array,
+    minOrder: number,
+    maxOrder: number,
+  ): void {
     const count = this.count;
-    const items = this.items;
-    const indices = this.indices;
-    const keys = this._sortedKeys;
+    const out = this.indices;
+    const mixedOrder = minOrder !== maxOrder;
+    ensureForcedScratch(count);
 
-    for (let i = 0; i < count; i++) {
-      keys[i] = getKey(items[indices[i]]);
+    if (IS_LITTLE_ENDIAN && count < SMALL_FULL_SORT_CUTOFF) {
+      const u32 = forcedU64AsU32;
+      for (let i = 0; i < count; i++) {
+        u32[i * 2] = i;
+        u32[i * 2 + 1] = ~distBits[i] & 0x7fffffff;
+      }
+      forcedU64.subarray(0, count).sort();
+
+      const safeOrder = order === out ? (forcedKeyA.set(order.subarray(0, count)), forcedKeyA) : order;
+      if (!mixedOrder) {
+        for (let i = 0; i < count; i++) out[i] = safeOrder[u32[i * 2]];
+      } else {
+        const locals = forcedIdxA;
+        for (let i = 0; i < count; i++) locals[i] = u32[i * 2];
+        applyRenderOrderPasses(locals, safeOrder, out, renderOrders, count, minOrder, maxOrder);
+      }
+      return;
     }
 
-    const budget = count * INSERTION_SHIFT_BUDGET;
-    let shifts = 0;
+    const kA = forcedKeyA;
+    const kB = forcedKeyB;
+    const iA = forcedIdxA;
+    const iB = forcedIdxB;
 
-    for (let i = 1; i < count; i++) {
-      const key = keys[i];
-      if (keys[i - 1] <= key) continue;
+    hist11Lo.fill(0);
+    hist11Mid.fill(0);
+    hist9Hi.fill(0);
 
-      const index = indices[i];
-      let j = i - 1;
-      do {
-        keys[j + 1] = keys[j];
-        indices[j + 1] = indices[j];
-        j--;
-      } while (j >= 0 && keys[j] > key);
-      keys[j + 1] = key;
-      indices[j + 1] = index;
-
-      shifts += i - 1 - j;
-      if (shifts > budget) {
-        this._insertionBackoff = Math.min(MAX_INSERTION_BACKOFF, Math.max(1, this._insertionBackoff * 2));
-        this._insertionSkip = this._insertionBackoff;
-        return false;
+    if (!mixedOrder) {
+      for (let i = 0; i < count; i++) {
+        const k = ~distBits[i] & 0x7fffffff;
+        kA[i] = k;
+        iA[i] = order[i];
+        hist11Lo[k & 0x7ff]++;
+        hist11Mid[(k >>> 11) & 0x7ff]++;
+        hist9Hi[k >>> 22]++;
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        const k = ~distBits[i] & 0x7fffffff;
+        kA[i] = k;
+        iA[i] = i;
+        hist11Lo[k & 0x7ff]++;
+        hist11Mid[(k >>> 11) & 0x7ff]++;
+        hist9Hi[k >>> 22]++;
       }
     }
 
-    this._insertionBackoff = 0;
-    if (shifts > 0) this.orderDirtyId++;
-    return true;
+    let s0 = 0;
+    let s1 = 0;
+    let s2 = 0;
+    let skip0 = false;
+    let skip1 = false;
+    let skip2 = false;
+    for (let b = 0; b < 2048; b++) {
+      const c0 = hist11Lo[b];
+      if (c0 === count) skip0 = true;
+      hist11Lo[b] = s0;
+      s0 += c0;
+
+      const c1 = hist11Mid[b];
+      if (c1 === count) skip1 = true;
+      hist11Mid[b] = s1;
+      s1 += c1;
+    }
+    for (let b = 0; b < 512; b++) {
+      const c2 = hist9Hi[b];
+      if (c2 === count) skip2 = true;
+      hist9Hi[b] = s2;
+      s2 += c2;
+    }
+
+    let srcK = kA;
+    let dstK = kB;
+    let srcI = iA;
+    let dstI = iB;
+
+    if (!skip0) {
+      if (skip1 && skip2 && !mixedOrder) {
+        for (let i = 0; i < count; i++) out[hist11Lo[srcK[i] & 0x7ff]++] = srcI[i];
+        return;
+      }
+      for (let i = 0; i < count; i++) {
+        const k = srcK[i];
+        const d = hist11Lo[k & 0x7ff]++;
+        dstK[d] = k;
+        dstI[d] = srcI[i];
+      }
+      const tk = srcK;
+      srcK = dstK;
+      dstK = tk;
+      const ti = srcI;
+      srcI = dstI;
+      dstI = ti;
+    }
+
+    if (!skip1) {
+      if (skip2 && !mixedOrder) {
+        for (let i = 0; i < count; i++) out[hist11Mid[(srcK[i] >>> 11) & 0x7ff]++] = srcI[i];
+        return;
+      }
+      for (let i = 0; i < count; i++) {
+        const k = srcK[i];
+        const d = hist11Mid[(k >>> 11) & 0x7ff]++;
+        dstK[d] = k;
+        dstI[d] = srcI[i];
+      }
+      const tk = srcK;
+      srcK = dstK;
+      dstK = tk;
+      const ti = srcI;
+      srcI = dstI;
+      dstI = ti;
+    }
+
+    if (!skip2) {
+      if (!mixedOrder) {
+        for (let i = 0; i < count; i++) out[hist9Hi[srcK[i] >>> 22]++] = srcI[i];
+        return;
+      }
+      for (let i = 0; i < count; i++) {
+        dstI[hist9Hi[srcK[i] >>> 22]++] = srcI[i];
+      }
+      srcI = dstI;
+    }
+
+    if (!mixedOrder) {
+      out.set(srcI.subarray(0, count));
+    } else {
+      const safeOrder = order === out ? (forcedKeyA.set(order.subarray(0, count)), forcedKeyA) : order;
+      applyRenderOrderPasses(srcI, safeOrder, out, renderOrders, count, minOrder, maxOrder);
+    }
   }
 
   /**

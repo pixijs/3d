@@ -92,6 +92,35 @@ describe('View3D.worldToScreen', () => {
     expectPointClose(view3d.worldToScreen({ x: 0, y: 0, z: 0 })!, 600, 300);
   });
 
+  test.each(['perspective', 'orthographic'] as const)(
+    'viewOffset moves every point by that fraction of the view, right and down, after zoom (%s)',
+    (mode) => {
+      const view3d = makeView();
+      view3d.camera.mode = mode;
+      view3d.camera.zoom = 2;
+
+      for (const point of [
+        { x: 0, y: 0, z: 0 },
+        { x: 2, y: -1, z: 5 },
+        { x: -3, y: 4, z: -40 },
+      ]) {
+        view3d.camera.viewOffset.set(0, 0);
+        const before = view3d.worldToScreen(point)!;
+
+        view3d.camera.viewOffset.set(0.125, 0.25);
+        expectPointClose(view3d.worldToScreen(point)!, before.x + 100, before.y + 150);
+      }
+    },
+  );
+
+  test('viewOffset is a fraction of the camera viewport, not of the view', () => {
+    const view3d = makeView();
+    view3d.camera.viewport.set(0.5, 0.5, 0.5, 0.5);
+    view3d.camera.viewOffset.set(0.25, -0.5);
+
+    expectPointClose(view3d.worldToScreen({ x: 0, y: 0, z: 0 })!, 700, 300);
+  });
+
   test('returns null instead of NaN for a zero-area view', () => {
     const view3d = makeView();
     view3d.setSize(800, 0);
@@ -131,6 +160,25 @@ describe('View3D.screenToRay', () => {
       expectPointClose(view3d.worldToScreen(ray.at(t))!, input.x, input.y);
     }
   });
+
+  test.each(['perspective', 'orthographic'] as const)(
+    'every point along the ray projects back to the input with a viewOffset (%s)',
+    (mode) => {
+      const view3d = makeView();
+      view3d.position.set(-300, 80);
+      view3d.rotation = 0.3;
+      view3d.camera.mode = mode;
+      view3d.camera.viewport.set(0.1, 0.2, 0.7, 0.6);
+      view3d.camera.viewOffset.set(0.3, -0.2);
+
+      const input = { x: 120, y: 410 };
+      const ray = view3d.screenToRay(input);
+
+      for (const t of [2, 8, 25]) {
+        expectPointClose(view3d.worldToScreen(ray.at(t))!, input.x, input.y);
+      }
+    },
+  );
 
   test('orthographic rays are parallel with offset origins', () => {
     const view3d = makeView();
