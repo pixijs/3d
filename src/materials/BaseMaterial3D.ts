@@ -1658,7 +1658,11 @@ export class BaseMaterial3D<
    */
   protected _toOptions(): TOptions {
     const passes: NonNullable<BaseMaterial3DOptions['passes']> = {};
-    for (let custom = this._passBit & ~RenderPassBit.MATERIAL_PASS_MASK & ~this._forwardPassBit; custom; custom &= custom - 1) {
+    for (
+      let custom = this._passBit & ~RenderPassBit.MATERIAL_PASS_MASK & ~this._forwardPassBit;
+      custom;
+      custom &= custom - 1
+    ) {
       const bit = custom & -custom;
       const name = passBitRegistry.nameOf(bit);
       if (name) passes[name] = this._passes[bit] ?? true;
