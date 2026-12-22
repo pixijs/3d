@@ -732,7 +732,10 @@ for (const preference of ['webgl', 'webgpu'] as const) {
 
         const pipeBindGroup = view3d._meshPipe.adaptor!.bindGroup;
         const bound = preference === 'webgpu' ? store.bufferResource : store.texture.source;
-        expect(pipeBindGroup.getResource(name), 'the doomed batch drew last, so the group holds its store').toBe(bound);
+        expect(
+          pipeBindGroup.getResource(name),
+          'the doomed batch drew last: WebGPU holds its store, WebGL let go of it once drawn',
+        ).toBe(preference === 'webgpu' ? bound : UINT_EMPTY.source);
 
         destroyQuietly(doomed);
 
@@ -796,9 +799,10 @@ for (const preference of ['webgl', 'webgpu'] as const) {
         reading.batch.invalidateDrawCaches();
         await renderFrame(app);
         const store = reading.batch.instanceStoreBuffer!;
-        expect(pipeBindGroup.getResource(name), 'bound alone, the reading batch leaves its own store there').toBe(
-          preference === 'webgpu' ? store.bufferResource : store.texture.source,
-        );
+        expect(
+          pipeBindGroup.getResource(name),
+          'bound alone, the reading batch leaves its own store there on WebGPU, and the placeholder on WebGL',
+        ).toBe(preference === 'webgpu' ? store.bufferResource : UINT_EMPTY.source);
 
         view3d.destroy({ children: true });
       } finally {
