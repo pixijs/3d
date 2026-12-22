@@ -238,6 +238,11 @@ export interface DrawPipe {
    * Frees the pipe's GPU memory and keeps its CPU data, so the next frame rebuilds; the view
    * calls it from its own {@link View3D#unload | unload}, and {@link DrawPipe#init | init} again
    * on its next render
+   *
+   * The view also unloads once pixi has restored a lost WebGPU device or WebGL context, as after a GPU reset or a
+   * laptop waking from sleep. pixi remakes its own buffers, textures and shaders from their CPU data, but not a buffer
+   * you filled with `renderer.buffer.write` or anything you made straight from `renderer.gpu.device`, such as a
+   * compute pipeline or a bind group. Free those here and make them again on their next use.
    */
   unload?(): void;
 }

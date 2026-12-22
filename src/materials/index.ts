@@ -22,6 +22,6 @@ export * from './utils/createFeaturePropsClass';
 export * from './utils/createMaterialDataClass';
 export * from './utils/createMaterialTexturesClass';
 export * from './utils/emissiveProps';
-export * from './utils/refreshBindGroup';
 export * from './utils/textureSetId';
+export * from './utils/unbindDestroyed';
 export * from './utils/validateMaterialTextureSlots';

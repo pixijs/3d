@@ -121,6 +121,9 @@ function snapCentreToTexel(centre: number, halfExtent: number, mapSize: number):
 /**
  * The ortho projection of one cascade: a square around the slice's bounding sphere, which keeps its
  * size from frame to frame while texel snapping keeps its position, so edges don't shimmer
+ *
+ * The square widens with `camera.viewOffset`, not with projection [8] and [9]. At a zero offset,
+ * their float rounding would move every cascade.
  * @param camera - Scene camera
  * @param splitNear - Near split distance from the camera
  * @param splitFar - Far split distance from the camera, within its far plane, as
@@ -145,9 +148,11 @@ export function computeCascadeMatrix(
   getFrustumSliceBoundsInLightSpace(nearZ, farZ);
 
   const pe = camera.projection.elements;
-  const spread = camera.mode === 'orthographic' ? 1 : splitFar;
-  const halfFarH = spread / pe[5];
-  const halfFarW = spread / pe[0];
+  const perspective = camera.mode === 'perspective';
+  const spread = perspective ? splitFar : 1;
+  const shear = perspective ? splitFar - splitNear : 0;
+  const halfFarH = (spread + shear * Math.abs(camera.viewOffset.y)) / pe[5];
+  const halfFarW = (spread + shear * Math.abs(camera.viewOffset.x)) / pe[0];
   const halfDepth = (splitFar - splitNear) * 0.5;
   const r = Math.sqrt(halfFarW * halfFarW + halfFarH * halfFarH + halfDepth * halfDepth);
 

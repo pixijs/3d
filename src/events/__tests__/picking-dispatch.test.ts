@@ -853,7 +853,7 @@ describe('View3D dispatcher — mouse hover aliases', () => {
 });
 
 describe('View3D dispatcher — on-handler properties', () => {
-  test('on-handlers run before emitter listeners, and ancestors run in both capture and bubble (2D quirk)', () => {
+  test("on-handlers run before the node's plain listeners, and an ancestor's runs once, after its child's", () => {
     const { view3d, group, a } = makeScene();
     const log: string[] = [];
     group.onpointerdown = () => log.push('group-on');
@@ -865,7 +865,22 @@ describe('View3D dispatcher — on-handler properties', () => {
     hitAt(view3d, AT_A, a);
     view3d.emit('pointerdown', makeEvent('pointerdown'));
 
-    expect(log).toEqual(['group-on', 'group-capture-listener', 'a-on', 'a-listener', 'group-on', 'group-listener']);
+    expect(log).toEqual(['group-capture-listener', 'a-on', 'a-listener', 'group-on', 'group-listener']);
+  });
+
+  test("a child's stopPropagation keeps its ancestor's on-handler from running", () => {
+    const { view3d, group, a } = makeScene();
+    const log: string[] = [];
+    group.onpointerdown = () => log.push('group-on');
+    a.onpointerdown = (e) => {
+      log.push('a-on');
+      e.propagationStopped = true;
+    };
+
+    hitAt(view3d, AT_A, a);
+    view3d.emit('pointerdown', makeEvent('pointerdown'));
+
+    expect(log).toEqual(['a-on']);
   });
 
   test('alias dispatches invoke their own on-handlers', () => {

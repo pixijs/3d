@@ -1,5 +1,5 @@
-import { BindGroup, CubeTexture, RenderTarget, State, TextureSource, UniformGroup } from 'pixi.js';
-import type { CubeTextureSource, WebGLRenderer, WebGPURenderer } from 'pixi.js';
+import { BindGroup, CubeTexture, CubeTextureSource, RenderTarget, State, UniformGroup } from 'pixi.js';
+import type { WebGLRenderer, WebGPURenderer } from 'pixi.js';
 
 import { fullscreenTriangleGeometry } from '../fullscreenTriangleGeometry';
 import { decodeToLinearBit, isLinearFormat } from '../shader/bits/decodeToLinearBit';
@@ -236,15 +236,7 @@ export function generateIblSpecialCubemap(options: GenerateIblSpecialCubemapOpti
     },
   };
 
-  const cubeTextureSource = new TextureSource({
-    label,
-    width: size,
-    height: size,
-    viewDimension: 'cube',
-    arrayLayerCount: 6,
-    mipLevelCount,
-    format,
-  }) as CubeTextureSource;
+  const cubeTextureSource = new CubeTextureSource({ label, width: size, height: size, mipLevelCount, format });
 
   const localUniforms = new UniformGroup({
     layer: { value: 0, type: 'f32' },

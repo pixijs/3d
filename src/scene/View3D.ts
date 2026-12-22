@@ -936,9 +936,10 @@ export class View3D<
    *
    * The camera is `options.camera`, else the file's first camera, else a new {@link Camera3D} on
    * the model's +Z side, facing it, just far enough back that the sphere around the model's bounds
-   * fits the view. An auto-sized view places that camera on its first render, once it knows its
-   * aspect. That camera's near and far planes sit at a hundredth and a hundred times its distance
-   * from the model. A file with no lights gets one; see {@link View3DFromOptions#light}.
+   * fits the view, ignoring any {@link Camera3D#viewOffset | viewOffset}. An auto-sized view places
+   * that camera on its first render, once it knows its aspect. That camera's near and far planes sit
+   * at a hundredth and a hundred times its distance from the model. A file with no lights gets one;
+   * see {@link View3DFromOptions#light}.
    * @example
    * ```ts
    * const view = View3D.from(await Assets.load('robot.glb'), { autoResize: true, environment });
@@ -1135,8 +1136,9 @@ export class View3D<
    *
    * The result is in the same space as `event.global`, so you can assign it straight to a 2D
    * object's position. It accounts for the view's {@link View3D#anchor | anchor}, its place on the
-   * stage, and the camera's {@link Camera3D#viewport | viewport}. Convert a point in a node's own
-   * space with {@link Container3D#toGlobal} first.
+   * stage, and the camera's {@link Camera3D#viewport | viewport} and
+   * {@link Camera3D#viewOffset | viewOffset}. Convert a point in a node's own space with
+   * {@link Container3D#toGlobal} first.
    *
    * Returns `null` for a point at or behind a perspective camera: the cue to hide a label that
    * tracks it. Also returns `null`, and warns once, when the view or the camera's viewport has
