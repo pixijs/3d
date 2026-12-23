@@ -95,6 +95,14 @@ view3d.camera = ownCamera;
 
 The previous camera stays in the scene as it was, so assigning it again switches back. A controller drives whichever camera the view has, so an {@link OrbitCamera} takes over the new camera on its next update. While the view draws from another camera, turn off the controller's {@link OrbitCamera#enabled | enabled} so input leaves the camera alone. Also stop its updates, either by turning off {@link OrbitCamera#autoUpdate | autoUpdate} or by skipping your own `update()` calls. Undo both when you switch back.
 
+The view emits `cameraChanged` with the new camera each time you assign a different one:
+
+```ts
+view3d.on('cameraChanged', (camera) => {
+  camera.viewOffset.set(0.1, 0); // keep room for the panel
+});
+```
+
 If you destroy the view's camera, or the model it came from, assign another camera before the view next draws, or that draw throws an error.
 
 ## Framing a model

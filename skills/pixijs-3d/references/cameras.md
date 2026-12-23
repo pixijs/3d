@@ -82,7 +82,7 @@ app.ticker.add((ticker) => {
 
 ## Facing, lookAt, and who owns the camera
 
-`view3d.camera` always exists and starts at the origin. Cameras and lights face local **-Z**. Meshes and glTF models face local **+Z**. Every `Container3D` has `lookAt(worldPoint, up?)`, which aims the correct axis for its type. `fov` (vertical, in degrees), `near`, `far` and `zoom` can be set at any time and need no updateProjectionMatrix(). `new Camera3D({ fov, near, far, mode, orthographicSize })` takes the same fields. Install it with `view3d.camera = cam`, which adds it to `view3d.root` when it has no parent.
+`view3d.camera` always exists and starts at the origin. Cameras and lights face local **-Z**. Meshes and glTF models face local **+Z**. Every `Container3D` has `lookAt(worldPoint, up?)`, which aims the correct axis for its type. `fov` (vertical, in degrees), `near`, `far` and `zoom` can be set at any time and need no updateProjectionMatrix(). `new Camera3D({ fov, near, far, mode, orthographicSize })` takes the same fields. Install it with `view3d.camera = cam`, which adds it to `view3d.root` when it has no parent. The view then emits `cameraChanged(camera)`.
 
 `OrbitCamera` and `FPSCamera` rewrite the camera's position and rotation on every update, which overwrites your own `lookAt` or `position.set`. `enabled = false` gates input only, and an orbit's updates keep turning the camera toward its target, so set `autoUpdate = false` as well, or call `controller.destroy()`, before driving the camera by hand. Use one controller per view. A chase camera with no controller:
 

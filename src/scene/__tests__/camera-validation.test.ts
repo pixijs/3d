@@ -75,6 +75,44 @@ describe('View3D.camera setter', () => {
     expect(view3d.camera).toBe(newCamera);
     expect(newCamera.parent).toBe(rig);
   });
+
+  test('emits cameraChanged once per switch, with the new camera already in the scene', () => {
+    const view3d = new View3D({ ...SIZE });
+    const first = view3d.camera;
+    const second = new Camera3D();
+    const seen: Camera3D[] = [];
+
+    view3d.on('cameraChanged', (camera) => {
+      expect(view3d.camera).toBe(camera);
+      expect(camera.view3d).toBe(view3d);
+      seen.push(camera);
+    });
+
+    view3d.camera = second;
+    view3d.camera = second;
+    view3d.camera = first;
+
+    expect(seen).toEqual([second, first]);
+  });
+
+  test('keeps its camera when it rejects another, and switches once that one is in the scene', () => {
+    const view3d = new View3D({ ...SIZE });
+    const original = view3d.camera;
+    const rig = new Container3D();
+    const camera = rig.addChild(new Camera3D());
+    let emitted = 0;
+
+    view3d.on('cameraChanged', () => emitted++);
+
+    expect(() => (view3d.camera = camera)).toThrow(/isn't in this View3D's scene graph/);
+    expect(view3d.camera).toBe(original);
+    expect(emitted).toBe(0);
+
+    view3d.root.addChild(rig);
+    view3d.camera = camera;
+    expect(view3d.camera).toBe(camera);
+    expect(emitted).toBe(1);
+  });
 });
 
 describe('validateCamera render-time check', () => {

@@ -67,6 +67,20 @@ declare global {
     interface View3D {}
     /** Augmentation hook for constructor options mixed into {@link View3DOptions} */
     interface View3DOptions {}
+
+    interface ContainerEvents {
+      /**
+       * Emitted on a {@link View3D} when {@link View3D#camera} is assigned another camera; passes the new camera
+       * @example
+       * ```ts
+       * view.on('cameraChanged', (camera) => {
+       *   minimap.follow(camera);
+       * });
+       * ```
+       * @standard
+       */
+      cameraChanged: [camera: Camera3D];
+    }
   }
 }
 
@@ -905,10 +919,10 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
   /**
    * The camera this view draws from
    *
-   * Assigning a camera with no parent adds it to {@link View3D#root | root}. Assigning one that has
-   * a parent outside this view's scene throws: add it, or its ancestor, under `view.root` first.
-   * A render with meshes to draw throws while the camera or any of its parents is hidden, or once
-   * it leaves the scene without a new camera assigned.
+   * Assigning another camera emits `cameraChanged`, and adds the camera to {@link View3D#root | root}
+   * if it has no parent. Assigning one that has a parent outside this view's scene throws: add it, or
+   * its ancestor, under `view.root` first. A render with meshes to draw throws while the camera or
+   * any of its parents is hidden, or once it leaves the scene without a new camera assigned.
    * @example
    * ```ts
    * view.camera.fov = 45;
@@ -928,18 +942,20 @@ export class View3D<TRoot extends Container3D = Container3D> extends ViewContain
    */
   set camera(value: Camera3D) {
     if (this._camera === value) return;
-    this._camera = value;
 
-    if (value._view3d === this) return;
+    const inScene = value._view3d === this;
 
-    if (value.parent !== null) {
+    if (!inScene && value.parent !== null) {
       throw new Error(
         "Camera3D is parented under a Container3D that isn't in this View3D's scene graph. " +
           'Add the camera (or its ancestor) to view3d.root first.',
       );
     }
 
-    this.root.addChild(value);
+    this._camera = value;
+    if (!inScene) this.root.addChild(value);
+
+    this.emit('cameraChanged', value);
   }
 
   /**
