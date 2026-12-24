@@ -32,7 +32,7 @@ export interface ToonMaterialOptions extends BaseMaterial3DOptions {
    */
   bands?: number;
   /**
-   * Size of the specular highlight, from 0 to 1
+   * Size of the specular highlight, from 0 to 1; `0` turns it off
    * @default 0.15
    * @example
    * ```ts

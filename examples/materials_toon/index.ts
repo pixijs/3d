@@ -103,9 +103,8 @@ keyLight.lookAt({ x: 0, y: 0, z: 0 });
 const logo = await loading.load(() => loadPixiLogo({ material: 'source', width: LOGO_WIDTH }));
 
 // The material half, every toon material built from these values. `specularSize` is under the default 0.15, so the
-// logo's flat face stays clear of the highlight at rest. The shader softens the highlight's edge over a fixed 0.02
-// past it, so even 0 leaves a faint glow. `rimPower` 4 over 3 keeps the rim off the camera-facing part of the darkest
-// ring, and `rimIntensity` 0.5 over 0.4 keeps that thinner rim in view.
+// logo's flat face stays clear of the highlight at rest. `rimPower` 4 over 3 keeps the rim off the camera-facing part
+// of the darkest ring, and `rimIntensity` 0.5 over 0.4 keeps that thinner rim in view.
 const toonOptions = { bands: 3, specularSize: 0.03, rimIntensity: 0.5, rimPower: 4 } satisfies ToonMaterialOptions;
 // Every toon material joins the outline pass unless it's built with `outline: false`, as the torus is.
 const logoToon = new ToonMaterial({ baseColor: BRAND.logoFace, ...toonOptions });
