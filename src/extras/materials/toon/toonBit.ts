@@ -102,7 +102,8 @@ export const toonLightingBit = createLightingBit({
 
     let halfVector = normalize(viewDir + lightDir);
     let nDotH = max(dot(normal, halfVector), 0.0);
-    let specStep = smoothstep(1.0 - specularSize - 0.02, 1.0 - specularSize, nDotH);
+    let specStep = smoothstep(1.0 - specularSize - 0.02, 1.0 - specularSize, nDotH)
+      * clamp(specularSize / 0.02, 0.0, 1.0);
     specLight += light.color * specStep * shadow * step(0.01, litAmount);
 `,
     gl: /*glsl*/ `
@@ -113,7 +114,8 @@ export const toonLightingBit = createLightingBit({
 
     vec3 halfVector = normalize(viewDir + lightDir);
     float nDotH = max(dot(normal, halfVector), 0.0);
-    float specStep = smoothstep(1.0 - specularSize - 0.02, 1.0 - specularSize, nDotH);
+    float specStep = smoothstep(1.0 - specularSize - 0.02, 1.0 - specularSize, nDotH)
+      * clamp(specularSize / 0.02, 0.0, 1.0);
     specLight += light.color * specStep * shadow * step(0.01, litAmount);
 `,
   },

@@ -90,7 +90,7 @@ const softShade = new BaseMaterial3D<SoftShadeData>({
 // The engine's own model: `ToonMaterial` is a surface bit and `toonLightingBit`, which rounds `nDotL` to one of `bands`
 // steps. That bit adds each light at full strength where the two above divide by π, so under the same sun this pink
 // would clip to white; taking the π off it in linear light lights the bands as brightly as the other spheres. Its rim,
-// which lights the outline whatever the light does, is off, and its highlight is at its smallest, so the bands show.
+// which lights the outline whatever the light does, and its highlight are off, so the bands show.
 const toon = new ToonMaterial({
   baseColor: new Color(SPHERE_COLOR).toRgbArray().map((channel) => linearToSrgb(srgbToLinear(channel) / Math.PI)),
   specularSize: 0,

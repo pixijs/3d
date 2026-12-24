@@ -27,7 +27,7 @@ to leave with: the same surface bit under a different lighting bit takes the sam
 - `srgbToLinear` and `linearToSrgb`: material fields hold linear light, so the shade colour is decoded on its way in;
   the toon sphere's base colour has π taken off in linear light, since `toonLightingBit` doesn't divide by it.
 - `ToonMaterial` from `@pixi/3d/extras`: `toonLightingBit` rounds `nDotL` to `bands` steps; here `specularSize: 0`
-  shrinks its highlight and `rimIntensity: 0` turns its rim off, so the bands show.
+  turns its highlight off and `rimIntensity: 0` its rim, so the bands show.
 - `DirectionalLight`: the one sun, `castShadow` on, aimed with `lookAt`. The stage brings no lights of its own.
 - `Mesh3D` and `SphereGeometry`: the three spheres, sharing one geometry. `Matrix4` and `Vector3`: the probe's maths.
 - `View3D`: the 3D scene inside pixi's stage, and its `camera`.
