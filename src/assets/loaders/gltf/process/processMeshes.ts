@@ -11,7 +11,7 @@ import type { Scene3DSource } from '../../../Scene3DSource';
 import { decodeDracoPrimitive } from '../draco/decodeDracoPrimitive';
 import type { GltfFormat } from '../GltfFormat';
 import { accessorToVertexFormat, NORMALIZED_SCALE } from '../utils/accessorToVertexFormat';
-import { getBuffer } from '../utils/getBuffer';
+import { getBuffer, getBufferAsFloat32 } from '../utils/getBuffer';
 import { GLTF_SEMANTIC_TO_ATTRIBUTE } from '../utils/gltfAttributeMap';
 import { widenColorToRgba } from '../utils/widenColorToRgba';
 
@@ -143,27 +143,14 @@ function decodeMorphTargets(
       return undefined;
     }
 
-    const accessor = gltfRaw.accessors?.[accessorIndex];
-    if (accessor && accessor.componentType !== GL_FLOAT) {
-      warn(
-        `[@pixi/3d] morph target ${t} uses non-float POSITION deltas, which are not supported; rendering base pose.`,
-      );
-      return undefined;
-    }
-
     const entry: { positions: Float32Array; normals?: Float32Array } = {
-      positions: getBuffer(gltfRaw, buffers, accessorIndex, true) as Float32Array,
+      positions: getBufferAsFloat32(gltfRaw, buffers, accessorIndex, true),
     };
 
     const normalIndex = targets[t].NORMAL;
     if (normalIndex !== undefined) {
-      const normalAccessor = gltfRaw.accessors?.[normalIndex];
-      if (normalAccessor && normalAccessor.componentType !== GL_FLOAT) {
-        warn(`[@pixi/3d] morph target ${t} has non-float NORMAL deltas; morphing positions only.`);
-      } else {
-        entry.normals = getBuffer(gltfRaw, buffers, normalIndex, true) as Float32Array;
-        normalCount++;
-      }
+      entry.normals = getBufferAsFloat32(gltfRaw, buffers, normalIndex, true);
+      normalCount++;
     }
 
     morphTargets.push(entry);

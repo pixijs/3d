@@ -39,7 +39,7 @@ setDracoDecoderPath({
 });
 ```
 
-Draco meshes load without their [morph targets](../../animation/__docs__/animation.md#morph-targets), the extra shapes a mesh can blend toward. For a model that has them, run gltfpack on the uncompressed original with [the morph target flags](#compressing-your-own-models), since gltfpack can't read a Draco file.
+Draco meshes load without their [morph targets](../../animation/__docs__/animation.md#morph-targets), the extra shapes a mesh can blend toward. For a model that has them, [run gltfpack](#compressing-your-own-models) on the uncompressed original, since gltfpack can't read a Draco file.
 
 ## Mesh quantization
 
@@ -71,7 +71,6 @@ npx gltfpack -i model.glb -o model-packed.glb -cc
 - It merges meshes and materials, and drops the nodes it doesn't need. A node is the 3D counterpart of a 2D container. These changes can remove a name your code looks up with {@link Container3D#getChildByLabel | getChildByLabel} or {@link Scene3DSource#material | source.material}. `-kn` keeps named nodes, and `-km` keeps named materials. gltfpack drops every mesh and texture name whatever the flags, so {@link Scene3DSource#geometry | source.geometry} and {@link Scene3DSource#texture | source.texture} come back empty. Reach a mesh through its node and a texture through its material instead.
 - With integer positions, it can move a mesh to an unnamed child of the node `-kn` keeps, so `getChildByLabel` returns a {@link Container3D} rather than the {@link Mesh3D}. `-vpf` keeps positions as floats and each mesh on its named node. Per-triangle hit tests need `-vpf` too.
 - `-vtf` keeps texture coordinates as floats, for a hit's `uv` and for textures on a second set of texture coordinates, as [Mesh quantization](#mesh-quantization) explains.
-- The loader skips morph target data stored as integers, so add `-vpf -vnf` for a model that has morph targets.
 
 If your code looks up parts of a model by name or hit-tests it per triangle, compress it with a command like this one:
 

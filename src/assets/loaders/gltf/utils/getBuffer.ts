@@ -139,15 +139,20 @@ function readSparseAccessor(gltfRaw: GltfFormat, buffers: ArrayBuffer[], accesso
 }
 
 /**
- * Signed normalized values clamp at -1, as glTF's decode formula does
+ * Signed normalized values clamp at -1, as glTF's decode formula does. Float data comes back as
+ * `getBuffer` returns it, so it's a view of the file's buffer unless `copy` is set
  * @internal
  */
-export function getBufferAsFloat32(gltfRaw: GltfFormat, buffers: ArrayBuffer[], accessorIndex: number): Float32Array {
-  const raw = getBuffer(gltfRaw, buffers, accessorIndex);
-  if (raw instanceof Float32Array) return raw;
-
+export function getBufferAsFloat32(
+  gltfRaw: GltfFormat,
+  buffers: ArrayBuffer[],
+  accessorIndex: number,
+  copy = false,
+): Float32Array {
   const accessor = gltfRaw.accessors![accessorIndex];
-  const typedRaw = raw as Int16Array | Uint16Array | Int8Array | Uint8Array;
+  if (accessor.componentType === 5126) return getBuffer(gltfRaw, buffers, accessorIndex, copy) as Float32Array;
+
+  const typedRaw = getBuffer(gltfRaw, buffers, accessorIndex) as Int16Array | Uint16Array | Int8Array | Uint8Array;
   const out = new Float32Array(typedRaw.length);
 
   if (accessor.normalized === true) {
